@@ -3,7 +3,7 @@
 // usage: URL=https://... live.mjs <device> [cpu throttle] [pieces, up to 110] [out dir]
 import { mkdirSync } from 'node:fs';
 import { open } from './browser.mjs';
-const SEED = 3, TURNS = '00000000001200100000020000010000001100200000000002000100020010200012110000000100001000000010000121000000000100';
+const SEED = 41, TURNS = '00000001100002101100100000200020012000100100020001200000100100100000110200000110000100001011210001000001100001';
 const [device = 'pro', throttle = '1', n = '60', out] = process.argv.slice(2);
 if (out) mkdirSync(out, { recursive: true });
 const { browser, ctx, page, errors } = await open({ device, wait: false, url: 'about:blank' });
