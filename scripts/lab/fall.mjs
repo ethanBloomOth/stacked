@@ -16,7 +16,7 @@ for (const [kind, pose] of [['pad', 0], ['liner', 0], ['tampon', 0], ['tampon', 
   await page.evaluate(() => { window.__crank.on = false; window.__stacked.begin(); }); await plan(page, [['pad', 0, 0]]);
   const r = await page.evaluate(async ([kind, pose, how, rate]) => {
     const S = window.__stacked, s = S.sim, W = window.__crank, el = document.elementFromPoint(196, 600), f = (t, id = 7) => el.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, pointerId: id, pointerType: 'touch', isPrimary: id === 7, clientX: X, clientY: 600 })); let X = 196;
-    let i = 0; const step = () => W.frame(rate ? 1000 / rate : [16.7, 16.7, 33.3, 8.3, 25][i++ % 5]), soon = how === 'early'; W.on = true; W.late = how === 'late' ? 200 : 0; await new Promise((ok) => setTimeout(ok, 340));      // a tap straight after another is a double tap
+    let i = 0; const step = () => W.frame(rate ? 1000 / rate : [16.7, 16.7, 33.3, 8.3, 25][i++ % 5]), soon = how === 'early'; W.on = true; W.late = how === 'late' ? 200 : 0; await new Promise((ok) => setTimeout(ok, 500));      // a tap straight after another is a double tap, and one straight after the run began is no tap at all
     if (soon) { Object.assign(s.next, { kind, pose }); s.moveTo(0); s.drop(); for (let j = 0; j < 90 && !s.held; j++) step(); }
     else Object.assign(s.held, { kind, pose }); s.held.rot = s.orient(s.held); s.moveTo(0);
     let y = 0, n = s.pieces.length; const w = S.products.write; S.products.write = function (k, ...a) { if (k === kind) y = this.p.y; return w.call(this, k, ...a); };
