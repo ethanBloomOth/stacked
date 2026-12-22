@@ -1,16 +1,17 @@
 // Reads every line of copy back off the screen, in its real place, on every width of phone, and names any row that breaks
 // where nobody broke it or runs past its margin. On the title it also runs Pip's whole idle and names any headline that comes within
-// 8 px of her or the machine: the sizes shorter than 1.75 are phones with a browser's bars showing. usage: lines.mjs [engine]   Needs a VITE_LAB build at $URL.
+// 8 px of her or the machine: the sizes shorter than 1.75 are phones with a browser's bars showing. The third figure is that phone's
+// own pixel density, because she may be drawn bigger where the pixels are coarser. usage: lines.mjs [engine]   Needs a VITE_LAB build at $URL.
 import * as copy from '../../src/ui/copy.ts';
 import { hang } from '../../src/ui/type.ts';
 import { DEVICES, open } from './browser.mjs';
-const engine = process.argv[2] ?? 'chromium', SIZES = [[320, 454], [360, 560], [375, 549], [390, 600], [360, 616], [375, 628], [390, 664], [320, 568], [320, 693], [344, 882], [360, 640], [360, 780], [375, 667], [393, 852], [412, 915], [430, 932], [480, 640]];
+const engine = process.argv[2] ?? 'chromium', SIZES = [[320, 454, 2], [360, 560, 2], [375, 549, 2], [390, 600, 3], [360, 616, 2], [375, 628, 3], [390, 664, 3], [320, 568, 2], [320, 693, 3], [344, 882, 2.625], [360, 640, 3], [360, 780, 3], [375, 667, 2], [393, 852, 3], [412, 915, 2.625], [430, 932, 3], [480, 640, 2]];
 const flat = (x) => (typeof x === 'string' ? [x] : Array.isArray(x) ? x.flatMap(flat) : []);
 const speech = flat([copy.PERCH, copy.OPEN, copy.STREAK, copy.HERO, copy.RECORD, copy.NERVOUS, copy.CRITICAL, copy.STRIKE, copy.MILESTONE]), verdicts = flat([copy.END.low, copy.END.mid, copy.END.high, copy.END.record]);
 const boot = [...copy.LOADING_LINES, copy.FAILED].map((l) => [l, hang(l)]);
 let bad = 0;
-for (const [width, height] of SIZES) {
-  DEVICES.any = { viewport: { width, height }, deviceScaleFactor: 2 };
+for (const [width, height, deviceScaleFactor] of SIZES) {
+  DEVICES.any = { viewport: { width, height }, deviceScaleFactor };
   const { browser, page, errors } = await open({ device: 'any', engine });
   await page.waitForTimeout(1300);
   const r = await page.evaluate(async ({ speech, verdicts, boot, how }) => {

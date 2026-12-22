@@ -5,6 +5,7 @@ import { play, reduced } from './motion';
 const SEGMENTS = 21, DANGER = 13, HOT = 0.62, CRITICAL = 0.84;               // 13 / 21 is the 0.62 line
 const TICKS = 16;
 const MARGIN = 20, TOP = 13, CARD = 98, CARD_FOOT = 112;                     // where the number starts, and the room the next card takes, CSS px
+const UNDER = 20, ROW = 27;                                                  // the air under the number, and the row that hangs there
 const CROSS = 'M12 8.6 17.9 2.7 21.3 6.1 15.4 12 21.3 17.9 17.9 21.3 12 15.4 6.1 21.3 2.7 17.9 8.6 12 2.7 6.1 6.1 2.7Z';
 const SHOCK = Array.from({ length: 8 }, (_, i) => { const a = ((i + 0.5) * Math.PI) / 4, c = Math.cos(a), s = Math.sin(a); return `M${12 + c * 15} ${12 + s * 15}L${12 + c * 24} ${12 + s * 24}`; }).join('');
 
@@ -17,6 +18,8 @@ export class Hud {
   thumbs: ((kind: Kind, pose: number) => string) | null = null;
   /** Whoever does the talking. */
   voice: { say(line: string, ms?: number): void } | null = null;
+  /** The lowest line of the readout, CSS px from the top, with the number at its biggest. Whatever is in the hand belongs below it. */
+  foot = 0;
 
   private digits = new Digits();
   private num: HTMLElement; private under: HTMLElement; private plus: HTMLElement; private marks: HTMLElement; private mark: SVGElement[];
@@ -58,8 +61,9 @@ export class Hud {
   private fit(): void {
     const s = getComputedStyle(this.el);
     this.W = innerWidth; this.H = innerHeight; this.top = parseFloat(s.paddingTop) || 0; this.bottom = parseFloat(s.paddingBottom) || 0;
-    this.size = Math.floor(Math.min(this.room / widest(199), this.H * 0.262));
-    this.num.style.fontSize = `${this.size}px`;
+    // As wide as the row allows, until the readout and everything above it would take more than 28% of the screen from the stack.
+    this.size = Math.floor(Math.min(this.room / widest(199), (this.H * 0.28 - this.top - TOP - UNDER - ROW) / BASELINE));
+    this.num.style.fontSize = `${this.size}px`; this.foot = this.top + TOP + this.size * BASELINE + UNDER + ROW;
     this.meterHeight = this.meter.offsetHeight;
     this.refit(); this.scale = this.scaleTo; this.awake = true;
   }
@@ -152,14 +156,14 @@ export class Hud {
     // However hard it is kicked, and whatever is still rolling, it stops short of the card.
     const px = this.size, s = Math.min(this.scale * (1 + this.kick), (this.room + 10) / (this.digits.right * px)), foot = this.scale * px * BASELINE;
     this.num.style.transform = `translateY(${(foot - s * px * BASELINE).toFixed(2)}px) scale(${s.toFixed(4)})`;
-    this.under.style.transform = `translateY(${(foot + 20).toFixed(2)}px)`;
+    this.under.style.transform = `translateY(${(foot + UNDER).toFixed(2)}px)`;
     // The bonus rides the last figure, on the number's own baseline: pushed out at once by anything that widens the number,
     // eased back in as it narrows. While that puts it under the card, it hangs clear of the card.
     const edge = this.digits.right * px * s + 9, ease = this.awake ? 1 - Math.exp(-dt * 22) : 1;
     this.beside += (edge - this.beside) * (edge > this.beside ? 1 : ease);
     this.hung += ((Math.max(this.beside, this.rest) + MARGIN + 44 > this.W - CARD ? 1 : 0) - this.hung) * ease;
     this.plus.style.translate = `${this.beside.toFixed(2)}px ${(foot + this.hung * Math.max(0, CARD_FOOT - TOP + 27 - foot)).toFixed(2)}px`;
-    this.floor = this.top + TOP + foot + 58;
+    this.floor = this.top + TOP + foot + UNDER + ROW + 11;
   }
   reset(): void { this.taken = 0; this.kick = this.vkick = 0; this.height(0); this.strikes(0); this.lean(0, 1); }
 }
