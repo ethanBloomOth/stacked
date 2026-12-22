@@ -33,7 +33,7 @@ const HUSH = 0.1;                     // and then it falls this long in silence,
 const WAIT = 0.2, STAMP = 1.2;                    // seconds before a warning is given, in case the tower is about to fold as well, and the most it is held back while it does
 const FOLDS = 0.3, HALF = 0.5, LONG = 1.6;       // this much of the stack dropping at once is a tower folding, and it is shown at half speed, for so many seconds at most: the same ticks, slower
 /** The fall, seconds after everything has been thrown. Time all but stops while it hangs, the crash waits for the first real weight to come down, and the wall for the last of it. */
-const FALL = { pop: 0.07, slow: 0.22, hang: 0.42, crash: 0.5, late: 1.6, least: 2.2, after: 0.55, tail: 0.8, most: 3.9, peek: 0.75, cross: 0.09 };
+const FALL = { pop: 0.07, slow: 0.22, hang: 0.42, crash: 0.5, late: 1.6, least: 2.2, after: 0.55, tail: 0.8, few: 5, fast: 3, most: 3.9, peek: 0.75, cross: 0.09 };
 /** Seconds of the show nobody can tap away: after the crash, or after the third cross when the tower stays up. And how close together taps have to be to belong to one beat: one that began while she was playing is not an answer to anything that has happened since. */
 const SKIP = { crash: 0.4, cross: 1, beat: 0.45 };
 /** The wall hears nothing for so many seconds, until it is down. A thumb that is still tapping waits for the score to have come up. */
@@ -214,7 +214,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
       case 'strike': owed = { strikes: e.strikes, x: e.piece?.pos.x ?? sim.balance.dir }; owedAt = clock; break;
       case 'milestone': big = clock + 2.6; audio.milestone(); audio.altitude(1); fx.milestone(sim.best); rig.lift(); pip.mood('milestone', 2600); hud.say(pick(copy.MILESTONE), 2600); break;
       case 'collapse': rig.rattle(1); break;
-      case 'over': mode = 'fall'; ended = clock; endIn = 1.9; input.enabled = false; forget(); rig.cut('fall'); pip.mood('unimpressed', 4000); break;
+      case 'over': mode = 'fall'; ended = clock; endIn = 1.9; input.enabled = false; forget(); fx.unaim(); rig.cut('fall'); pip.mood('unimpressed', 4000); break;
       // The tower goes. Whatever warning led up to it is swallowed: every cross that is left comes down at once instead, and says why it is over.
       case 'fall': fell = clock; owed = null; rig.cut('fall', true); rig.rattle(1); light(sim.room + 0.9); audio.fall(); fx.collapse(sim.pieces); buzz([60, 40, 120]); pip.mood('collapse', FALL.peek * 900); break;
       case 'hit': {
@@ -230,6 +230,12 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
     const { strikes, x } = owed!; owed = null; lit = strikes; stamped = clock;
     audio.strike(strikes); hud.strikes(strikes); fx.strike(x, strikes); rig.rattle(0.7); buzz([30, 50, 30]); pip.mood('unimpressed', 1800); hud.say(pick(copy.STRIKE[Math.min(2, strikes - 1)]!), 2200);
   }
+  /** Is a good part of the pile still on its way down? Then the wall waits: the end of a fall is often the best of it. */
+  function pouring(): boolean {
+    let n = 0;
+    for (const { pos: a, prevPos: b } of sim.pieces) if (Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) * sim.P.hz > FALL.fast) n++;
+    return n > FALL.few;
+  }
   /** The fall from the moment it starts to the moment the wall comes down on it. */
   function ending(dt: number): void {
     if (!fell) { if ((endIn -= dt) <= 0 || skip) finish(); return; }
@@ -240,14 +246,14 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
     if (clock - (crashed || fell) > FALL.crash && (din > clamp(sim.pieces.length * 0.024, 0.7, 1.7) * (crashed ? 1.5 : 1) || (!crashed && t > FALL.late && (din > 0.1 || t > FALL.least)))) { audio.crash(crashed ? 0.8 : 1); rig.rattle(crashed ? 0.6 : 1); rig.thump(crashed ? 1.2 : 2.2); buzz(crashed ? 60 : [140, 40, 60]); crashed = clock; }
     // The heap is down and one tampon is still on its way. This is where she has room to say something.
     if (crashed && !sorry && t > 1.5 && (downAt || clock - knocked > 0.2 || t > 2.1)) { sorry = true; pip.mood('unimpressed', 4000); hud.say(pick(copy.AFTER), 2600); }
-    if ((t > FALL.least && (sim.last ? downAt && clock - downAt > FALL.tail : clock - knocked > FALL.after)) || t > FALL.most || skip) finish();
+    if ((t > FALL.least && (sim.last ? downAt && clock - downAt > FALL.tail : clock - knocked > FALL.after) && !pouring()) || t > FALL.most || skip) finish();
   }
   function finish(): void {
     mode = 'end'; ended = clock;
     const cm = sim.scoreCm, first = !best, record = cm > best;
     if (record) { best = cm; try { localStorage.setItem(BEST, String(cm)); } catch { /* private mode */ } }
     hud.show(false);
-    screens.end({ cm, best, record, first, pieces: sim.pieces.length, reason: fell ? 'collapse' : 'strikes' }, audio.muted);
+    screens.end({ cm, best, record, first, pieces: sim.pieces.length - (sim.mine ? 1 : 0), reason: fell ? 'collapse' : 'strikes' }, audio.muted);
     pip.mood(record ? 'delighted' : 'unimpressed', record ? 1800 : 3600);         // a full flip would land on the pill
     deaf = app.querySelector<HTMLElement>('.end')!; deaf.inert = true;
   }
@@ -313,6 +319,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
     if (show) show.ghostY = held!.ghostY + Math.max(0, held!.y - tuck - held!.ghostY) * (1 - shown) ** 3;
     products.setGhost(show);
     if (off) join();
+    sim.shown = held && held === sim.held ? held.y + hoist(held) - drawn - tuck : null;
     const b = sim.balance; let top = mode === 'play' ? Math.max(0, b.supportedTop) : 0;
     rig.foot = hud.foot; rig.update(dt, top, mode === 'play' ? b.danger : 0, b.dir, mode === 'title' ? undefined : sim.pieces);
     if (mode === 'fall' || mode === 'end') top = rig.crest;

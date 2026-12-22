@@ -50,6 +50,7 @@ const SHOW = {
   shear: 7, drag: 2.6,                         // cotton is light: it shoots out sideways, and the air stops it. The share of its sideways speed a piece loses in a second
   up: { pad: 3.2, tampon: 6, liner: 6 }, spin: { pad: 8, tampon: 13, liner: 8 }, bounce: { pad: 0.12, tampon: 0.4, liner: 0 }, air: { pad: 0.05, tampon: 0.02, liner: 1.8 },
   late: 0.6, spring: 0.62,           // one tampon goes up like a cork, comes down this many seconds after the rest, and will not stop bouncing
+  hand: 0.4,                         // the one she was holding hangs just under the number already, so it goes up less than the rest
   felt: 1.6, gap: 0.09,              // the least change of speed that is a knock, and the least time between two of the same piece
 };
 
@@ -91,6 +92,8 @@ export class StackSim {
   private boxes = new Map<number, [x: number, y: number, ex: number, ey: number]>();   // round each landed part, by its handle
   /** The tower has gone over and everything is in the air. `last` is the tampon that comes down after all the rest. */
   flown = false; last: Piece | null = null;
+  /** How high the piece in the hand is on screen, null while there is none to be seen. Whoever draws it keeps this up to date, because it does not vanish when the run ends: `mine` is that piece, on its way down like the rest. */
+  shown: number | null = null; mine: Piece | null = null;
   private flownAt = 0; private was = new Float32Array(0);                                    // in a fall: how fast each piece was going a tick ago, and when it last knocked into anything
 
   constructor(R: Rapier, seed: number, phys: Partial<typeof PHYS> = {}) {
@@ -202,6 +205,12 @@ export class StackSim {
     if (!h || !this.canDrop) return false;
     // It has been falling in the hand, and the pile may have moved since the hand last looked. It can have fallen no further than whatever it meets.
     const low = h.y; this.place(); h.y = Math.max(low, h.ghostY);
+    this.active = this.enter(h, down);
+    this.events.push({ type: 'drop', kind: h.kind });
+    return true;
+  }
+  /** What was in the hand becomes a piece like any other. */
+  private enter(h: Held, down: number): Piece {
     const { R, P } = this, spec = SPECS[h.kind], id = this.pieces.length, at = toEngine(h.x, h.y, 0), v = toEngine(0, -down, 0);
     const body = this.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(at.x, at.y, at.z).setRotation(turnToEngine(h.rot)).setLinvel(v.x, v.y, v.z)
       .enabledTranslations(...IN_PLANE).setCcdEnabled(true).setSoftCcdPrediction(h.kind === 'tampon' ? 0 : P.softCcd).setCanSleep(false).setLinearDamping(P.linearDamping).setAngularDamping(P.angularDamping));
@@ -213,10 +222,8 @@ export class StackSim {
     const pos = { x: h.x, y: h.y, z: 0 };
     const piece: Piece = { id, kind: h.kind, spec, pose: h.pose, body, colliders, pos, rot: h.rot, prevPos: pos, prevRot: h.rot, landed: false, lost: false, loose: false, supported: false, droppedAt: this.tick, landedAt: 0, order: ++this.order, top: h.y, hero: false, interlocked: false, restX: 0, restY: 0, restTurn: 0, spin: 0 };
     this.pieces.push(piece);
-    this.active = piece;
     this.held = null;
-    this.events.push({ type: 'drop', kind: h.kind });
-    return true;
+    return piece;
   }
 
   // ---- one fixed tick ------------------------------------------------------------------------------------------
@@ -479,15 +486,23 @@ export class StackSim {
   }
   private finish(reason: 'collapse' | 'strikes'): void {
     if (this.over) return;
-    this.over = true; this.held = null;
+    this.over = true;
     this.events.push({ type: 'over', reason });
-    if (reason === 'collapse' || folding(this.pieces) > SHOW.going) this.fall();
+    const h = this.held;
+    if (h && this.shown !== null) { h.y = this.shown; this.mine = this.enter(h, 0); this.unleash(this.mine); this.mine.lost = true; }
+    this.held = null;
+    if (reason === 'collapse' || folding(this.pieces) > SHOW.going) this.fall(); else if (this.mine) this.slips(this.mine);
   }
 
   // ---- after the verdict ---------------------------------------------------------------------------------------
   // The run is over and the score is fixed. Nothing from here on can be won or lost, so it may be a show.
   /** A third warning with the tower still up. If it goes after all it goes properly, and by the same line that calls a collapse. */
   private watchEnd(top: number): void { if (this.ref - top > Math.max(RULES.collapseCm * CM, this.ref * RULES.collapseFraction) || folding(this.pieces) > SHOW.going) this.fall(); }
+  /** The tower is still up, but she has let go of everything: what she was holding jumps out of her hand towards the player and goes by in front of the pile, touching nothing. */
+  private slips(p: Piece): void {
+    const s = Math.sign(p.pos.x) || 1, v = toEngine(s * 0.8, 1.5, 5), w = toEngine(3, s * 1.5, s * -2);
+    p.body.setAngularDamping(0.35); p.body.setLinvel(v, true); p.body.setAngvel(w, true);
+  }
   /** How far to either side of the middle, along the screen, a piece may come to rest. */
   get room(): number { return SHOW.room + SHOW.more * Math.min(1, this.pieces.length / 80); }
   /**
@@ -496,18 +511,20 @@ export class StackSim {
    * After that they are ordinary bodies falling. Nothing is steered but by the air, see `fly`.
    */
   private fall(): void {
-    const { R, pieces } = this, g = -this.P.gravity, dice = rng(this.tick), lie = Math.sin(SHOW.yaw), up = Math.cos(SHOW.yaw), room = this.room;
+    const { R, pieces, mine } = this, g = -this.P.gravity, dice = rng(this.tick), lie = Math.sin(SHOW.yaw), up = Math.cos(SHOW.yaw), room = this.room;
     this.flown = true; this.flownAt = this.tick; this.asleep = false; this.active = null; this.was = new Float32Array(pieces.length * 4);
     // Falling needs none of the care that standing does. A quarter of the solving looks the same and spares a slow phone in the busiest second of the game.
     const ip = this.world.integrationParameters; ip.numSolverIterations = 2; ip.numInternalPgsIterations = 4; ip.maxCcdSubsteps = 1;
     let low = Infinity, high = 0.5, longest = 0;
     for (const p of pieces) if (!p.lost) { high = Math.max(high, p.pos.y); if ((p.prevPos.y - p.pos.y) * this.P.hz > 0.6) low = Math.min(low, p.pos.y); if (p.kind === 'tampon' && (!this.last || p.pos.y > this.last.pos.y)) this.last = p; }
     if (low > high * 0.7) low = high * 0.3;
+    // She was about to put one more on top, and she is looking straight at it. So it goes too, and a tampon is the one that goes up like a cork.
+    if (mine?.kind === 'tampon' && mine.pos.y > 0) this.last = mine;
     /** Seconds until something thrown up this fast from this high is on the floor. */
     const airborne = (y: number, v: number): number => (v + Math.sqrt(v * v + 2 * g * Math.max(0.1, y + BASE.height))) / g;
     for (const last of [false, true]) for (const p of pieces) {
       if ((p === this.last) !== last) continue;
-      const gone = p.pos.y < -BASE.height + 0.6 && p.lost, own = SHOW.up[p.kind], h = Math.max(0, p.pos.y / high), hard = p.pos.y < low - 0.05 && p.supported ? 0.3 : 1;
+      const gone = p.pos.y < -BASE.height + 0.6 && p.lost, own = SHOW.up[p.kind] * (p === mine ? SHOW.hand : 1), h = Math.max(0, Math.min(1, p.pos.y / high)), hard = p.pos.y < low - 0.05 && p.supported ? 0.3 : 1;
       this.unleash(p); p.lost = true; p.supported = false;
       for (const c of p.colliders) { c.setFriction(SHOW.grip); c.setFrictionCombineRule(R.CoefficientCombineRule.Average); c.setRestitution(last ? SHOW.spring : SHOW.bounce[p.kind]); c.setRestitutionCombineRule(R.CoefficientCombineRule.Max); c.setCollisionGroups(last ? CLEAR : CROWD); }
       p.body.setLinearDamping(SHOW.air[p.kind]); p.body.setAngularDamping(0.35);
@@ -520,7 +537,7 @@ export class StackSim {
       const push = SHOW.drag / (1 - Math.exp(-SHOW.drag * t)), along = (to - u) * push, near = (deep - p.pos.z) * push;
       const v = toEngine(along * up + near * lie + e[0] * far, vy + Math.abs(e[1]) * far * 0.6, near * up - along * lie + Math.max(-0.4, e[2]) * far);
       // Most turn their printed side to the player, whichever way up they were standing, so a pad on its edge opens like a page instead of spinning like a wheel.
-      const face = rotate(p.rot, p.kind === 'tampon' ? [1, 0, 0] : [0, 1, 0]), turn = SHOW.spin[p.kind] * (hard < 1 ? 0.3 : 1), open = (dice() < 0.2 ? -1 : 1) * turn * (0.4 + 0.6 * dice());
+      const face = rotate(p.rot, p.kind === 'tampon' ? [1, 0, 0] : [0, 1, 0]), turn = SHOW.spin[p.kind] * (hard < 1 ? 0.3 : 1), open = (dice() < 0.2 && p !== mine ? -1 : 1) * turn * (0.4 + 0.6 * dice());
       const w = toEngine(open * face[1], turn * (dice() - 0.5) - open * face[0], turn * 0.7 * (dice() - 0.5));
       p.body.setLinvel(v, true); p.body.setAngvel(w, true);
       this.was.set([v.x, v.y, v.z], p.id * 4);

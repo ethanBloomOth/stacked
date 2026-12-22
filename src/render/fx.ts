@@ -238,6 +238,9 @@ export class Fx {
     this.guide(h.x, h.y - down + f.lo, h.ghostY + f.hi, h.ghostOn, f.hx);
   }
 
+  /** Nothing is held up there any more, so nothing hangs from it: the dashes go at once instead of fading. */
+  unaim(): void { this.on = false; this.drop.a.value = 0; }
+
   update(dt: number, topY: number, danger: number): void {
     this.time.value += dt; this.topY = topY;
     const a = this.drop.a; a.value += ((this.on ? 0.6 : 0) - a.value) * (1 - Math.exp(-dt * (this.on ? 9 : 22)));
