@@ -26,7 +26,7 @@ function body(m: Sculpt, s: Sheet, rim: V2[], open: boolean[], inset: number[], 
   };
   const outward = rim.map((_, i): V3 => { const a = rim[(i + rim.length - 1) % rim.length]!, b = rim[(i + 1) % rim.length]!; return norm([b[1] - a[1], 0, a[0] - b[0]]); });
   const lipped = (n: V3, i: number): V3 => (open[i] ? norm([n[0] + outward[i]![0] * 0.9, n[1], n[2] + outward[i]![2] * 0.9]) : n);
-  const film = (d: number): number => 1 - smooth(s.flange * 0.95, s.flange + 0.35, d);
+  const film = (d: number): number => 1 - smooth(s.flange * 0.95, s.flange + 0.1, d);
 
   const face = (ids: number[], at: (i: number) => V2, dip = 0, press = 0): number[] => ids.map((i) => {
     const [x, z] = at(i), d = edge(x, z), n = up(slope(s.over, x, z));
@@ -117,7 +117,8 @@ export function buildTampon(): Sculpt {
   const solid = m.idx.length;
 
   // The string is modelled straight; the shader hangs it.
-  const S = CORD.sides, plain = Array.from({ length: 18 }, (_, j): V2 => [j ? lerp(0, 5.45, (j - 1) / 16) : -0.5, 1]), last = plain.length + KNOT.length - 1;
+  // Its first rings are set by the plunger's rim: one just inside it, one right under its edge, then two where the string swells back to full.
+  const S = CORD.sides, plain = [-0.5, 0, 0.3, 0.475, 0.68, 0.95, ...Array.from({ length: 12 }, (_, j) => lerp(1.3, 5.45, j / 11))].map((s): V2 => [s, 1]), last = plain.length + KNOT.length - 1;
   const rows = [...plain, ...KNOT].map(([s, thick], j) => Array.from({ length: j === last ? S * 2 : S }, (_, i) => {
     // The last ring is torn: twice the points, every other one drawn back, no two the same length.
     const torn = j === last, th = (i / (torn ? S * 2 : S)) * Math.PI * 2, c = Math.cos(th), q = Math.sin(th), back = torn ? (i & 1 ? 0.24 : 0) + 0.11 * Math.sin(i * 2.6) : 0, r = CORD.radius * thick * (torn ? (i & 1 ? 0.66 : 1) + 0.16 * Math.sin(i * 3.7 + 1) : 1);

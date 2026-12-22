@@ -4,7 +4,7 @@ import type { Kind } from '../sim/pieces';
 import type { Held, Piece } from '../sim/world';
 import { GHOST_COPIES, cotton, outlineMaterial, pearl, shadowOf, uTime } from './products/materials';
 import { readModels } from './products/model';
-import { CORD, Soft, feel } from './products/soft';
+import { CORD, Soft, feel, turnOf } from './products/soft';
 import { drawThumbs } from './products/thumbs';
 import modelUrl from '../assets/products.glb?url';
 import modelBytes from '../assets/products.glb?bytes';
@@ -20,7 +20,7 @@ const LEAN: Record<Kind, number> = { pad: 0.36, tampon: 0, liner: 0.5 };
 const HOIST = 0.25;
 interface Batch { mesh: THREE.InstancedMesh; lanes: THREE.InstancedBufferAttribute[] }
 /** What the shaders read for each piece: the attribute's name and how many numbers it holds. */
-const SHEET_LANES: Array<[string, number]> = [['aSoft', 4], ['aLimp', 4], ['aBack', 2]], CORD_LANES: Array<[string, number]> = [['aLay', 16]];
+const SHEET_LANES: Array<[string, number]> = [['aSoft', 4], ['aLimp', 4], ['aBack', 2], ['aOver', 3]], CORD_LANES: Array<[string, number]> = [['aLay', 16]];
 
 /** Draws every product. One instanced mesh per kind, so fifty pieces cost the same three draw calls as three. */
 export class Products {
@@ -109,10 +109,10 @@ export class Products {
     }
   }
   private write(kind: Kind, i: number, s: Soft, size = 1): void {
-    const b = this.batches[kind], [soft, limp, back] = b.lanes;
+    const b = this.batches[kind], [soft, limp, back, over] = b.lanes;
     b.mesh.setMatrixAt(i, this.m.compose(this.p, this.q, this.s.setScalar(size))); b.mesh.instanceMatrix.needsUpdate = true;
     if (kind === 'tampon') { const a = soft!.array, o = i * 16; a[o] = s.sway[0].x; a[o + 1] = s.sway[1].x; a[o + 2] = s.drop.x; for (let k = 0; k < s.trail.length; k++) a[o + 3 + k] = s.trail[k]!.x; }
-    else { soft!.setXYZW(i, s.squash.x, s.load.x, s.bulge.x, s.flutter); limp!.setXYZW(i, s.wings[0].x, s.wings[1].x, s.ends.x, s.phase); back!.setXY(i, s.back[0].x, s.back[1].x); }
+    else { soft!.setXYZW(i, s.squash.x, s.load.x, s.bulge.x, s.flutter); limp!.setXYZW(i, s.wings[0].x, s.wings[1].x, s.ends.x, s.phase); back!.setXY(i, s.back[0].x, s.back[1].x); over!.setXYZ(i, s.over[0].x, s.over[1].x, s.over[2].x); }
     for (const lane of b.lanes) lane.needsUpdate = true;
   }
   /**
@@ -172,8 +172,6 @@ export class Products {
   clear(): void { this.slot.clear(); this.softs.clear(); this.places.clear(); this.holding = null; for (const k of KINDS) { this.used[k] = 0; this.batches[k].mesh.count = 0; } }
 }
 
-/** A steady angle for each piece, so no two flutter or curl alike. Never zero. */
-const turnOf = (id: number): number => { const a = ((id * 0.618) % 1) * 1.6 - 0.8; return a + Math.sign(a || 1) * 0.15; };
 function withoutString(g: THREE.BufferGeometry): THREE.BufferAttribute {
   const index = g.getIndex()!, kit = g.getAttribute('kit'), keep: number[] = [];
   for (let i = 0; i < index.count; i += 3) if (kit.getY(index.getX(i)) < 0.5) keep.push(index.getX(i), index.getX(i + 1), index.getX(i + 2));

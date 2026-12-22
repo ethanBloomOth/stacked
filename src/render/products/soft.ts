@@ -2,6 +2,8 @@ import { BASE, CM } from '../../sim/params';
 import { DIM, type Kind, type Quat } from '../../sim/pieces';
 
 const clamp = (x: number, a: number, b: number): number => (x < a ? a : x > b ? b : x);
+/** A steady angle for each piece, so no two flutter or curl alike. Never zero. */
+export const turnOf = (id: number): number => { const a = ((id * 0.618) % 1) * 1.6 - 0.8; return a + Math.sign(a || 1) * 0.15; };
 /** A damped spring. Small enough steps that a dropped frame never makes it explode. */
 class Spring {
   x = 0; v = 0; to = 0;
@@ -35,6 +37,8 @@ export class Soft {
   lane = 0;                           // which way of lying it settled on last. It keeps to that while it can
   /** How much cotton is close behind each wing. Film shows what is behind it. */
   readonly back = [new Spring(60, 16, 0, 1), new Spring(60, 16, 0, 1)] as const;
+  /** Whether a sheet as wide as this one lies right on top: at the -x end, the middle, the +x end. */
+  readonly over = [new Spring(90, 18, 0, 1), new Spring(90, 18, 0, 1), new Spring(90, 18, 0, 1)] as const;
   flutter = 0;
   phase = 0;
   /** How far the picture was from the truth when the hand let go. It fades, so letting go never makes a piece jump. */
@@ -73,15 +77,18 @@ export class Soft {
     const lift = clamp(-vy * 0.03, -0.03, 0.15);
     for (const w of this.wings) { const to = w.to; w.to = to + lift; w.v -= ay * 0.42; w.step(dt); w.to = to; }
     this.ends.to = clamp(-vy * 0.007, 0, 0.03); this.ends.v -= ay * 0.06;
-    this.ends.step(dt); this.squash.step(dt); this.bulge.step(dt); this.load.step(dt); this.back[0].step(dt); this.back[1].step(dt);
+    this.ends.step(dt); this.squash.step(dt); this.bulge.step(dt); this.load.step(dt);
+    let calm = true;
+    for (const s of this.back) { s.step(dt); calm &&= s.calm; }
+    for (const s of this.over) { s.step(dt); calm &&= s.calm; }
     this.flutter = Math.max(this.flutter * Math.exp(-dt * 4.5), Math.min(0.014, speed * 0.0045));
-    return slipping || !(this.flutter < 4e-4 && this.squash.calm && this.bulge.calm && this.load.calm && this.ends.calm && this.wings[0].calm && this.wings[1].calm && this.back[0].calm && this.back[1].calm);
+    return slipping || !(calm && this.flutter < 4e-4 && this.squash.calm && this.bulge.calm && this.load.calm && this.ends.calm && this.wings[0].calm && this.wings[1].calm);
   }
 }
 
 /** What the probe needs to know about a piece. Matches the simulation's Piece. */
 interface Solid { id: number; kind: Kind; pos: { x: number; y: number; z: number }; rot: Quat; lost: boolean }
-const gap = { below: 0, above: 0, onto: -1, film: false };
+const gap = { below: 0, above: 0, roof: false, onto: -1, film: false };
 const near: Solid[] = [];             // what the piece being looked at could touch. Filled once, then probed many times.
 
 const FLAT = {
@@ -102,7 +109,7 @@ const inset = (d: (typeof FLAT)['pad' | 'liner'], x: number, z: number): number 
  * light enough to rest on film. Reads positions only; allocates nothing.
  */
 function probe(x: number, y: number, z: number, softs: ReadonlyMap<number, Soft>): typeof gap {
-  gap.below = Math.abs(x) < BASE.halfWidth && Math.abs(z) < BASE.halfDepth ? Math.max(0, y) : y + BASE.height; gap.above = 9; gap.onto = -1; gap.film = false;
+  gap.below = Math.abs(x) < BASE.halfWidth && Math.abs(z) < BASE.halfDepth ? Math.max(0, y) : y + BASE.height; gap.above = 9; gap.roof = false; gap.onto = -1; gap.film = false;
   for (const p of near) {
     const dx = x - p.pos.x, dy = y - p.pos.y, dz = z - p.pos.z;
     if (Math.abs(dx) > 1.3 || Math.abs(dz) > 1.3) continue;
@@ -130,7 +137,7 @@ function probe(x: number, y: number, z: number, softs: ReadonlyMap<number, Soft>
       lo = (uy > 0 ? bottom - ly : ly - top) * Math.abs(uy); hi = (uy > 0 ? top - ly : ly - bottom) * Math.abs(uy);
     }
     // Which of two wings is on top goes by the pads they belong to, not by how low either happens to hang just now.
-    if ((lo + hi) / 2 < sag) { if (-hi < gap.below) { gap.below = Math.max(0, -hi); gap.onto = p.id; gap.film = thin; } } else if (!thin && lo < gap.above) gap.above = Math.max(0, lo);
+    if ((lo + hi) / 2 < sag) { if (-hi < gap.below) { gap.below = Math.max(0, -hi); gap.onto = p.id; gap.film = thin; } } else if (!thin && lo < gap.above) { gap.above = Math.max(0, lo); gap.roof = p.kind !== 'tampon'; }
   }
   return gap;
 }
@@ -151,9 +158,13 @@ export function feel(s: Soft, p: Solid, all: readonly Solid[], softs: ReadonlyMa
   }
   if (p.kind === 'tampon') { lay(s, x, y, z, -2 * (a * b - w * c), 2 * (a * a + c * c) - 1, -2 * (b * c + w * a), softs); return; }
   s.load.to = probe(x, y + 0.04, z, softs).above < 0.06 ? 1 - Math.exp(-0.5 - above * 0.2) : 0;
+  const xx = 1 - 2 * (b * b + c * c), xy = 2 * (a * b + w * c), xz = 2 * (a * c - w * b), zx = 2 * (a * c + w * b), zy = 2 * (b * c - w * a), zz = 1 - 2 * (a * a + b * b);
+  for (let i = 0; i < 3; i++) {
+    const { half, waist } = FLAT[p.kind], u = (i - 1) * 0.7 * half, v = waist - 0.1, g = probe(x + xx * u + zx * v, y + xy * u + zy * v + 0.03, z + xz * u + zz * v, softs);
+    s.over[i]!.to = g.roof && g.above < 0.08 ? 1 : 0;
+  }
   if (p.kind !== 'pad') return;
   // A wing hangs until any part of it would touch, and lifts a little off whatever it lies on. One that something stands on stays flat and carries it.
-  const xx = 1 - 2 * (b * b + c * c), xy = 2 * (a * b + w * c), xz = 2 * (a * c - w * b), zx = 2 * (a * c + w * b), zy = 2 * (b * c - w * a), zz = 1 - 2 * (a * a + b * b);
   for (let i = 0; i < 2; i++) {
     const wing = s.wings[i as 0 | 1], k = i ? -1 : 1;
     let most = LIMP, pinned = false, backed = 0;
@@ -203,17 +214,22 @@ function clears(d: number, h: number, dip: number): boolean {
   }
   return true;
 }
-/** Lets the string down link by link, each as steeply as the ground allows. Returns how much of it was laid before it came up against something. */
-function drape(): number {
-  let d = 0, h = 0;
+const BEND = 0.8;                     // how much further down than the last one a link may dip: cotton rounds a corner, wire folds at it
+/** Lets the string down link by link, each as steeply as the ground and its own stiffness allow. Returns how much of its `reach` lies well: less if it
+ * came up against something, and a little less if its end is left sticking out over an edge, neither lying nor hanging. */
+function drape(reach: number): number {
+  const end = Math.min(CORD.links, Math.ceil(reach / CORD.link)) - 1;
+  let d = 0, h = 0, last = 0, juts = 0;
   for (let i = 0; i < CORD.links; i++) {
-    let dip = Math.PI / 2;
+    const most = Math.min(Math.PI / 2, last + BEND);
+    let dip = most;
     while (dip > CLIMB && !clears(d, h, dip)) dip -= 0.12;
     if (dip <= CLIMB) { dips.fill(0, i); return i * CORD.link; }
     for (let step = 0.06; step > 0.005; step /= 2) if (clears(d, h, dip + step)) dip += step;
-    dips[i] = dip = Math.min(dip, Math.PI / 2); d += Math.cos(dip) * CORD.link; h += Math.sin(dip) * CORD.link;
+    dips[i] = last = dip = Math.min(dip, most); d += Math.cos(dip) * CORD.link; h += Math.sin(dip) * CORD.link;
+    if (i === end && dip < BEND && ground[Math.min(ground.length - 1, Math.round(d / FINE))]! - h > 0.03) juts = 0.1;
   }
-  return CORD.length;
+  return reach - juts;
 }
 /** Lays the string out from the plunger's open end, which points along (ox, oy, oz). Of the ways it could go, it takes the first with nothing standing in it. */
 function lay(s: Soft, x: number, y: number, z: number, ox: number, oy: number, oz: number, softs: ReadonlyMap<number, Soft>): void {
@@ -223,15 +239,16 @@ function lay(s: Soft, x: number, y: number, z: number, ox: number, oy: number, o
   start.y = mouth - 0.004 - below + AIR;
   s.drop.to = Math.min(DROP, below - CORD.r);
   s.drop.hi = Math.max(s.drop.to, s.drop.x - 0.2);                              // ground coming up folds the string at once, or it would dive through
-  const spare = CORD.length - Math.max(0, below) - (flat ? 0.055 : 0), was = s.lane;
+  const spare = CORD.length - Math.max(0, below) - (flat ? 0.055 : 0), was = s.lane, hand = s.phase < 0 ? -1 : 1, bow = Math.sin(s.phase * 23);
   if (spare < 0.12) return;
   for (let k = -1, best = -1; k < LANES.length && best < spare; k++) {
     if (k === was) continue;
-    const lane = k < 0 ? was : k, [turn, curl] = LANES[lane]!;
+    const lane = k < 0 ? was : k, side = flat ? (ox < 0 ? 1 : -1) : hand, turn = LANES[lane]![0] * side + s.phase * (flat ? 0.2 : 0.4), curl = LANES[lane]![1] * side + bow;
     // A tampon lying down lets its string out along the ground, so there the angle is measured from the plunger, round towards the viewer.
-    const way = flat ? Math.atan2(ox, oz) + (ox < 0 ? turn : -turn) : turn + s.phase * 0.1;
+    // Standing, half of them favour the left and half the right. Each bows its own way, so a tower's strings never fall in step.
+    const way = flat ? Math.atan2(ox, oz) + turn : turn;
     survey(way, curl, spare, softs);
-    const laid = drape();
+    const laid = drape(spare);
     if (laid <= best) continue;
     best = laid; s.lane = lane; s.trail[0]!.to = way; s.trail[1]!.to = curl;
     for (let i = 0; i < CORD.links; i++) s.trail[i + 2]!.to = dips[i]!;

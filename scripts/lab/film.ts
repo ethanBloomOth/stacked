@@ -2,14 +2,15 @@
 // Builds each layout in the real simulation, lets the film settle, bends the shipped model the way the shader does, then
 // measures the total length of every line along which a wing's triangles pass through something else. Zero is the goal.
 // Each string is followed to its very end. It reports the most air between it and the nearest thing below, wherever it is meant
-// to be lying down, the same for the knot and tuft alone, how deep it is ever buried, and any surface it passes through.
+// to be lying down, the same past the last thing it touches (unless it goes on to hang over an edge there), how deep it is ever
+// buried, and any surface it passes through.
 // TRACE=<layout> prints one layout's strings step by step. Fails if film cuts in, a string goes through, or a knot floats.
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
 import { R } from './rapier';
 import { readModels } from '../../src/render/products/model';
-import { CORD, Soft, feel } from '../../src/render/products/soft';
+import { CORD, Soft, feel, turnOf } from '../../src/render/products/soft';
 import { DIM, type Kind } from '../../src/sim/pieces';
 import { BASE } from '../../src/sim/params';
 import { StackSim, type Piece } from '../../src/sim/world';
@@ -77,7 +78,7 @@ for (const [name, drops] of Object.entries(LAYOUTS)) {
     Object.assign(sim.held, { kind, pose, yaw: 0 }); sim.held.rot = (sim as unknown as { orient(h: object): Piece['rot'] }).orient(sim.held); sim.moveTo(x); sim.drop();
   }
   for (let i = 0; i < 240; i++) sim.step();
-  const softs = new Map(sim.pieces.map((p) => [p.id, new Soft(p.kind)]));
+  const softs = new Map(sim.pieces.map((p) => [p.id, Object.assign(new Soft(p.kind), { phase: turnOf(p.id) })]));
   for (let i = 0; i < 300; i++) for (const p of sim.pieces) { const s = softs.get(p.id)!; feel(s, p, sim.pieces, softs); s.step(p.pos.x, p.pos.y, 1 / 60); }
   const all = sim.pieces.map((p) => ({ p, at: place(p), body: bent(p.kind, softs.get(p.id)!, false) })), cuts: string[] = [], line = new THREE.Line3();
   for (const a of all) {
@@ -100,7 +101,7 @@ for (const [name, drops] of Object.entries(LAYOUTS)) {
   for (const a of all) {
     if (a.p.kind !== 'tampon' || a.p.lost) continue;
     const others = all.filter((b) => b !== a && !b.p.lost), soft = softs.get(a.p.id)!;
-    let air = 0, deep = 0, end = 0, holes = 0, last: THREE.Vector3 | null = null;
+    let air = 0, deep = 0, end = 0, loose = 0, holes = 0, last: THREE.Vector3 | null = null;
     for (let s = 0.09; s <= CORD.length + 1e-6; s += 0.005) {
       const { at, lies } = cord(a.p, soft, s);
       let ground = Math.abs(at.x) < BASE.halfWidth && Math.abs(at.z) < BASE.halfDepth ? 0 : -9, clear = Math.hypot(Math.max(0, Math.abs(at.x) - BASE.halfWidth), Math.max(0, at.y), Math.max(0, Math.abs(at.z) - BASE.halfDepth));
@@ -114,10 +115,11 @@ for (const [name, drops] of Object.entries(LAYOUTS)) {
       last = at;
       const gap = (clear - CORD.r) * 100, sunk = (ground + CORD.r - at.y) * 100;
       if (process.env.TRACE === name) console.log(`  ${a.p.id} ${(s * 100).toFixed(1)} mm  ${lies ? 'lies ' : 'hangs'} gap ${gap.toFixed(1)}  y ${(at.y * 100).toFixed(1)} ground ${(ground * 100).toFixed(1)}`);
-      if (lies) { air = Math.max(air, Math.min(gap, 99)); if (s > 0.57) end = Math.max(end, Math.min(gap, 99)); }
+      if (gap < 0.6) { air = Math.max(air, loose); loose = 0; } else if (lies) loose = Math.max(loose, Math.min(gap, 99));
+      end = lies ? loose : 0;
       deep = Math.max(deep, sunk);
     }
-    holed += holes; floats = Math.max(floats, end);
+    air = Math.max(air, end); holed += holes; floats = Math.max(floats, end);
     strings.push(`${air.toFixed(1)}/${end.toFixed(1)}/${deep.toFixed(1)}${holes ? ` THROUGH ${holes}` : ''}`);
     if (process.env.TRACE === name) console.log('  trail', soft.trail.map((t) => t.x.toFixed(3)).join(' '), 'drop', soft.drop.x.toFixed(3), 'lane', soft.lane);
   }
