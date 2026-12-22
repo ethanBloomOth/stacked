@@ -2,17 +2,20 @@
 //   drag    a pad to full reach, a rest, a lift: how far past its margin does it ever get, and does the world ever move under a still thumb or a falling piece?
 //   climb   a pad, then an upright tampon with another behind it: the camera's lag and overshoot, and the new piece's crown against the last line of the readout
 //   window  climbs through the height where the base window opens, then loses a storey: when does it open and close, and does it ever blink?
-//   fall    a real topple: where the heap is on screen, and does the view ever close in again?
+//   fall    real topples, pads walked out over the edge with real lifts: where the pile is on screen from a second and a half before the verdict, and does the view ever close in again?
+//   slip    a pad let go over the side of a tower that goes on standing: the view may not climb after it
+//   again   a pad far out, then the next let go soon after it lands: does the world hold still while that one falls?
+//   brink   a pad at full reach while the stack is as good as gone and the view tightens and tilts: is it still clear of the lean meter and the ruler?
 //   sweep   every kind and pose from one end of its reach to the other, low and high: is it, its outline and the top three tiers on screen and clear of everything else that is?
 //           A piece held right past the stack lands on the machine, a metre or more below. That outline is honest and not counted.
-// usage: URL=... camera.mjs [drag|climb|window|fall|sweep|all] [device ...]
+// usage: URL=... camera.mjs [drag|climb|window|fall|slip|again|brink|sweep|all] [device ...]
 import { open, plan, tables, DEVICES } from './browser.mjs';
 Object.assign(DEVICES, { small: { viewport: { width: 375, height: 548 }, deviceScaleFactor: 2 } });
 const [what = 'all', ...some] = process.argv.slice(2), devices = some.length ? some : ['small', 'se', 'pro', 'android', 'wide'], f1 = (v) => (v == null ? '-' : v.toFixed(1));
 
 /** Everything the measurements need, inside the page. */
 const rig = () => {
-  const S = window.__stacked, W = window.__crank, hand = {}, P = S.products, write = P.write;
+  const S = window.__stacked, W = window.__crank, P = S.products, write = P.write, hand = { q: P.q.clone() };
   P.write = function (k, i, s, size) { if (i === this.used[k]) Object.assign(hand, { k, x: this.p.x, y: this.p.y, z: this.p.z, q: this.q.clone(), size: size ?? 1, on: W.now }); return write.call(this, k, i, s, size); };
   const v = S.rig.look.clone(), px = (x, y, z) => { v.set(x, y, z).project(S.stage.camera); return [((v.x + 1) / 2) * S.stage.width, ((1 - v.y) / 2) * S.stage.height]; };
   // The outer skin only: every ninth vertex is enough to find an edge to within half a pixel.
@@ -22,22 +25,25 @@ const rig = () => {
     return o;
   };
   const log = [];
-  const finger = (t, x) => { const el = document.elementFromPoint(innerWidth / 2, innerHeight * 0.72) ?? document.body; el.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: x, clientY: innerHeight * 0.72 })); };
+  const finger = (t, x) => { const el = document.elementFromPoint(innerWidth / 2, innerHeight * 0.72) ?? document.body; const e = new PointerEvent(t, { bubbles: true, cancelable: true, pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: x, clientY: innerHeight * 0.72 }); Object.defineProperty(e, 'timeStamp', { value: W.now }); el.dispatchEvent(e); };
   const quat = (r) => hand.q.clone().set(r.x, r.y, r.z, r.w);
   const frame = (n = 1) => { for (let i = 0; i < n; i++) {
     W.frame(1000 / 60);
-    const s = S.sim, last = s.pieces.at(-1), held = hand.on === W.now;
+    const s = S.sim, last = s.pieces.at(-1), held = hand.on === W.now, pile = s.pieces.filter((p) => p !== last && p.pos.y > -2).map((p) => px(p.pos.x, p.pos.y, p.pos.z)[1]).sort((a, b) => a - b)[1] ?? 0;      // the second highest, so one pad in the air is not the pile
     log.push({ t: W.now, n: s.pieces.length, held: held ? box(hand.k, hand, hand.q, hand.size) : null, kind: held ? hand.k : null, size: hand.size, last: last ? box(last.kind, last.pos, quat(last.rot)) : null, landed: last ? last.landed : true,
-      base: px(0, 0, 0), top: px(0, s.balance.supportedTop, 0)[1], high: s.pieces.length ? px(0, Math.max(...s.pieces.map((p) => p.pos.y)), 0)[1] : 0, st: s.balance.supportedTop, y: S.rig.look.y, w: S.rig.span, open: S.inset.open, a: S.inset.alpha, sill: px(1.45, 0, -0.4)[1], mode: S.mode });
+      base: px(0, 0, 0), top: px(0, s.balance.supportedTop, 0)[1], high: s.pieces.length ? px(0, Math.max(...s.pieces.map((p) => p.pos.y)), 0)[1] : 0, pile, st: s.balance.supportedTop, y: S.rig.look.y, look: S.rig.now.y, pan: S.rig.now.x / S.rig.perPixel, w: S.rig.span, open: S.inset.open, a: S.inset.alpha, sill: px(1.45, 0, -0.4)[1], mode: S.mode });
   } return log; };
-  window.__rig = { S, W, frame, finger, log, box, px, start: () => { W.on = true; }, stop: () => { W.on = false; }, clear: () => { log.length = 0; } };
+  window.__rig = { S, W, frame, finger, log, box, px, start: async () => { W.on = true; while (!W.q.length) await new Promise((ok) => setTimeout(ok, 10)); }, stop: () => { W.on = false; }, clear: () => { log.length = 0; } };
 };
 const boot = async (device) => {
   const o = await open({ device, wait: false });
   await o.ctx.addInitScript(() => {
-    const raf = window.requestAnimationFrame.bind(window), W = (window.__crank = { on: false, now: 0, q: [] });
+    // The crank keeps the taps' own timers too, and deals every run the same hand, so the same command always sees the same tumbles.
+    let seed = 7; crypto.getRandomValues = (a) => { for (let i = 0; i < a.length; i++) a[i] = (++seed * 2654435761) >>> 0; return a; };
+    const raf = window.requestAnimationFrame.bind(window), later = window.setTimeout.bind(window), W = (window.__crank = { on: false, now: 0, q: [], timers: [] });
+    window.setTimeout = (f, ms, ...a) => (W.on && ms === 220 ? W.timers.push([W.now + ms, f]) + 1e9 : later(f, ms, ...a));
     window.requestAnimationFrame = (f) => (W.on ? W.q.push(f) : raf((t) => { if (W.on) W.q.push(f); else { W.now = t; f(t); } }));
-    W.frame = (ms) => { W.now += ms; const q = W.q; W.q = []; for (const f of q) f(W.now); };
+    W.frame = (ms) => { W.now += ms; for (const t of W.timers.splice(0)) if (t[0] <= W.now) t[1](); else W.timers.push(t); const q = W.q; W.q = []; for (const f of q) f(W.now); };
   });
   await o.page.reload(); await o.page.waitForFunction(() => window.__stacked, null, { timeout: 45000 }); await o.page.evaluate(rig);
   return o;
@@ -45,7 +51,7 @@ const boot = async (device) => {
 /** A fresh run with this many pieces already standing, everything at rest, and the crank in our hand. */
 const stand = async (page, steps) => {
   await page.evaluate(() => { window.__rig.stop(); window.__stacked.begin(); }); await page.waitForTimeout(60);
-  await plan(page, steps); await page.evaluate(() => { const { S, frame, start, clear } = window.__rig; start(); return new Promise((ok) => setTimeout(() => { frame(200); for (let i = 0; i < 200 && !S.sim.canDrop; i++) frame(); clear(); ok(); }, 60)); });
+  await plan(page, steps); await page.evaluate(async () => { const { S, frame, start, clear } = window.__rig; await start(); frame(200); for (let i = 0; i < 200 && !S.sim.canDrop; i++) frame(); clear(); });
 };
 /** Puts a piece in the hand, holds it a moment, lets it go, and returns every frame since. */
 const drop = (page, kind, pose, x, after = 110, next = null) => page.evaluate(([kind, pose, x, after, next]) => {
@@ -84,14 +90,33 @@ for (const device of devices) {
     const gone = await page.evaluate(() => { const { S, frame, clear, log } = window.__rig, s = S.sim; frame(90); clear(); s.asleep = false; for (const p of [...s.pieces].sort((a, b) => b.pos.y - a.pos.y).slice(0, 4)) { p.body.wakeUp(); p.body.setLinvel({ x: 6, y: 1.5, z: 0 }, true); p.body.setAngvel({ x: 0, y: 0, z: -3 }, true); } frame(240); return [...log]; });
     say(!dips(gone), device.padEnd(8), 'window, a storey goes', `turns ${turns(gone)}, blinks ${dips(gone)}, opacity ${gone.filter((_, i) => i % 24 === 0).map((l) => l.a.toFixed(2)).join(' ')}, camera ${gone.filter((_, i) => i % 24 === 0).map((l) => l.y.toFixed(1)).join(' ')}`);
   }
-  if (want('fall')) {
-    await stand(page, tables(20));
-    const log = await page.evaluate(() => { const { S, frame, clear, log } = window.__rig, s = S.sim; clear(); s.strikes = 1; s.lastWarn.push(s.time - 3, s.time - 3); for (let i = 1; i < 14 && !s.over; i++) { for (let k = 0; k < 200 && !s.canDrop && !s.over; k++) frame(); if (s.over) break; Object.assign(s.held, { kind: 'pad', pose: 0 }); s.held.rot = s.orient(s.held); s.moveTo(i * 0.3); s.drop(); frame(60); } frame(220); return [...log]; });
-    const at = log.findIndex((l) => l.mode === 'fall'), end = log.findIndex((l) => l.mode === 'end'), fall = log.slice(at, end < 0 ? undefined : end);
-    if (at < 0) { say(false, device, 'fall: it never fell'); } else {
-      const shut = fall.slice(1).reduce((m, l, i) => Math.max(m, fall[i].w - l.w), 0), good = (l) => l.high > H * 0.24 && l.high < H * 0.67, when = fall.findIndex((l, i) => fall.slice(i).every(good)), peak = Math.max(...fall.slice(1).map((l, i) => Math.abs(l.y - fall[i].y))) * 60;
-      say(shut < 0.002 && when >= 0 && when < 40, device.padEnd(8), 'fall', `heap framed for good after ${Math.round(when * 16.7)} ms, view ${fall.filter((_, i) => i % 15 === 0).map((l) => l.w.toFixed(2)).join(' ')}, heap at ${fall.filter((_, i) => i % 15 === 0).map((l) => l.high.toFixed(0)).join(' ')} of ${H}, camera up to ${f1(peak)} units/s`);
-    }
+  if (want('fall')) for (const n of [20, 28]) for (const way of [1, -1]) {
+    await stand(page, tables(n));
+    const log = await page.evaluate((way) => { const { S, frame, finger, clear, log } = window.__rig, s = S.sim; clear(); for (let i = 1; i < 12 && S.mode === 'play'; i++) { for (let k = 0; k < 300 && !s.canDrop && S.mode === 'play'; k++) frame(); if (S.mode !== 'play') break; Object.assign(s.held, { kind: 'pad', pose: 0 }); s.held.rot = s.orient(s.held); s.moveTo(way * Math.min(1.95, i * 0.35)); frame(23); finger('pointerdown'); frame(16); finger('pointerup'); frame(40); } for (let k = 0; k < 300 && S.mode !== 'end'; k++) frame(); return [...log]; }, way);
+    const at = log.findIndex((l) => l.mode === 'fall'), end = log.findIndex((l) => l.mode === 'end'), fall = log.slice(at, end < 0 ? undefined : end), name = `fall ${n} pieces ${way > 0 ? 'right' : 'left '}`;
+    if (at < 0) { say(false, device, `${name}: it never fell`); continue; }
+    const shut = fall.slice(1).reduce((m, l, i) => Math.max(m, fall[i].w - l.w), 0), good = (l) => l.high > H * 0.2 && l.high < H * 0.67, when = fall.findIndex((l, i) => fall.slice(i).every(good)), near = log.slice(Math.max(0, at - 90), at + 90), low = Math.max(...near.map((l) => l.pile)) / H, peak = Math.max(...near.slice(1).map((l, i) => Math.abs(l.y - near[i].y))) * 60;
+    say(shut < 0.002 && when >= 0 && when < 40 && low < 0.75, device.padEnd(8), name, `pile never lower than ${f1(low * 100)}% down the screen, ${f1((log[0].pile / H) * 100)}% at rest and ${f1((log[at].pile / H) * 100)}% at the verdict; heap framed for good ${Math.round(when * 16.7)} ms after that, view ${fall.filter((_, i) => i % 30 === 0).map((l) => l.w.toFixed(2)).join(' ')}, camera up to ${f1(peak)} units/s`);
+  }
+  if (want('slip')) for (const n of [12, 28]) for (const x of [1.1, -1.2, 1.35, -1.5]) {
+    await stand(page, tables(n)); const { log } = await drop(page, 'pad', 0, x, 170), a = log[0], z = log.at(-1), rise = Math.max(...log.map((l) => l.look)) - a.look;
+    if (Math.abs(z.st - a.st) > 0.3 || z.mode !== 'play') console.log('-  ', device.padEnd(8), `slip ${n} pieces at ${x * 10} cm: the tower did not stand, so it does not count`); else say(rise < 0.1, device.padEnd(8), `slip ${n} pieces at ${x * 10} cm`, `the pad stood ${f1((Math.max(...log.map((l) => l.st)) - a.st) * 10)} cm taller on its way over; the view climbed ${f1(rise * 10)} cm after it`);
+  }
+  if (want('again')) for (const n of [0, 4]) for (const way of [1, -1]) for (const wait of [130, 330]) {
+    await stand(page, tables(n));
+    const r = await page.evaluate(([x, wait]) => {
+      const { S, frame, finger, clear, log } = window.__rig, s = S.sim, n = s.pieces.length, pad = { kind: 'pad', pose: 0 }, down = (i) => { for (let k = 0; k < 120 && !s.pieces[i]?.landed && !s.pieces[i]?.lost; k++) frame(); };
+      Object.assign(s.held, pad); s.held.rot = s.orient(s.held); Object.assign(s.next, pad); s.moveTo(x); frame(60); finger('pointerdown'); frame(16); finger('pointerup'); down(n); clear(); frame(Math.round(wait / 16.7)); finger('pointerdown'); frame(14); const up = log.length; finger('pointerup'); down(n + 1); const hit = log.length; frame(60); return { log: [...log], up, hit };
+    }, [way * 1.7, wait]);
+    const range = (a, f) => { const v = a.map(f); return Math.max(...v) - Math.min(...v); }, fell = r.log.slice(r.up, r.hit), during = range(fell, (l) => l.pan);      // the way home alone: a lost pad shakes the frame as well, and that is meant
+    say(during < 6, device.padEnd(8), `again ${n} pieces, first one far ${way > 0 ? 'right' : 'left '}`, `next let go ${Math.round(r.up * 16.7)} ms after it lands: the view slides ${f1(range(r.log, (l) => l.pan))} px home, ${f1(during)} of it while that one falls (${f1(range(fell, (l) => l.base[0]))} on screen, shake and all)`);
+  }
+  if (want('brink')) for (const n of [4, 28]) {
+    await stand(page, tables(n));
+    const r = await page.evaluate(() => { const { S, frame, log } = window.__rig, s = S.sim, step = s.step, out = { meter: 1e3, ruler: 1e3 }; let d = null; Object.assign(s.held, { kind: 'pad', pose: 0 }); s.held.rot = s.orient(s.held); s.step = () => { step.call(s); s.balance = { ...s.balance, danger: 0.95, dir: d }; };
+      for (d of [1, -1]) for (const x of [1.95, -1.95]) { s.moveTo(x); frame(120); log.length = 0; frame(200); if (x > 0) out.meter = Math.min(out.meter, document.querySelector('.lean').getBoundingClientRect().left - Math.max(...log.map((l) => l.held[2]))); else out.ruler = Math.min(out.ruler, Math.min(...log.map((l) => l.held[0])) - Math.max(0, ...[...document.querySelectorAll('.tick')].filter((e) => Number(e.style.opacity) > 0.02).map((e) => e.lastElementChild.getBoundingClientRect().right))); }
+      s.step = step; return out; });
+    say(r.meter > 2 && r.ruler > 2, device.padEnd(8), `brink ${n} pieces`, `a pad at full reach keeps ${f1(r.meter)} px clear of the lean meter and ${f1(r.ruler)} of the ruler, at its worst`);
   }
   if (want('sweep')) for (const [n, off] of [[0, 0], [9, 0], [28, 0], [28, -0.35], [44, 0]]) {
     await stand(page, tables(n).map(([k, x, p]) => [k, x + off, p]));
