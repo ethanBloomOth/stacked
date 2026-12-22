@@ -75,7 +75,7 @@ export class Screens {
     const { width } = lay(r.cm);
     score.prepend(digits.el);
     (this.refit = () => {
-      const size = Math.min((innerWidth - 48 - 46) / width, (innerHeight * (innerHeight < 500 ? 0.17 : innerHeight <= 635 ? 0.195 : 0.232)) / CAP);
+      const size = Math.min((innerWidth - 48 - 46) / width, (innerHeight * (innerHeight < 500 ? 0.155 : innerHeight <= 635 ? 0.195 : 0.232)) / CAP);
       digits.el.style.fontSize = `${size}px`; digits.el.style.width = `${width * size}px`;
       const box = spot.getBoundingClientRect(), wall = el.getBoundingClientRect().top;
       this.spot.x = box.left + box.width / 2 - 2; this.spot.y = box.bottom - wall - 2;
