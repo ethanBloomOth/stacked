@@ -188,10 +188,10 @@ export class StackSim {
   /** How far to either side a piece can be steered. The longer it is, the sooner it meets the edge of the screen. */
   reach(d: Deal): number { const e = extents(SPECS[d.kind], this.orient(d)); return Math.min(RULES.reach, RULES.edge - Math.max(-e.left, e.right)); }
   moveTo(x: number): void { if (this.held) { const r = this.reach(this.held); this.held.x = Math.max(-r, Math.min(r, x)); this.place(); } }
-  rotateHeld(): void {
+  rotateHeld(by = 1): void {
     const h = this.held;
     if (!h || this.over) return;
-    h.pose = (h.pose + 1) % SPECS[h.kind].poses.length;
+    const n = SPECS[h.kind].poses.length; h.pose = (h.pose + by + n) % n;
     h.rot = this.orient(h);
     this.moveTo(h.x);                  // lying down it may be too long for where it stood
     this.events.push({ type: 'rotate', kind: h.kind });

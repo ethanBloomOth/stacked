@@ -119,6 +119,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
       if (lift === 1) { if (blown) audio.caught(); lift = 0; air = 0; blown = false; if (!hand || hand !== sim.held) Object.assign(ahead, sent); if (back !== undefined) point(back); }
       if (mine()) { const to = meant(); sim.rotateHeld(); point(to); } else ahead.turns++;
     },
+    unturn: () => { if (mine()) { const to = meant(); sim.rotateHeld(-1); point(to); } else ahead.turns = Math.max(0, ahead.turns - 1); },
     // One can wait at a time. A lift too many is ignored, aim and all.
     lift: () => { buzz(6); if (!mine()) { if (!lift) Object.assign(sent, ahead); Object.assign(ahead, none); } if (!lift) { lift = 1; since = clock; } },
     release: () => { if (lift) lift = 2; },

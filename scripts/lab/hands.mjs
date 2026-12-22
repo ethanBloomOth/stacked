@@ -31,6 +31,8 @@ const all = [
   ['second finger taps twice, then the first drags 60', [[0, 0, D, 150, Y], ...tap(120, 60, 0, 1, 300, 500), ...tap(260, 60, 0, 1, 300, 500), ...drag(400, 150, 210).slice(1)], 2, 1, 60],
   ['second finger taps in the middle of a drag', [...drag(0, 150, 230, 400, 300), ...tap(200, 60, 0, 1, 300, 500)].sort((a, b) => a[0] - b[0]), 1, 1, 80], ['second finger smudges 14 in the middle of a drag', [...drag(0, 150, 230, 400, 300), ...tap(200, 80, 14, 1, 300, 500)].sort((a, b) => a[0] - b[0]), 1, 1, 80],
   ...[[4, 'the left edge'], [385, 'the right edge'], [300, 'the glass']].map(([x, where]) => [`a finger rests on ${where}, thumb drags three times`, [[0, 0, D, x, 780], ...[0, 1, 2].flatMap((k) => drag(300 + k * 900, 150, 210, 160, 200, 0, 1))], 0, 3, 60]),
+  ...[100, 200, 700].map((ms) => [`a finger rests on the glass, thumb waits ${ms} and drags`, [[0, 0, D, 60, 780], ...drag(300, 150, 210, 160, 200, 0, 1).map(([t, ...r]) => [r[1] === D ? t : t + ms, ...r])], 0, 1, 60]),
+  ['the first has dragged, the second waits 300 and drags', [...drag(0, 150, 190, 160, 1).slice(0, -1), [700, 1, D, 250, Y], ...drag(1000, 250, 290, 160, 200, 0, 1).slice(1)], 1, 1, 80],
   ['a finger rests on the edge, thumb taps', [[0, 0, D, 385, 780], ...tap(400, 70, 0, 1)], 0, 1, 0], ['a finger rests on the edge, thumb double taps', [[0, 0, D, 385, 780], ...tap(400, 70, 0, 1), ...tap(590, 70, 0, 1)], 1, 0], ['the hand brushes the edge', tap(0, 500, 0, 0, 388, 700), 0, 0], ['a drag that starts on the edge', drag(0, 6, 86), 0, 1, 80],
   ...[100, 250, 420, 1000].map((ms) => [`second finger pressed ${ms} on a resting thumb`, [...drag(0, 150, 210, 100, 1900), ...tap(500, ms, 0, 1, 300, 480)].sort((a, b) => a[0] - b[0]), 1, 1, 60]), ['second finger pressed 1000 and drifting 8', [...drag(0, 150, 210, 100, 1900), ...drag(500, 300, 308, 600, 400, 0, 1, 480)].sort((a, b) => a[0] - b[0]), 1, 1, 60],
   ['the other thumb takes over', [[0, 0, D, 100, Y], [60, 0, M, 120, Y], [100, 0, M, 140, Y], ...drag(600, 250, 290, 160, 200, 0, 1), [1200, 0, U, 140, Y]], 0, 1, 80],
@@ -45,7 +47,7 @@ for (const [name, seq, turns, drops, px, first] of all) {
     const S = window.__stacked; if (first) S.begin();
     const s = S.sim, el = document.getElementById('app'), n = s.pieces.length, at = [], one = S.rig.perPixel * 1.12, home = first ? 0 : -0.6; let turns = 0, lit = 0;
     if (!first) { Object.assign(s.held, { kind: 'tampon', pose: 1 }); s.held.rot = s.orient(s.held); s.moveTo(home); }
-    const turn = s.rotateHeld.bind(s), drop = s.drop.bind(s); s.rotateHeld = () => { turns++; turn(); }; s.drop = (...a) => { at.push([(s.held.x - (at.length ? 0 : home)) / one, (s.held.x - lit) / one]); return drop(...a); };
+    const turn = s.rotateHeld.bind(s), drop = s.drop.bind(s); s.rotateHeld = (by = 1) => { turns += by; turn(by); }; s.drop = (...a) => { at.push([(s.held.x - (at.length ? 0 : home)) / one, (s.held.x - lit) / one]); return drop(...a); };
     for (const [ms, id, type, x, y] of seq) setTimeout(() => { if (type === 'up' && s.held) lit = s.held.x; el.dispatchEvent(new PointerEvent('pointer' + type, { bubbles: true, cancelable: true, pointerId: 40 + id, pointerType: 'touch', isPrimary: !id, clientX: x, clientY: y })); }, ms);
     setTimeout(() => ok({ turns, drops: s.pieces.length - n, moved: at.map((q) => q[0]), hop: at.map((q) => q[1]) }), seq.at(-1)[0] + 900);
   }), [seq, Y, first]);

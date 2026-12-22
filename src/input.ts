@@ -7,6 +7,8 @@ export interface Hands {
   grab(): void;
   /** If this is the second tap of a double one, `back` is where the piece was aimed before the first. */
   turn(back?: number): void;
+  /** Takes the last turn back. Nobody asked for it. */
+  unturn(): void;
   /** Where the piece is aimed. `slide` moves that by so many pixels of thumb and `aim` puts it somewhere exactly. */
   at(): number; slide(dxPixels: number): number; aim(x: number): void;
   /** The finger has just left. `release` follows, at once or after the beat, unless `turn` gets there first. */
@@ -32,8 +34,8 @@ const RIM = 14;                       // px. What touches the very edge of the g
 const KEEP = 24;
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 
-/** One finger on the glass. `spent`: it is not a tap that could still turn the piece. `turned`: when it last turned the piece, or had it turned under it. */
-interface Touch { id: number; x: number; y: number; x0: number; y0: number; t0: number; far: number; owed: number; from: number; moved: boolean; spent: boolean; turned: number }
+/** One finger on the glass. `spent`: it is not a tap that could still turn the piece. `turned`: when it last turned the piece, or had it turned under it. `guess`: it did that by keeping still, over a finger that has never moved, and may yet turn out to be the thumb. */
+interface Touch { id: number; x: number; y: number; x0: number; y0: number; t0: number; far: number; owed: number; from: number; moved: boolean; spent: boolean; turned: number; guess: boolean }
 
 export class Input {
   enabled = false;
@@ -58,14 +60,14 @@ export class Input {
     if (e.isPrimary) { this.touches.length = 0; this.lead = null; }      // the only finger there is, so any other has left without saying so
     this.lose(e.pointerId);
     const now = e.timeStamp, first = this.lead;
-    const f: Touch = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: now, far: 0, owed: 0, from: 0, moved: false, spent: e.clientX < RIM || e.clientX > innerWidth - RIM, turned: -1e9 };
+    const f: Touch = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: now, far: 0, owed: 0, from: 0, moved: false, spent: e.clientX < RIM || e.clientX > innerWidth - RIM, turned: -1e9, guess: false };
     this.touches.push(f);
     try { (e.currentTarget as Element).setPointerCapture(e.pointerId); } catch { /* the finger already left */ }
     if (f.spent) return;
     if (first) {
       // While the first is on the move a second can only mean a turn. Otherwise it may be the thumb that is about to drag, so it has to lift or keep still for a moment first.
       if (first.moved && now - this.last < GRIP_MS) this.turn(f, first, now);
-      else setTimeout(() => { if (this.enabled && this.lead === first && this.touches.includes(f) && !f.spent && f.far < SLOP) this.turn(f, first, now + STAY_MS); }, STAY_MS);
+      else setTimeout(() => { if (this.enabled && this.lead === first && this.touches.includes(f) && !f.spent && f.far < SLOP) { this.turn(f, first, now + STAY_MS); f.guess = first.far < SLOP; } }, STAY_MS);
       return;
     }
     const gap = now - this.left, waiting = this.pending !== null, real = this.settle();
@@ -91,6 +93,7 @@ export class Input {
         const was = this.lead;
         if (was) { was.spent = true; was.moved = false; was.far = 0; was.x0 = was.x; was.y0 = was.y; }
         if (this.settle()) this.hands.release();
+        if (f.guess) { this.hands.unturn(); f.guess = false; f.turned = -1e9; }
         this.lead = f; f.spent = true; this.hold(f, now);
       }
       f.moved = true; f.owed = (dx * SLOP) / far; f.x = f.x0 + f.owed;
