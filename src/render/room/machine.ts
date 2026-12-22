@@ -134,8 +134,8 @@ export function buildMachine(cloud: THREE.Texture): THREE.Group {
     void main() {
       vec2 p = vW.xy - vec2(${SCREEN.x.toFixed(3)}, ${SCREEN.y.toFixed(3)}), half_ = vec2(${SCREEN.halfW}, ${SCREEN.halfH});
       float d = sdBox(p, half_, ${SCREEN.radius}), aa = fwidth(d), on = 1.0 - smoothstep(-aa, aa, d);
-      // Grain is a picture too, with specks wider than a pixel, so it slides with the glass and never crawls.
-      float grain = (texture2D(uGrain, p * 0.6).r - 0.5) * 1.15;
+      // Grain is a picture too, a speck to a pixel and a half, so it slides with the glass and never crawls.
+      float grain = (texture2D(uGrain, p * 1.3, -0.5).r - 0.5) * 1.25;
       vec3 pic = screenColour(p / (half_ * 2.0) + 0.5, grain);
       pic *= 0.86 + 0.14 * smoothstep(0.0, 0.5, -d);
       vec3 c = mix(vec3(0.0022, 0.0016, 0.0019) + pic * 0.02 * exp(-max(d, 0.0) * 22.0), pic, on);

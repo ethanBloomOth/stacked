@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { clocks, GLSL, WALL_TOP, WALL_Z } from './shared';
-import { FIRST, PITCH } from './bathroom';
+import { FIRST, PITCH, WALL_LEFT } from './bathroom';
 
 const SKY = /* glsl */`
 /* What you see where there is nothing: open plum dark, lit from below by whatever is behind that wall. */
@@ -86,7 +86,7 @@ export class Tiles {
     const add = (h: number[], r: number[], c: number[], scale: number, wrap: number, when: number, turn = axis(), id = rand(), at = [0, 0]): void => {
       home.push(...h); rest.push(...r); cut.push(...c); rel.push(when); spin.push(...turn); misc.push(scale, wrap, id); local.push(...at);
     };
-    for (let i = 0; FIRST + (i + 0.5) * PITCH < 6.5; i++) {
+    for (let i = 0; FIRST + (i + 0.5) * PITCH < WALL_LEFT + 11.85; i++) {
       const x = FIRST + (i + 0.5) * PITCH, kind = rand(), stub = kind < 0.34, gone = kind > 0.84;
       add([x, WALL_TOP + 0.868, WALL_Z - 0.045], [x + (rand() - 0.5) * 5, WALL_TOP + 2.4 + rand() * 6, WALL_Z - 1.5 - rand() * 5], stub ? [-1.5 + rand() * 0.9, (rand() - 0.5) * 1.6, 0, 0] : [0, 0, 0, 0], 1, 0, HELD);
       this.at.push(stub ? Infinity : gone ? -1 : 1.4 + rand() * 4.4);
