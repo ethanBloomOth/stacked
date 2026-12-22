@@ -1,20 +1,21 @@
 // Reads every line of copy back off the screen, in its real place, on every width of phone, and names any row that breaks
 // where nobody broke it or runs past its margin. On the title it also runs Pip's whole idle and names any headline that comes within
 // 8 px of her or the machine: the sizes shorter than 1.75 are phones with a browser's bars showing. The third figure is that phone's
-// own pixel density, because she may be drawn bigger where the pixels are coarser. usage: lines.mjs [engine]   Needs a VITE_LAB build at $URL.
+// own pixel density, because she may be drawn bigger where the pixels are coarser. What she says during a run has to fit beside the
+// stack, whose widest pad reaches 75.5% of the way across, and under the lean meter. usage: lines.mjs [engine]   Needs a VITE_LAB build at $URL.
 import * as copy from '../../src/ui/copy.ts';
 import { hang } from '../../src/ui/type.ts';
 import { DEVICES, open } from './browser.mjs';
 const engine = process.argv[2] ?? 'chromium', SIZES = [[320, 454, 2], [360, 560, 2], [375, 549, 2], [390, 600, 3], [360, 616, 2], [375, 628, 3], [390, 664, 3], [320, 568, 2], [320, 693, 3], [344, 882, 2.625], [360, 640, 3], [360, 780, 3], [375, 667, 2], [393, 852, 3], [412, 915, 2.625], [430, 932, 3], [480, 640, 2]];
 const flat = (x) => (typeof x === 'string' ? [x] : Array.isArray(x) ? x.flatMap(flat) : []);
-const speech = flat([copy.PERCH, copy.OPEN, copy.STREAK, copy.HERO, copy.RECORD, copy.NERVOUS, copy.CRITICAL, copy.STRIKE, copy.MILESTONE]), verdicts = flat([copy.END.low, copy.END.mid, copy.END.high, copy.END.record]);
+const perch = copy.PERCH, speech = flat([copy.OPEN, copy.STREAK, copy.HERO, copy.RECORD, copy.NERVOUS, copy.CRITICAL, copy.STRIKE, copy.MILESTONE]), verdicts = flat([copy.END.low, copy.END.mid, copy.END.high, copy.END.record]);
 const boot = [...copy.LOADING_LINES, copy.FAILED].map((l) => [l, hang(l)]);
 let bad = 0;
 for (const [width, height, deviceScaleFactor] of SIZES) {
   DEVICES.any = { viewport: { width, height }, deviceScaleFactor };
   const { browser, page, errors } = await open({ device: 'any', engine });
   await page.waitForTimeout(1300);
-  const r = await page.evaluate(async ({ speech, verdicts, boot, how }) => {
+  const r = await page.evaluate(async ({ perch, speech, verdicts, boot, how }) => {
     const s = window.__stacked, out = [], slack = {}, edge = innerWidth - 24;
     /** The rows a reader sees, letter by letter. */
     const rows = (el) => {
@@ -48,7 +49,15 @@ for (const [width, height, deviceScaleFactor] of SIZES) {
     slack['headline to Pip'] = pip; slack['to machine'] = machine;
     if (pip < 8 || machine < 8) out.push(`headline: ${pip.toFixed(1)} px from Pip, ${machine.toFixed(1)} px from the machine`);
     document.querySelectorAll('.how p').forEach((p, i) => check('how', p, how[i].join(' '), document.querySelector('.title .sound').getBoundingClientRect().left - 8));
-    for (const l of speech) { s.pip.say(l, 9000); const card = document.querySelector('.say'); for (const a of card.getAnimations()) a.cancel(); check('speech', card, l, card.getBoundingClientRect().right - 12); }
+    const talk = (where, l) => { s.pip.say(l, 9000); const card = document.querySelector('.say'); for (const a of card.getAnimations()) a.cancel(); check(where, card, l, card.getBoundingClientRect().right - parseFloat(getComputedStyle(card).paddingRight) + 1); s.pip.update(1 / 60, s.pip.ax, s.pip.ay, 0, 0); return card.getBoundingClientRect(); };
+    for (const l of perch) { const b = talk('perch', l); if (b.left < 14 || b.right > innerWidth - 14) out.push(`perch: ${l} runs off the side`); }
+    s.pip.seat(true); for (let i = 0; i < 90; i++) s.pip.update(1 / 60, 0, 0, 0, 0);
+    slack['beside the stack'] = slack['under the meter'] = 1e3;
+    for (const l of speech) {
+      const b = talk('speech', l), side = b.left - innerWidth * 0.755, over = b.top - innerHeight * 0.75;
+      slack['beside the stack'] = Math.min(slack['beside the stack'], side); slack['under the meter'] = Math.min(slack['under the meter'], over);
+      if (side < -1 || over < -1 || b.right > innerWidth - 4) out.push(`speech: ${l.replaceAll('\n', ' / ')} is ${side.toFixed(1)} px clear of the stack and ${over.toFixed(1)} px under the meter`);
+    }
     const page = new DOMParser().parseFromString(await (await fetch('/')).text(), 'text/html'), b = document.importNode(page.getElementById('boot'), true);
     document.body.append(b);
     for (const [want, html] of boot) { b.querySelector('#boot-line').innerHTML = html; check('loading', b.querySelector('#boot-line'), want, edge); }
@@ -59,7 +68,7 @@ for (const [width, height, deviceScaleFactor] of SIZES) {
     const p = document.querySelector('.verdict p');
     for (const l of verdicts) { p.textContent = l; check('verdict', p, l, edge); }
     return { out, slack, px: getComputedStyle(p).fontSize };
-  }, { speech, verdicts, boot, how: copy.HOW });
+  }, { perch, speech, verdicts, boot, how: copy.HOW });
   bad += r.out.length + errors.length;
   console.log(`${engine} ${width}x${height}  verdict ${r.px}  room left: ${Object.entries(r.slack).map(([k, v]) => `${k} ${v.toFixed(1)}`).join(', ')}`);
   for (const l of [...r.out, ...errors]) console.log('  BREAKS', l);

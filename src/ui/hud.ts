@@ -17,7 +17,7 @@ export class Hud {
   /** Pictures of the pieces, supplied by the renderer. Until they exist the card stays empty. */
   thumbs: ((kind: Kind, pose: number) => string) | null = null;
   /** Whoever does the talking. */
-  voice: { say(line: string, ms?: number): void } | null = null;
+  voice: { say(line: string, ms?: number): void; seat(on: boolean): void } | null = null;
   /** The lowest line of the readout, CSS px from the top, with the number at its biggest. Whatever is in the hand belongs below it. */
   foot = 0;
 
@@ -146,7 +146,7 @@ export class Hud {
     if (lit !== this.bestSeen) { this.bestSeen = lit; this.line.style.opacity = lit ? '1' : '0'; }
     this.line.style.transform = `translateY(${record.toFixed(1)}px)`;
   }
-  show(on: boolean): void { this.el.classList.toggle('off', !on); }
+  show(on: boolean): void { this.el.classList.toggle('off', !on); this.voice?.seat(on); }
 
   update(dt: number): void {
     if (!this.awake) return;

@@ -87,19 +87,19 @@ button{position:relative;pointer-events:auto;touch-action:manipulation}
 
 /* ---- Pip ---- */
 /* In front of the loading screen as well, so she is solid from the frame she takes over from the one on the bar. */
-.stagepip{position:absolute;inset:0;padding-bottom:var(--sb);pointer-events:none;z-index:7}
+/* Clipped, because she stands on the bottom edge and ducks behind it: anything that hung over it would give the page somewhere to scroll to. */
+.stagepip{position:absolute;inset:0;padding-bottom:var(--sb);overflow:hidden;overflow:clip;pointer-events:none;z-index:7}
 .stagepip.off{opacity:0}
 .stagepip img{position:absolute;left:0;top:0;transform-origin:54% 85%;will-change:transform}
 .stagepip canvas{position:absolute;left:0;top:0;will-change:transform}
 .shadow{position:absolute;left:0;top:0;width:60px;height:12px;margin:-6px 0 0 -30px;background:radial-gradient(closest-side,rgba(0,0,0,.62),transparent)}
 .sayer{position:absolute;left:0;top:0;width:100%;height:0;will-change:transform}
-.say{position:absolute;max-width:220px;width:max-content;background:var(--card);box-shadow:inset 0 0 0 1px var(--hair);color:var(--ink);font-size:16px;line-height:1.18;letter-spacing:-.005em;padding:9px 13px 10px;border-radius:6px;opacity:0;white-space:pre-line}
+.say{position:absolute;top:0;background:var(--card);box-shadow:inset 0 0 0 1px var(--hair);color:var(--ink);font-size:16px;line-height:1.18;letter-spacing:-.005em;padding:9px 13px 10px;border-radius:6px;opacity:0;white-space:pre;transform-origin:var(--tail) -8px}
 .say.on{opacity:1}
-.say::before{content:'';position:absolute;top:-6px;width:13px;height:7px;background:var(--card);clip-path:polygon(50% 0,100% 100%,0 100%)}
-.say.from-right{right:0;transform-origin:calc(100% - var(--tail)) -8px}
-.say.from-right::before{right:calc(var(--tail) - 6px)}
-.say.from-left{left:0;transform-origin:var(--tail) -8px}
-.say.from-left::before{left:calc(var(--tail) - 6px)}
+.say::before{content:'';position:absolute;left:-6px;top:-6px;width:13px;height:7px;background:var(--card);clip-path:polygon(50% 0,100% 100%,0 100%);transform:translateX(var(--tail))}
+/* As wide as the gap between the stack and the edge of the phone. `node scripts/lab/lines.mjs` checks every line against it. */
+.say.over{top:auto;bottom:0;font-size:min(15px,3.85vw);line-height:1.14;padding:.55em .53em .48em;transform-origin:var(--tail) calc(100% + 8px)}
+.say.over::before{top:auto;bottom:-6px;clip-path:polygon(0 0,100% 0,50% 100%)}
 
 /* ---- the three screens ---- */
 /* The padding is what the capitals need to stand in the middle: the face hangs them that much high. */
