@@ -35,4 +35,5 @@ export const plan = (page, steps) => page.evaluate((steps) => {
   return { n: sim.pieces.length, cm: sim.scoreCm, strikes: sim.strikes, over: sim.over };
 }, steps);
 export const tables = (n) => Array.from({ length: n }, (_, i) => (i % 4 === 0 || i % 4 === 3 ? ['pad', 0, 0] : ['tampon', i % 4 === 1 ? -0.55 : 0.55, 1]));
-export const mixed = (n) => Array.from({ length: n }, (_, i) => (i % 9 === 4 ? ['tampon', -0.5, 1] : i % 9 === 5 ? ['tampon', 0.5, 1] : i % 7 === 6 ? ['liner', 0, 0] : ['pad', 0.05 * Math.sin(i * 2.1), i % 3 === 1 ? 1 : 0]));
+/** The same everyday pile as the physics bench's "mixed": turned pads, liners and lying tampons. */
+export const mixed = (n) => Array.from({ length: n }, (_, i) => (i % 5 === 3 ? ['liner', 0.05, 0] : i % 5 === 4 ? ['tampon', 0.05, 2] : ['pad', 0.05 * Math.sin(i), i % 3 ? 0 : 1]));
