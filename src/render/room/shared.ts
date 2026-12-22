@@ -1,10 +1,15 @@
 import * as THREE from 'three';
 import { BASE, CM, RULES } from '../../sim/params';
 
-/** The photo's top edge. The held piece clears it just as the stack reaches 42 cm. */
-export const WALL_TOP = RULES.wallTopCm * CM + RULES.hover;
 export const WALL_Z = -BASE.halfDepth - 0.4;
 export const FLOOR_Y = -BASE.height;
+/** The photo's top edge. Plain tiles carry the same wall on up, out of frame, until it goes. */
+export const PHOTO_TOP = RULES.wallTopCm * CM + RULES.hover;
+/**
+ * What is left standing once it has gone: about here. It goes when the readout says 42, and up to ten of those are bonuses, so the last
+ * thing to lie flat on a pile of standing tampons may be no higher than 25. All of that has to be out in the open that instant.
+ */
+export const EDGE = 1.25;
 
 /** Unit vectors pointing from the scene towards each light. */
 export const KEY = new THREE.Vector3(-0.42, 0.72, 0.56).normalize();
@@ -14,8 +19,14 @@ export const FILL = new THREE.Vector3(0.58, -0.06, 0.81).normalize();
 /** Where the glass sits inside the machine's front, in world units. */
 export const SCREEN = { x: 0, y: -2.12, halfW: 0.97, halfH: 1.74, radius: 0.03 };
 
-/** One set of clocks for every shader in the room, shared by reference. */
-export const clocks = { uTime: { value: 0 }, uAlt: { value: 0 }, uTop: { value: 0 } };
+/**
+ * One set of clocks for every shader in the room, shared by reference. `uGone` is 0 while the wall is whole, then the seconds since it
+ * let go. Everything about the fall is worked out from it, so running it backwards builds the wall again. `uTop` is where the top of the
+ * stack really is. `uRead` is the height the player has been told, bonuses and all, and it alone decides what the sky looks like.
+ */
+export const clocks = { uTime: { value: 0 }, uAlt: { value: 0 }, uTop: { value: 0 }, uRead: { value: 0 }, uGone: { value: 0 } };
+/** The wall comes down, now. The camera calls this as it pulls back for the milestone, so the two are one moment. */
+export const letGo = (): void => { clocks.uGone.value ||= 1e-3; };
 
 const v3 = (v: THREE.Vector3): string => `vec3(${v.x.toFixed(4)}, ${v.y.toFixed(4)}, ${v.z.toFixed(4)})`;
 const f = (n: number): string => n.toFixed(4);
@@ -26,27 +37,32 @@ const vec3 LIME = vec3(0.5271, 1.0, 0.1651), LIME_DEEP = vec3(0.1022, 0.2542, 0.
 const vec3 CANVAS = vec3(0.0075, 0.0018, 0.0027), CARD = vec3(0.0160, 0.0052, 0.0097), COCOA = vec3(0.0395, 0.0070, 0.0015);
 const vec3 PLUM = vec3(0.125, 0.040, 0.075);
 const vec3 KEY = ${v3(KEY)}, RIM = ${v3(RIM)};
-const float WALL_TOP = ${f(WALL_TOP)}, WALL_Z = ${f(WALL_Z)}, FLOOR_Y = ${f(FLOOR_Y)};
-uniform float uTime, uAlt, uTop;
+const float EDGE = ${f(EDGE)}, WALL_Z = ${f(WALL_Z)}, FLOOR_Y = ${f(FLOOR_Y)};
+uniform float uTime, uAlt, uTop, uRead, uGone;
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 float hash1(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
 vec2 hash2(vec2 p) { vec3 q = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.xx + q.yz) * q.zy); }
-/* How much of the key light's pool reaches a point on the wall. It climbs with the stack until the wall runs out. */
-float poolAt(vec2 p) { vec2 c = (p - vec2(-0.6, clamp(uTop + 0.8, 0.8, 4.4))) * vec2(0.29, 0.21); return exp(-dot(c, c) * 1.2); }
+/* How much of the key light's pool reaches a point on the wall. It climbs with the stack, and leaves what is left of the wall in the dark below. */
+float poolAt(vec2 p) { vec2 c = (p - vec2(-0.6, max(uTop + 0.8, 0.8))) * vec2(0.29, 0.21); return exp(-dot(c, c) * 1.2); }
 /* The photo's exposure for a given share of the key light. Anything set into the wall goes through it too, so it all sits in one light. */
 vec3 wallLight(float k) { return mix(vec3(0.34, 0.25, 0.32), vec3(1.95, 1.58, 1.90), k); }
 /* How the photo itself goes down, and a little redder, from left to right. */
 vec3 fade(float x) { return mix(vec3(1.0), vec3(0.48, 0.50, 0.43), smoothstep(-4.0, 3.4, x)); }
-/* Light over the top of the wall. It waits for the stack: a murmur from down here, full as the wall runs out. */
-float dawn() { return mix(0.3, 1.0, smoothstep(2.4, 4.4, uTop)); }
 /* The key light's softbox seen in one glazed tile. Handmade tiles sit a hair off true and bow a little, so each catches it differently. */
 vec3 glint(vec3 at, vec2 lean) {
   vec3 r = reflect(normalize(at - cameraPosition), normalize(vec3(lean, 1.0)));
   vec2 k = (at.xy + r.xy / r.z * 9.0 - vec2(-4.5, uTop + 0.4)) * vec2(1.25, 0.26);
   return vec3(0.066, 0.043, 0.055) * exp(-dot(k, k));
 }
+/* The joints round a tile light up in the last moment before it goes, but only faintly up behind the number. */
+float heatAt(float go, float y) { return go > 0.0 && uGone > 0.0 ? smoothstep(go - 0.24, go - 0.02, uGone) * (1.0 - 0.82 * smoothstep(1.7, 3.2, y - uTop)) : 0.0; }
+/* cell: that heat, then how far across and up the tile this is, -1 to 1. */
+vec3 seam(vec3 col, vec3 cell) {
+  float d = min((1.0 - abs(cell.y)) * 0.245, (1.0 - abs(cell.z)) * 0.86), near = cell.x * exp(-d * 9.0);
+  return col * (1.0 - near) + LIME * 0.62 * cell.x * exp(-d * 40.0);
+}
 float sdBox(vec2 p, vec2 b, float r) { vec2 d = abs(p) - b + r; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r; }
-/* Slow folds, the shape behind both the machine's picture and the far sky. Roughly 0..1. */
+/* Slow folds, the shape of the machine's picture. Roughly 0..1. */
 float folds(vec2 q, float t) {
   q += 0.34 * vec2(sin(q.y * 2.3 + t * 1.3), cos(q.x * 2.7 - t));
   float a = sin(q.y * 2.05 - q.x * 1.7 + 1.35 * sin(q.x * 1.5 + t * 0.8) - t * 1.6 + 0.6);
@@ -155,7 +171,7 @@ export function cloudTexture(size = 128): THREE.DataTexture {
 }
 
 /**
- * Grain for the machine's picture: round specks scattered over each other like spray, each its own shade. No grid, so it never
+ * Grain for the machine's picture and the far sky: round specks scattered over each other like spray, each its own shade. No grid, so it never
  * reads as pixels or worms. Its mipmaps melt it into flat colour wherever it gets too small to draw.
  */
 export function grainTexture(size = 256): THREE.DataTexture {

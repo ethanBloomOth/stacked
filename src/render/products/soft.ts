@@ -50,12 +50,15 @@ export class Soft {
     // The far wing hangs less in the hand, or it would be seen edge-on and lose its shape.
     this.wings[0].to = -LIMP * 0.75; this.wings[1].to = -LIMP * 0.35;
     for (const w of this.wings) w.rest();
-    this.drop.to = DROP; this.drop.rest(); this.trail[0]!.to = 0.5; this.trail[0]!.rest();
+    this.hang(); this.drop.rest(); this.trail[0]!.to = 0.5; this.trail[0]!.rest();
   }
+  /** Nothing under the string: it hangs its whole length. */
+  hang(): void { this.drop.to = DROP; this.drop.hi = 1; }
   /** Carries the hand's motion over to the piece that was let go. */
   take(o: Soft): void {
     this.wings[0].copy(o.wings[0]); this.wings[1].copy(o.wings[1]); this.ends.copy(o.ends); this.sway[0].copy(o.sway[0]); this.sway[1].copy(o.sway[1]); this.drop.copy(o.drop);
     this.flutter = o.flutter; this.phase = o.phase; this.lx = o.lx; this.ly = o.ly; this.vx = o.vx; this.vy = o.vy;
+    this.drop.hi = o.drop.hi; this.lane = o.lane; for (let i = 0; i < this.trail.length; i++) this.trail[i]!.copy(o.trail[i]!);
   }
   /** Where the piece is drawn this frame. Returns true while anything is still moving. */
   step(x: number, y: number, dt: number): boolean {

@@ -253,6 +253,7 @@ export class StackSim {
       if (p.kind !== 'tampon' || p.hero || p.lost || !p.supported || this.order - p.order < RULES.heroPieces) continue;
       if (Math.abs(rotate(p.rot, [0, 1, 0])[1]) > 0.985) { p.hero = true; this.bonusCm += RULES.heroBonusCm; this.events.push({ type: 'bonus', reason: 'hero', cm: RULES.heroBonusCm, piece: p }); }
     }
+    this.passWall();
     if (peak > RULES.alarmOn) this.director.relief = true;
   }
 
@@ -262,9 +263,11 @@ export class StackSim {
     if (t > this.best + 0.002) {
       this.best = t;
       this.events.push({ type: 'height', cm: this.scoreCm, top: t });
-      if (!this.passedWall && t / CM >= RULES.wallTopCm) { this.passedWall = true; this.events.push({ type: 'milestone' }); }
     }
+    this.passWall();
   }
+  /** The wall goes when the number the player reads gets there, bonuses and all. */
+  private passWall(): void { if (!this.passedWall && this.scoreCm >= RULES.wallTopCm) { this.passedWall = true; this.events.push({ type: 'milestone' }); } }
 
   // ---- balance -------------------------------------------------------------------------------------------------
   /**

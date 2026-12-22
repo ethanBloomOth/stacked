@@ -5,6 +5,7 @@ import { play, reduced } from './motion';
 const SEGMENTS = 21, DANGER = 13, HOT = 0.62, CRITICAL = 0.84;               // 13 / 21 is the 0.62 line
 const TICKS = 16;
 const MARGIN = 20, TOP = 13, CARD = 98, CARD_FOOT = 112;                     // where the number starts, and the room the next card takes, CSS px
+const UNDER = 20, ROW = 27;                                                  // the air under the number, and the row that hangs there
 const CROSS = 'M12 8.6 17.9 2.7 21.3 6.1 15.4 12 21.3 17.9 17.9 21.3 12 15.4 6.1 21.3 2.7 17.9 8.6 12 2.7 6.1 6.1 2.7Z';
 const SHOCK = Array.from({ length: 8 }, (_, i) => { const a = ((i + 0.5) * Math.PI) / 4, c = Math.cos(a), s = Math.sin(a); return `M${12 + c * 15} ${12 + s * 15}L${12 + c * 24} ${12 + s * 24}`; }).join('');
 
@@ -17,6 +18,8 @@ export class Hud {
   thumbs: ((kind: Kind, pose: number) => string) | null = null;
   /** Whoever does the talking. */
   voice: { say(line: string, ms?: number): void } | null = null;
+  /** The lowest line of the readout, CSS px from the top, with the number at its biggest. Whatever is in the hand belongs below it. */
+  foot = 0;
 
   private digits = new Digits();
   private num: HTMLElement; private under: HTMLElement; private plus: HTMLElement; private marks: HTMLElement; private mark: SVGElement[];
@@ -28,7 +31,7 @@ export class Hud {
   private W = 0; private H = 0; private top = 0; private bottom = 0; private size = 0; private meterHeight = 0;
   private scale = 1; private scaleTo = 1; private kick = 0; private vkick = 0; private awake = true;
   private taken = 0; private lit = 0; private mood = 0; private danger = -1; private inOpacity = -1; private floor = 0; private rest = 0; private beside = 0; private hung = 0;
-  private bestCm = 0; private bestSeen = -1; private beaten = false;
+  private bestCm = 0; private bestSeen: boolean | null = null; private beaten = false;
 
   constructor(host: HTMLElement) {
     this.el.className = 'hud off';
@@ -58,8 +61,9 @@ export class Hud {
   private fit(): void {
     const s = getComputedStyle(this.el);
     this.W = innerWidth; this.H = innerHeight; this.top = parseFloat(s.paddingTop) || 0; this.bottom = parseFloat(s.paddingBottom) || 0;
-    this.size = Math.floor(Math.min(this.room / widest(199), this.H * 0.262));
-    this.num.style.fontSize = `${this.size}px`;
+    // As wide as the row allows, until the readout and everything above it would take more than 28% of the screen from the stack.
+    this.size = Math.floor(Math.min(this.room / widest(199), (this.H * 0.28 - this.top - TOP - UNDER - ROW) / BASELINE));
+    this.num.style.fontSize = `${this.size}px`; this.foot = this.top + TOP + this.size * BASELINE + UNDER + ROW;
     this.meterHeight = this.meter.offsetHeight;
     this.refit(); this.scale = this.scaleTo; this.awake = true;
   }
@@ -124,22 +128,23 @@ export class Hud {
   }
   /** The height to beat. 0 hides the line. */
   record(cm: number): void {
-    this.bestCm = cm; this.beaten = false; this.bestSeen = -1; this.best.textContent = `Best ${cm}`; this.line.className = cm ? 'best' : 'best none';
+    this.bestCm = cm; this.beaten = false; this.bestSeen = null; this.best.textContent = `Best ${cm}`; this.line.className = cm ? 'best' : 'best none';
   }
   /** Called every frame with a function from centimetres to screen y. Rules the left edge and marks the record. */
   world(yOf: (cm: number) => number): void {
     const zero = yOf(0), pitch = zero - yOf(10), first = Math.max(1, Math.ceil((zero - this.H) / pitch)), low = this.H - this.bottom - 106 - 110 * Math.max(0, this.inOpacity);
+    // The record's line is wholly there or wholly not, with a little slack so it cannot flicker, and the figure it would strike out steps aside.
+    const record = this.bestCm ? yOf(this.bestCm) : -1e3, slack = this.bestSeen ? 0 : 8, lit = record - this.floor > 14 + slack && this.H - record > 14 + slack;
     for (let k = 0; k < TICKS; k++) {
-      const n = first + k, t = this.ticks[n % TICKS]!, y = yOf(n * 10), seen = Math.max(0, Math.min(1, (y - this.floor - 12) / 40, (low - y) / 40));
+      const n = first + k, t = this.ticks[n % TICKS]!, y = yOf(n * 10), seen = Math.max(0, Math.min(1, (y - this.floor - 12) / 40, (low - y) / 40, lit && !this.beaten ? (Math.abs(y - record) - 10) / 4 : 1));
       if (seen !== t.seen) { t.seen = seen; t.el.style.opacity = seen.toFixed(2); }
       if (!seen) continue;
       if (t.n !== n) { t.n = n; t.num.data = String(n * 10); t.el.classList.toggle('major', n % 5 === 0); }
       if (Math.abs(y - t.y) > 0.05) { t.y = y; t.el.style.transform = `translateY(${y.toFixed(1)}px)`; }
     }
     if (!this.bestCm) return;
-    const y = yOf(this.bestCm), seen = Math.max(0, Math.min(1, (y - this.floor) / 44, (this.H - y) / 30));
-    if (seen !== this.bestSeen) { this.bestSeen = seen; this.line.style.opacity = seen.toFixed(2); }
-    if (seen) this.line.style.transform = `translateY(${y.toFixed(1)}px)`;
+    if (lit !== this.bestSeen) { this.bestSeen = lit; this.line.style.opacity = lit ? '1' : '0'; }
+    this.line.style.transform = `translateY(${record.toFixed(1)}px)`;
   }
   show(on: boolean): void { this.el.classList.toggle('off', !on); }
 
@@ -152,14 +157,14 @@ export class Hud {
     // However hard it is kicked, and whatever is still rolling, it stops short of the card.
     const px = this.size, s = Math.min(this.scale * (1 + this.kick), (this.room + 10) / (this.digits.right * px)), foot = this.scale * px * BASELINE;
     this.num.style.transform = `translateY(${(foot - s * px * BASELINE).toFixed(2)}px) scale(${s.toFixed(4)})`;
-    this.under.style.transform = `translateY(${(foot + 20).toFixed(2)}px)`;
+    this.under.style.transform = `translateY(${(foot + UNDER).toFixed(2)}px)`;
     // The bonus rides the last figure, on the number's own baseline: pushed out at once by anything that widens the number,
     // eased back in as it narrows. While that puts it under the card, it hangs clear of the card.
     const edge = this.digits.right * px * s + 9, ease = this.awake ? 1 - Math.exp(-dt * 22) : 1;
     this.beside += (edge - this.beside) * (edge > this.beside ? 1 : ease);
     this.hung += ((Math.max(this.beside, this.rest) + MARGIN + 44 > this.W - CARD ? 1 : 0) - this.hung) * ease;
     this.plus.style.translate = `${this.beside.toFixed(2)}px ${(foot + this.hung * Math.max(0, CARD_FOOT - TOP + 27 - foot)).toFixed(2)}px`;
-    this.floor = this.top + TOP + foot + 58;
+    this.floor = this.top + TOP + foot + UNDER + ROW + 11;
   }
   reset(): void { this.taken = 0; this.kick = this.vkick = 0; this.height(0); this.strikes(0); this.lean(0, 1); }
 }

@@ -4,8 +4,9 @@ import { CAP, Digits, lay } from './digits';
 import { hang } from './type';
 import { draw, send } from './share';
 import { reduced } from './motion';
+import type { Stance } from './pip';
 
-export interface Result { cm: number; best: number; record: boolean; pieces: number; reason: 'collapse' | 'strikes' }
+export interface Result { cm: number; best: number; record: boolean; first: boolean; pieces: number; reason: 'collapse' | 'strikes' }
 
 /** Start and end screens. Both leave by transform and take themselves out of the page. */
 export class Screens {
@@ -21,13 +22,14 @@ export class Screens {
 
   constructor(private host: HTMLElement) {}
 
-  /** The loading screen steps aside and the room is simply there behind it. Returns where its Pip was standing, so the real one can leap from there. */
-  reveal(): { x: number; y: number } {
+  /** The loading screen steps aside and the room is simply there behind it. Returns exactly how its Pip was standing, so the real one takes over mid-breath. */
+  reveal(): Stance {
     const boot = document.getElementById('boot')!, her = boot.querySelector<HTMLElement>('.pip')!, floor = boot.querySelector('.track')!.getBoundingClientRect();
-    const x = floor.right + 14 - her.offsetWidth * 0.46;
-    her.remove(); boot.classList.add('gone');
-    setTimeout(() => boot.remove(), reduced() ? 0 : 420);
-    return { x, y: floor.top };
+    const m = new DOMMatrix(getComputedStyle(her).transform), size = her.offsetWidth;
+    const stance = { el: her, x: floor.right + 14 - size * 0.46 + m.e, y: floor.top, up: -m.f, tilt: Math.atan2(m.b, m.a) * (180 / Math.PI), w: size * Math.hypot(m.a, m.b), h: size * Math.hypot(m.c, m.d) };
+    boot.classList.add('gone');
+    setTimeout(() => boot.remove(), reduced() ? 0 : 440);
+    return stance;
   }
 
   title(best: number, muted: boolean): void {
@@ -40,7 +42,7 @@ export class Screens {
   }
 
   end(r: Result, muted: boolean): void {
-    const pool = r.record ? END.record : r.cm < 30 ? END.low : r.cm < 80 ? END.mid : END.high, line = deal(pool);
+    const pool = r.record && !r.first ? END.record : r.cm < 30 ? END.low : r.cm < 80 ? END.mid : END.high, line = deal(pool);
     const el = this.mount('end', `
       <div class="wall"></div>
       <span class="plate"><img src="${logo}" alt="On The House" width="264" height="115"></span>
@@ -53,7 +55,7 @@ export class Screens {
     this.wire(el, muted, this.onAgain);
 
     const digits = new Digits(), score = el.querySelector<HTMLElement>('.score')!, spot = el.querySelector<HTMLElement>('.spot')!;
-    const { width } = lay(r.cm), size = Math.min((innerWidth - 48 - 46) / width, (innerHeight * (innerHeight < 600 ? 0.195 : 0.232)) / CAP);
+    const { width } = lay(r.cm), size = Math.min((innerWidth - 48 - 46) / width, (innerHeight * (innerHeight < 500 ? 0.17 : innerHeight < 600 ? 0.195 : 0.232)) / CAP);
     score.prepend(digits.el);
     digits.el.style.fontSize = `${size}px`; digits.el.style.width = `${width * size}px`;
     const box = spot.getBoundingClientRect(), wall = el.getBoundingClientRect().top;

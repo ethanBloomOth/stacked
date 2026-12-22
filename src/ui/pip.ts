@@ -7,6 +7,8 @@ export type Mood = 'idle' | 'watching' | 'nervous' | 'braced' | 'delighted' | 'u
 type Key = readonly [number, number, number, number, number, number, Ease?];
 type Ease = 'out' | 'in' | 'cut';
 interface Move { keys: readonly Key[]; loop?: number }
+/** How the Pip on another screen is standing at one instant: feet on the floor at x, y, `up` px off it, drawn w by h. All in CSS px. `el` is her, and goes when this one steps in. */
+export interface Stance { el: HTMLElement; x: number; y: number; up: number; tilt: number; w: number; h: number }
 
 const PEAK = 1.2;                                                            // furthest any pose stretches. Sizing is built on it
 const MOVES: Record<Mood, Move> = {
@@ -64,11 +66,13 @@ export class Pip {
   private pose = new Float32Array([0, 0, 0, 1, 1]); private was = new Float32Array(5); private blend = 1;
   private ax = 0; private ay = 0; private x = 0; private y = 0;
   private hop = 0; private hopTime = 0; private hx = 0; private hy = 0; private crouch = 0; private flip = 0;
-  private tilt = 0;
+  private tilt = 0; private other: HTMLElement | undefined;
+  private r = 0; private sx = 1; private sy = 1;                             // as she was last drawn
+  private r0 = 0; private sx0 = 1; private sy0 = 1; private up0 = 0;         // and as she was when this hop began
 
   constructor(host: HTMLElement) {
     this.el.className = 'stagepip off';
-    this.img.src = src; this.img.alt = '';
+    this.img.src = src; this.img.alt = ''; this.img.decoding = 'sync';
     this.shadow.className = 'shadow'; this.sayer.className = 'sayer'; this.card.className = 'say';
     this.sayer.append(this.card);
     this.el.append(this.shadow, this.sayer, this.air, this.img);
@@ -81,7 +85,7 @@ export class Pip {
     this.W = innerWidth; this.H = innerHeight;
     this.safe = parseFloat(getComputedStyle(this.el).paddingBottom) || 0;
     this.native = 300 / ratio;                                               // drawn at 1:1 and only ever scaled down from there
-    this.size = Math.min(this.native / PEAK, 94);
+    this.size = Math.min(this.native / PEAK, 94, this.W * 0.22);             // no bigger beside a small screen than beside a large one
     this.unit = this.size / 83;
     this.img.style.width = this.img.style.height = `${this.native}px`;
     this.air.width = this.air.height = AIR * crisp; this.air.style.width = this.air.style.height = `${AIR}px`;
@@ -109,11 +113,13 @@ export class Pip {
     play(this.card, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.86)' }], 110, 'ease-in');
   }
 
-  /** `from` is where she jumps in from. Without one she comes up from below the screen. */
-  show(on: boolean, from?: { x: number; y: number }): void {
+  /** `from` is how she is already standing somewhere, for her to leap from. Without one she comes up from below the screen. */
+  show(on: boolean, from?: Stance): void {
     if (on === this.on) return;
-    this.on = on; this.el.classList.toggle('off', !on);
+    this.on = on; if (!on) this.el.classList.add('off');
     if (on) { this.ax = -1; this.hx = from?.x ?? -1; this.hy = from?.y ?? this.H + 90; this.start('idle'); this.left = 0; } else this.shush();
+    if (from && !reduced()) { this.r = from.tilt; this.sx = from.w / this.size; this.sy = from.h / this.size; this.up0 = from.up; this.shadow.style.visibility = 'hidden'; }      // a loading bar takes no shadow
+    this.other = from?.el;
   }
 
   /** Her spot is about to move a short way: she hops there from wherever she is standing, instead of sliding. */
@@ -124,8 +130,12 @@ export class Pip {
     if (!this.on) return;
     // She rides the machine down the screen. As it sinks out of sight the little view of the base opens, and she hops up onto its frame.
     this.ledge = ledge;
-    if (ledge) { x = 14 + 88 / 2; y = this.H - this.safe - 96 - 112; }
-    if (this.ax < 0) { this.x = x; this.y = y; this.leap(this.hx < 0 ? x : this.hx, this.hy, x, y); }
+    // On its right-hand half: the ruler's figures run down the left.
+    if (ledge) { x = 14 + 58; y = this.H - this.safe - 96 - 112; }
+    if (this.ax < 0) {
+      this.x = x; this.y = y; this.leap(this.hx < 0 ? x : this.hx, this.hy, x, y);
+      this.el.classList.remove('off'); this.other?.remove(); this.other = undefined;     // seen only once she has been placed, in the same breath as the other one goes
+    }
     else if (Math.hypot(x - this.ax, y - this.ay) > 60) this.leap(this.x, this.y, x, y);
     this.ax = x; this.ay = y;
 
@@ -143,8 +153,9 @@ export class Pip {
     if (this.hop > 0) {
       this.hop += dt;
       const t = (this.hop - this.crouch) / this.hopTime;
-      if (t < 0) { const c = Math.sin((this.hop / this.crouch) * Math.PI * 0.5); px = this.hx; py = this.hy; ground = py; sx = 1 + 0.17 * c; sy = 1 - 0.22 * c; r = this.tilt; }
+      if (t < 0) { const c = Math.sin((this.hop / this.crouch) * Math.PI * 0.5); px = this.hx; py = this.hy - this.up0 * (1 - c); ground = this.hy; sx = this.sx0 + (1.17 - this.sx0) * c; sy = this.sy0 + (0.78 - this.sy0) * c; r = this.r0 + (this.tilt - this.r0) * c; }
       else if (t < 1) {
+        this.up0 = 0;
         const side = Math.sign(x - this.hx) || 1, arc = Math.abs(y - this.hy) * 0.25 + 44 * u;
         px = this.hx + (x - this.hx) * t; py = this.hy + (y - this.hy) * t - arc * 4 * t * (1 - t); ground = this.H * 2;
         const v = Math.abs(1 - 2 * t); sx = 1.03 - 0.13 * v; sy = 0.97 + 0.18 * v;
@@ -155,7 +166,7 @@ export class Pip {
     const b = this.size / this.native, top = Math.max(sx, sy) * this.size * (devicePixelRatio || 1);
     if (top > this.peak) this.peak = top;
     if ((import.meta.env.DEV || import.meta.env.VITE_LAB) && top > 300.01) throw new Error(`Pip at ${top.toFixed(1)} device px. 300 is the law.`);
-    this.x = px; this.y = py;
+    this.x = px; this.y = py; this.r = r; this.sx = sx; this.sy = sy;
     // Small tilts pivot on her feet. A somersault has to turn about her middle, or she swings like a gate.
     const a = (((((r + 180) % 360) + 360) % 360) - 180) * (Math.PI / 180), about = Math.max(0, Math.min(1, (Math.abs(a) - 0.4) / 0.9)) * this.size * 0.36;
     px -= about * Math.sin(a); py -= about * (1 - Math.cos(a));
@@ -170,12 +181,14 @@ export class Pip {
 
   private leap(fromX: number, fromY: number, x: number, y: number): void {
     const far = Math.hypot(x - fromX, y - fromY);
+    this.r0 = ((((this.r + 180) % 360) + 360) % 360) - 180; this.sx0 = this.sx; this.sy0 = this.sy;
     this.hx = fromX; this.hy = fromY; this.crouch = fromY > this.H ? 0.01 : 0.13; this.hop = 1e-4;
     this.hopTime = 0.3 + Math.min(0.24, far / 1900); this.flip = far > 250 && fromY < this.H ? 1 : 0;
     if (this.hush > 0) this.shush();
     if (reduced()) this.hop = 0;
   }
   private land(): void {
+    this.shadow.style.visibility = '';
     this.start(this.left ? this.now : 'idle');
     this.was.set([0, 0, 0, 1.18, 0.78]);
     this.blend = -0.6;

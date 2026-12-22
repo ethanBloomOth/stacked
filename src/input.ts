@@ -7,6 +7,8 @@ export interface Hands {
   grab(): void; slide(dxPixels: number): void; turn(): void;
   /** The finger has just left. `release` follows, at once or after the beat, unless `turn` gets there first. */
   lift(): void; release(): void;
+  /** A tap that was taken for the tail of a double one, and does nothing. */
+  miss(): void;
 }
 const TAP_MS = 210, DOUBLE_MS = 220, SLOP = 9;
 const LATE_MS = 300;                  // a still tap this soon after letting go is a double tap that came late, or the start of the next one. It never drops a piece unseen
@@ -44,7 +46,7 @@ export class Input {
     if (!this.enabled) return;
     if (this.turned && !this.moved) return;                 // that press was a turn, not a drop
     const quick = e.timeStamp - this.t0 < TAP_MS && !this.moved, late = quick && this.t0 - this.left < LATE_MS;
-    if (!late) { this.left = e.timeStamp; this.hands.lift(); }
+    if (late) this.hands.miss(); else { this.left = e.timeStamp; this.hands.lift(); }
     if (!quick) { this.hands.release(); return; }
     this.pending = setTimeout(() => { this.pending = null; if (this.enabled && !late) this.hands.release(); }, DOUBLE_MS);
   }

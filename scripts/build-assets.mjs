@@ -10,7 +10,20 @@ mkdirSync(OUT, { recursive: true });
 const jobs = [];
 
 // WALL: print-weight source, never shipped at source size. The PNG is fully opaque; canvas plum is only a safety net.
-const wall = () => sharp(`${SRC}/hero-bg-wrap.png`).flatten({ background: '#150609' }).resize(2000);
+// Two flaws in the original are mended here, once, so every screen shows the same clean wall. Size and framing stay exactly as supplied.
+const { data: px, info: { width: PW, height: PH } } = await sharp(`${SRC}/hero-bg-wrap.png`).flatten({ background: '#150609' }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+// 1. Two small rectangles are tinted, one orange and one grey. Their light is intact and only the colour is off, so each pixel keeps its own
+//    light and takes its colour from the same column just above and just below, where the same tile or grout line carries on.
+const light = (i) => 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+for (const [x0, y0, x1, y1] of [[477, 1111, 564, 1160], [0, 575, 69, 595]]) for (let x = x0; x <= x1; x++) {
+  const tint = (from) => { const t = [0, 0, 0]; for (let y = from; y < from + 6; y++) for (let k = 0, i = (y * PW + x) * 3; k < 3; k++) t[k] += (px[i + k] - light(i)) / 6; return t; };
+  const above = tint(y0 - 7), below = tint(y1 + 2);
+  for (let y = y0; y <= y1; y++) { const i = (y * PW + x) * 3, l = light(i), t = (y - y0) / (y1 - y0); for (let k = 0; k < 3; k++) px[i + k] = Math.max(0, Math.min(255, Math.round(l + above[k] + (below[k] - above[k]) * t))); }
+}
+// 2. The outermost pixels fade to a black hairline. The first clean ones carry on to the edge instead.
+const RIM = 3, trimmed = await sharp(px, { raw: { width: PW, height: PH, channels: 3 } }).extract({ left: RIM, top: RIM, width: PW - RIM * 2, height: PH - RIM * 2 }).png().toBuffer();
+const mended = await sharp(trimmed).extend({ top: RIM, bottom: RIM, left: RIM, right: RIM, extendWith: 'copy' }).png().toBuffer();
+const wall = () => sharp(mended).resize(2000);
 jobs.push(wall().avif({ quality: 62, effort: 6, chromaSubsampling: '4:4:4' }).toFile(`${OUT}/wall.avif`));
 jobs.push(wall().webp({ quality: 82, effort: 6 }).toFile(`${OUT}/wall.webp`));
 
