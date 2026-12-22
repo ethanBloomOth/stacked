@@ -142,9 +142,6 @@ export function buildWall(photo: THREE.Texture, cloud: THREE.Texture): THREE.Mes
           float bow = fract(run) - 0.5;
           vec2 wave = texture2D(uCloud, vW.xy * vec2(0.23, 0.11) + tilt).rg - 0.5;
           vec3 photo = texture2D(uPhoto, vUv).rgb;
-          // The photo carries two small tinted marks, one orange and one green. They keep their light and take the wall's own plum.
-          float mark = min(sdBox(px - vec2(483.0, 1051.5), vec2(43.0, 23.0), 1.0), sdBox(px - vec2(30.0, 541.0), vec2(37.0, 12.0), 1.0));
-          photo = mix(dot(photo, vec3(0.2126, 0.7152, 0.0722)) * vec3(1.57, 0.81, 1.18), photo, smoothstep(-1.0, 2.0, mark));
           float glaze = 1.0 - smoothstep(0.024, 0.05, photo.g);
           col = photo * wallLight(pool * (0.16 + 0.84 * shade));
           col += glaze * glint(vW, tilt * vec2(0.07, 0.05) + wave * vec2(0.05, 0.03) + vec2(bow * 0.045, 0.0)) * (0.4 + 0.6 * shade);

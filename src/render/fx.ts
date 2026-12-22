@@ -204,7 +204,6 @@ export class Fx {
   /** Over the top of the wall and into the open. */
   milestone(y: number): void {
     for (let i = 0; i < 3; i++) this.put(RING, LIME, 0, y, 0, 0.3, 0.3, 0, 1.25 + i * 0.12, 5 - i * 0.8, i * 0.13, 0, 1, 1 - i * 0.2, 1);
-    this.put(BEAM, LIME, 0, y - 3.2, -0.95, 0, 0, 0, 2.3, 2.1, 0, 0, 1, 0.42, 11);
     this.coil(0, y - 1.8, 1.2, 4.6, 1.5, 1.6, 0.034, 84, 0.009); this.coil(0, y - 1.8, 1.45, 4.2, 1.2, 1.6, 0.02, 70, 0.009, 5.4);
     for (let i = 0; i < 80; i++) this.spark(LIME, spread(1.15), y + 0.05, spread(0.35), spread(3.4), 3.4 + R() * 7.4, spread(1.6), 0.8 + R() * 0.9, 0.0055 + R() * 0.006, 0.08 + R() * 0.22, 8.5);
     for (let i = 0; i < 46; i++) this.put(MOTE, LIME, spread(2.2), y + spread(1.6), spread(1), spread(0.7), 0.7 + R() * 2, spread(0.4), 1.8 + R() * 1.8, 0.012 + R() * 0.018, 0.2 + R() * 0.9, -0.12, 1, 0.22);

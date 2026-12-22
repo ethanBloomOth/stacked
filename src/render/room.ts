@@ -6,6 +6,7 @@ import { buildMachine } from './room/machine';
 import { buildMotes, buildSky, buildTiles } from './room/open';
 import { buildEnvironment, cleanShadows, clocks, cloudTexture, FILL, grainTexture, KEY, levelShadows } from './room/shared';
 import wallAvif from '../assets/wall.avif';
+import wallBytes from '../assets/wall.avif?bytes';
 import wallWebp from '../assets/wall.webp';
 
 const HALF_W = 2.5, HALF_H = 4.8, MAP_W = 768, MAP_H = 1536;   // what the shadow map covers, and its texels
@@ -23,7 +24,7 @@ export class Room {
   private right = new THREE.Vector3(); private up = new THREE.Vector3();
 
   static prepare(loader: Loader): () => Promise<Room> {
-    const t = loader.task(50790);
+    const t = loader.task(wallBytes);
     return async () => {
       const load = (u: string) => new THREE.TextureLoader().loadAsync(u);
       const photo = await load(wallAvif).catch(() => load(wallWebp));
