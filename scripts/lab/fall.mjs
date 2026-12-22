@@ -6,7 +6,7 @@ const { browser, page, ctx, errors } = await open({ device: 'pro', wait: false }
 await ctx.addInitScript(() => {
   const raf = window.requestAnimationFrame.bind(window), later = window.setTimeout.bind(window), W = (window.__crank = { on: false, now: 0, late: 0, q: [], timers: [] });
   window.requestAnimationFrame = (f) => (W.on ? W.q.push(f) : raf((t) => { if (W.on) W.q.push(f); else { W.now = t; f(t); } }));
-  window.setTimeout = (f, ms, ...a) => (W.on && ms === 220 ? W.timers.push([W.now + ms + W.late, f]) + 1e9 : later(f, ms, ...a));
+  window.setTimeout = (f, ms, ...a) => (W.on && ms === 316 ? W.timers.push([W.now + ms + W.late, f]) + 1e9 : later(f, ms, ...a));
   W.frame = (ms) => { W.now += ms; for (const t of W.timers.splice(0)) if (t[0] <= W.now) t[1](); else W.timers.push(t); const q = W.q; W.q = []; for (const f of q) f(W.now); };
 });
 await page.reload(); await page.waitForFunction(() => window.__stacked, null, { timeout: 45000 });

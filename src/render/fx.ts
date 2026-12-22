@@ -222,11 +222,11 @@ export class Fx {
     this.on = on && yFrom - yTo > 0.12;
     if (this.on) this.drop.from.value.set(x, yFrom, yTo, half);
   }
-  /** The same, straight from what is in the player's hand. */
-  aim(h: Held | null, x: number): void {
+  /** The same, straight from what is in the player's hand, `down` from where it hangs. It stands on the outline, which is where the thumb is. */
+  aim(h: Held | null, down: number): void {
     if (!h) { this.on = false; return; }
     const f = foot(h);
-    this.guide(x, h.y + f.lo, h.ghostY + f.hi, h.ghostOn, f.hx);
+    this.guide(h.x, h.y - down + f.lo, h.ghostY + f.hi, h.ghostOn, f.hx);
   }
 
   update(dt: number, topY: number, danger: number): void {
@@ -271,6 +271,8 @@ export const HOP = 0.085;
 const FLOAT: Record<Kind, number> = { pad: 0, tampon: -0.05, liner: 0.17 };
 /** An upright tampon is held this much higher than it hangs in the simulation, or its plunger would hide inside its own landing outline. The fall gives it back evenly. */
 export const HOIST = 0.25, hoist = (p: { kind: Kind; pose: number }): number => (p.kind === 'tampon' && p.pose === 1 ? HOIST : 0);
+/** The furthest from the middle that any part of a held piece goes. The machine ends at 1.5. */
+export const FAR = 2.7;
 export const glide = { x: 0, y: 0, turn: 0 };
 export function falling(p: { kind: Kind; pose: number }, q: number): typeof glide {
   const kind = p.kind, t = clamp((Math.sqrt(0.021 + Math.max(0, q)) - 0.145) / 0.865, 0, 1), arc = Math.sin((kind === 'liner' ? t ** 1.5 : t) * 3.1416), rock = kind === 'liner' ? Math.sin(t * 6.2832) * arc : 0;   // t: the share of the fall's time that has gone
