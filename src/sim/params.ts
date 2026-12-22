@@ -18,7 +18,7 @@ export const PHYS = {
   sleepAfter: 0.45,                  // seconds the WHOLE stack must be that quiet
 };
 export const FRICTION = { pad: 0.8, wing: 1.15, tampon: 0.35, liner: 0.75, machine: 0.85 };
-export const BASE = { halfWidth: 1.5, halfDepth: 0.95, height: 6.2 };
+export const BASE = { halfWidth: 1.5, halfDepth: 0.95, height: 5.0 };
 export const RULES = {
   hover: 1.05,                       // clear air between stack top and the held piece
   reach: 1.95,
