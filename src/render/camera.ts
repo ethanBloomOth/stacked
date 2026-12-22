@@ -24,8 +24,9 @@ class Spring {
   set(x: number): void { this.x = x; this.v = 0; }
 }
 const ease = (dt: number, rate: number): number => 1 - Math.exp(-dt * rate);
-/** On its way down, half a unit a second or more. */
-const sinks = (p: Piece): boolean => (p.prevPos.y - p.pos.y) * PHYS.hz > 0.5;
+/** How fast it is going down, units a second. */
+const sinking = (p: Piece): number => (p.prevPos.y - p.pos.y) * PHYS.hz;
+const FALLS = 0.5;                       // and from this fast on it is falling
 const smooth = (k: number): number => k * k * (3 - 2 * k);
 /** In and out with a small crouch before the move and a small overshoot after it. */
 const crane = (k: number): number => { const c = 0.95; return k < 0.5 ? ((2 * k) ** 2 * ((c + 1) * 2 * k - c)) / 2 : ((2 * k - 2) ** 2 * ((c + 1) * (2 * k - 2) + c) + 2) / 2; };
@@ -34,6 +35,8 @@ const HEAD = RULES.hover + 0.95 + 0.1 + HOIST;   // stack top to the crown of th
 const AIR = 8;                           // CSS px between that crown and the last line of the height readout
 const CHASE = 5.4, LEAD = 2 / CHASE;     // how quickly the view goes after the top, and the seconds that trails a steady fall by. It looks that far ahead of a falling pile, so it goes down level with it
 const CROWN = 0.5;                       // where the top of a fall sits, -1 to 1 up the screen, unless the readout comes down further than that
+const STILL = 0.5, HOLD = 0.15;          // a leaning piece counts as part of the stack once it has moved slower than this, turn and fall together, for this many seconds. A pile that rocks does. A pad on its way over the side is never slower than 0.7
+const FOOT = 0.1, TIP = 0.2;             // how far a standing tampon can lean before its middle is past its foot, in radians, and the seconds of spin that carry it on from where it is now
 const SPREAD = 7.6, MORE = 1.1;          // world units across when a tower goes over, and how much more for a pile of eighty. As wide as the simulation lets anything fly
 const TIGHT = 0.03;                      // how much closer the view comes to a stack that is about to go
 const OPEN = 5.25;                       // world units across at the start of a run: a piece as far out as it goes is still clear of the lean meter
@@ -55,7 +58,7 @@ export class Rig {
   private now = pose(); private from = pose(); private live = pose();
   private k = 1; private secs = 1; private t = 0; private seen = 0;
   private top = new Spring(); private wide = new Spring(4.4); private kick = new Spring(); private swell = new Spring(); private sink = new Spring();
-  private crest = 0; private standing = false;
+  private crest = 0; private standing = false; private kept: number[] = [];
   private tension = 0; private roll = 0; private shake = 0; private shiver = 0;
   private drop = 0;
 
@@ -70,7 +73,7 @@ export class Rig {
     this.secs = shot === 'fall' ? 1.25 : this.shot === 'title' ? 1.1 : 0.85;
     this.k = 0; this.t = shot === 'title' ? 0 : this.t;
     if (shot === 'fall') { if (this.shot !== 'fall') { this.crest = this.seen; this.sink.x = this.now.y; this.sink.v = this.top.v; this.wide.set(this.now.w); } this.standing = !gone; }
-    if (shot === 'play') { this.seen = this.drop = 0; this.top.set(0); this.wide.set(this.spanAt(0)); this.tension = 0; }
+    if (shot === 'play') { this.seen = this.drop = this.kept.length = 0; this.top.set(0); this.wide.set(this.spanAt(0)); this.tension = 0; }
     this.shot = shot;
   }
   /** `top` is what to keep in frame: the stack top in play, the highest thing still in the air in a fall. */
@@ -174,19 +177,26 @@ export class Rig {
       rest = 0;
       for (const p of pieces) if (p.landed && !p.lost) {
         if (!first || p.pos.y > first.pos.y) { next = first; first = p; } else if (!next || p.pos.y > next.pos.y) next = p;
-        if (p.supported && p.top > rest && this.rests(p)) rest = p.top;
+        if (this.rests(p, dt) && p.top > rest) rest = p.top;
       }
       if (next) second = next.pos.y;
     }
-    const was = this.seen, to = rest > was ? rest : Math.min(was, Math.max(rest, second)), g = PHYS.gravity * dt, least = was + (this.drop + g) * dt, going = next && sinks(next);
+    const was = this.seen, to = rest > was ? rest : Math.min(was, Math.max(rest, second)), g = PHYS.gravity * dt, least = was + (this.drop + g) * dt, going = next && sinking(next) > FALLS;
     this.seen = to > was ? to : going ? Math.max(to, least) : was + (to - was) * ease(dt, 3.5);
     this.drop += going && to < least ? g : ((going ? Math.min(0, (to - was) / dt) : 0) - this.drop) * ease(dt, 30);
   }
-  /** Level and not turning, or part of a stack that has gone to sleep however it lies. A tampon counts the moment it stands, and lying down it may roll. */
-  private rests(p: Piece): boolean {
-    if (sinks(p)) return false;
-    const q = p.rot, up = Math.abs(1 - 2 * (q.x * q.x + q.z * q.z));
-    return p.kind === 'tampon' ? up > 0.95 || up < 0.3 : Math.abs(p.spin) + 3 * Math.sqrt(Math.max(0, 1 - up * up)) < 0.6 || p.body.isSleeping();
+  /**
+   * Is it part of the stack? A pad or liner is once it is level and not turning, and so is a tampon lying down, though one that points at you may roll. A standing
+   * tampon is while its lean, and where its spin is taking that, keep its middle over its foot. One that is going over is past that as it lands. Anything else,
+   * whatever its angle, is once it has kept still, and stays so through a jolt that is over as quickly: a leaning pile leans, but a pad on its way over the side turns.
+   */
+  private rests(p: Piece, dt: number): boolean {
+    const q = p.rot, up = 1 - 2 * (q.x * q.x + q.z * q.z), down = sinking(p), spin = Math.abs(p.spin), round = p.kind === 'tampon', before = this.kept[p.id];
+    const kept = this.kept[p.id] = Math.max(0, Math.min(2 * HOLD, (before ?? 0) + (p.supported && spin + Math.abs(down) < STILL ? dt : -2 * dt)));
+    if (before === undefined || down > FALLS) return false;            // on the frame it lands nobody knows yet how it is turning
+    if (kept >= HOLD || !p.supported) return kept >= HOLD;
+    if (round && up > 0.9) return Math.abs(2 * (q.w * q.z - q.x * q.y) + p.spin * TIP) < FOOT;
+    return (round && !p.pose ? 0 : spin) + 3 * (round ? Math.abs(up) : Math.sqrt(Math.max(0, 1 - up * up))) < 0.6;
   }
   /**
    * Goes down with the pile, from the first instant and at the speed it already had, and opens up at once, to all the room the simulation gives it, until the machine's foot is in
