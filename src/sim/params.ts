@@ -3,9 +3,9 @@ export const CM = 0.1;               // world units per real centimetre
 export const PHYS = {
   gravity: -18,
   hz: 120,
-  solverIterations: 4,
-  pgsIterations: 16,                 // the lever that matters: a column on a 1 cm foot needs many passes to share an impact evenly
-  contactHz: 30,
+  solverIterations: 6,
+  pgsIterations: 6,                 // the lever that matters: a column on a 1 cm foot needs many passes to share an impact evenly
+  contactHz: 60,                     // how soft cotton and plastic are where they touch. Lower sways sooner; this is what limits tower height
   allowedError: 0.0005,
   prediction: 0.01,
   ccdSubsteps: 2,

@@ -32,7 +32,7 @@ export const rotate = (q: Quat, v: readonly [number, number, number]): [number, 
 /** Real measurements in centimetres. The visible models and the colliders are both built from these. */
 export const DIM = {
   pad: { length: 24, core: 15, width: 6.5, span: 18, centre: 0.75, end: 0.42, rise: 0.4, wingLength: 7.4, wingThick: 0.26, wingDroop: 0.5 },
-  tampon: { barrel: 7, radius: 0.65, tip: 1.15, plunger: 2.5, plungerRadius: 0.5 },
+  tampon: { barrel: 7, radius: 0.65, tip: 1.15, plunger: 2.5, plungerRadius: 0.6 },
   liner: { length: 15, core: 9, width: 5.4, centre: 0.3, end: 0.24, rise: 0.14 },
 };
 
