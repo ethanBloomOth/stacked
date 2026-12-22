@@ -1,6 +1,6 @@
 import type RAPIER from '@dimforge/rapier3d';
 import { BASE, CM, FRICTION, PHYS, RULES } from './params';
-import { SPECS, axisAngle, extents, mul, partsOf, rotate, type Kind, type Part, type Quat, type Spec } from './pieces';
+import { SPECS, axisAngle, extents, mul, partsOf, rotate, span, type Kind, type Part, type Quat, type Spec } from './pieces';
 import { Director, rng, type Deal } from './director';
 import { IN_PLANE, toEngine, toGame, turnToEngine, turnToGame } from './frame';
 
@@ -67,6 +67,7 @@ export class StackSim {
   private pile = 0;                  // highest point of anything landed and not lost, touching or not
   private coms = new Map<Kind, [number, number, number]>();
   private shapes = new Map<Part[], RAPIER.Shape[]>();
+  private boxes = new Map<number, [x: number, y: number, ex: number, ey: number]>();   // round each landed part, by its handle
 
   constructor(R: Rapier, seed: number, phys: Partial<typeof PHYS> = {}) {
     this.R = R;
@@ -330,24 +331,27 @@ export class StackSim {
   private analyse(): void {
     const P = this.pieces, n = P.length, up: number[][] = P.map(() => []), rests: Array<Array<[number, number, number]>> = P.map(() => []);
     const roots: number[] = [];
-    const low: number[] = [];
+    // The engine lists six times as many pairs as touch, and asking about one is what costs. So pairs are read by handle, and one whose parts are plainly apart is not asked about.
+    const near = this.world.narrowPhase, bodies = this.world.bodies, box = this.boxes, gap = 0.02;
+    box.clear();
     this.pile = 0;
     for (const p of P) {
       p.supported = false;
-      if (p.lost || !p.landed) { low.push(0); continue; }
-      const e = extents(p.spec, p.rot);
-      p.top = p.pos.y + e.hi; low.push(p.pos.y + e.lo);
+      if (p.lost || !p.landed) continue;
+      p.top = p.pos.y + extents(p.spec, p.rot).hi;
       this.pile = Math.max(this.pile, p.top);
+      const parts = p.loose ? p.spec.parts : partsOf(p.spec, p.pose);
+      p.colliders.forEach((c, k) => { const [x, y, ex, ey] = span(parts[k]!, p.rot); box.set(c.handle, [p.pos.x + x, p.pos.y + y, ex + gap / 2, ey + gap / 2]); });
     }
     for (let i = 0; i < n; i++) {
       const p = P[i]!;
       if (p.lost || !p.landed) continue;
-      for (const c of p.colliders) this.world.contactPairsWith(c, (o) => {
-        const j = this.owner.get(o.handle);
+      for (const c of p.colliders) { const a = box.get(c.handle)!; near.contactPairsWith(c.handle, (o) => {
+        const j = this.owner.get(o);
         if (j === undefined || j === FLOOR || j === i || (j >= 0 && (j < i || P[j]!.lost || !P[j]!.landed))) return;
-        // Most pairs the engine lists are only near. If one is wholly above the other there is nothing to ask, and asking is what costs.
-        if (j >= 0 ? low[j]! - p.top > 0.05 || low[i]! - P[j]!.top > 0.05 : low[i]! > 0.05) return;
-        this.world.contactPair(c, o, (m, flipped) => {
+        const b = box.get(o);
+        if (b ? Math.abs(a[0] - b[0]) > a[2] + b[2] || Math.abs(a[1] - b[1]) > a[3] + b[3] : a[1] - a[3] > gap) return;
+        near.contactPair(c.handle, o, bodies, (m, flipped) => {
           if (this.touching(m) < 0) return;
           const k = m.numSolverContacts();
           const ny = toGame(m.normal()).y * (flipped ? -1 : 1);
@@ -357,9 +361,9 @@ export class StackSim {
           if (lower < 0) roots.push(upper); else up[lower]!.push(upper);
           for (let q = 0; q < k; q++) { const s = m.solverContactPoint(q); if (s) { const at = toGame(s); rests[upper]!.push([lower, at.x, at.y]); } }
           const u = P[upper]!;
-          if (lower >= 0 && !u.interlocked && u.kind === 'pad' && P[lower]!.kind === 'pad' && this.isWing(u, upper === i ? c : o)) { u.interlocked = true; this.events.push({ type: 'interlock', piece: u }); }
+          if (lower >= 0 && !u.interlocked && u.kind === 'pad' && P[lower]!.kind === 'pad' && this.isWing(u, upper === i ? c.handle : o)) { u.interlocked = true; this.events.push({ type: 'interlock', piece: u }); }
         });
-      });
+      }); }
     }
     const stack = [...roots];
     let top = 0;
@@ -399,7 +403,7 @@ export class StackSim {
     if (!this.over) { this.watchAlarm(); this.watchCollapse(top); }
     if (this.held && this.tick - this.heldAt > 1) this.place();
   }
-  private isWing(p: Piece, c: RAPIER.Collider): boolean { const i = p.colliders.indexOf(c); return i >= 0 && !!p.spec.parts[i]!.wing; }
+  private isWing(p: Piece, handle: number): boolean { const i = p.colliders.findIndex((c) => c.handle === handle); return i >= 0 && !!p.spec.parts[i]!.wing; }
 
   private watchAlarm(): void {
     const d = this.balance.danger, dt = 4 / this.P.hz;
