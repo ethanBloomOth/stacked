@@ -16,7 +16,7 @@ import { Sound } from './audio/engine';
 import { Input } from './input';
 import { Hud } from './ui/hud';
 import { Pip } from './ui/pip';
-import { Screens } from './ui/screens';
+import { Screens, type Beat } from './ui/screens';
 import * as copy from './ui/copy';
 import look from './ui/app.css?inline';                  // inside the game's own file, so it cannot be lost or late on its own
 
@@ -36,8 +36,6 @@ const FOLDS = 0.3, HALF = 0.5, LONG = 1.6;       // this much of the stack dropp
 const FALL = { pop: 0.07, slow: 0.22, hang: 0.42, crash: 0.5, late: 1.6, least: 2.2, after: 0.55, tail: 0.8, few: 5, fast: 3, most: 3.9, peek: 0.75, cross: 0.09 };
 /** Seconds of the show nobody can tap away: after the crash, or after the third cross when the tower stays up. And how close together taps have to be to belong to one beat: one that began while she was playing is not an answer to anything that has happened since. */
 const SKIP = { crash: 0.4, cross: 1, beat: 0.45 };
-/** The wall hears nothing for so many seconds, until it is down. A thumb that is still tapping waits for the score to have come up. */
-const DEAF = { wall: 0.45, score: 1 };
 const SHUT = 0.3;                     // seconds the end screen's wall takes to come down. The pile goes on falling behind it until then
 const buzz = (p: number | number[]): void => { try { navigator.vibrate?.(p); } catch { /* not on this phone */ } };
 
@@ -87,7 +85,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
 
   // A warning that is still being held back and since when, how many crosses are lit, when the run ended and the tower went, when it crashed, when anything heavy last hit, how much is hitting now, and what is left of the show.
   let owed: { strikes: number; x: number } | null = null, owedAt = 0, lit = 0, ended = 0, fell = 0, crashed = 0, knocked = 0, downAt = 0, din = 0, foldAt = -9, folds = -9, stamped = -9, peeks = false, sorry = false, skip = false;
-  let pressed = -9, beat = -9, deaf: HTMLElement | null = null;      // when the glass was last touched, when that run of touches began, and the wall while it is not listening
+  let pressed = -9, beat = -9;      // when the glass was last touched, and when that run of touches began
 
   // The thumb is never told to wait. Whatever it does while the last piece is still falling or settling is kept, and given
   // to the next piece the moment there is one: `lift` 1 is a quick tap that may yet become a turn, 2 is let go for good.
@@ -254,8 +252,6 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
     if (record) { best = cm; try { localStorage.setItem(BEST, String(cm)); } catch { /* private mode */ } }
     hud.show(false);
     screens.end({ cm, best, record, first, pieces: sim.pieces.length - (sim.mine ? 1 : 0), reason: fell ? 'collapse' : 'strikes' }, audio.muted);
-    pip.mood(record ? 'delighted' : 'unimpressed', record ? 1800 : 3600);         // a full flip would land on the pill
-    deaf = app.querySelector<HTMLElement>('.end')!; deaf.inert = true;
   }
 
   function tick(now: number): void {
@@ -332,7 +328,6 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
     if (mode !== 'play') box.left = Math.max(-2 * box.width, box.left - dt * 1100); else if (!inset.alpha) box.left = home;
     stage.render(); inset.render(stage, box, top, dt, sim.pieces);
     hud.world(yOf, held && held === sim.held ? span(held) : undefined); hud.inset(box.left === home ? inset.alpha : 0);
-    if (deaf && clock - ended > DEAF.wall && (clock - pressed > SKIP.beat || clock - ended > DEAF.score)) { deaf.inert = false; deaf = null; }
     // Pip stands on the machine on the title and by the verdict at the end. During a run she has a ledge of her own.
     if (mode === 'end') { v.x = screens.spot.x; v.y = screens.spot.y; } else if (mode === 'title') onScreen(PERCH.x, PERCH.y, PERCH.z);
     pip.update(dt, v.x, v.y, mode === 'play' ? b.danger : fell && !sorry ? 1 : 0, b.dir, mode !== 'end' && inset.open);
@@ -340,6 +335,14 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
     if (import.meta.env.VITE_LAB) lab.frame(ms);
   }
 
+  // The end of a run, heard and felt: the wall hits the floor, the figures tick by, the number stops, and a record is stamped.
+  app.addEventListener('stacked:beat', (e) => {
+    const { what, mood } = (e as CustomEvent<Beat>).detail;
+    if (what === 'tick') audio.tap();
+    else if (what === 'shut') { audio.altitude(0); audio.land('pad', 1, 0); buzz(20); }
+    else if (what === 'land') { audio.land(mood === 'unimpressed' ? 'liner' : 'tampon', 1, 0); buzz(10); }
+    else { audio.hero(); buzz([18, 40, 50]); }
+  });
   app.addEventListener('pointerdown', () => {
     if (clock - pressed > SKIP.beat) beat = clock;
     pressed = clock;
