@@ -1,7 +1,148 @@
 .gl{position:absolute;inset:0;width:100%;height:100%;display:block}
-.hud{position:absolute;inset:0;pointer-events:none}
-.height{position:absolute;left:20px;top:calc(var(--st) + 14px);color:var(--lime);display:flex;align-items:baseline}
-.height b{font-weight:400;font-size:116px;line-height:.8;letter-spacing:-.055em;font-variant-numeric:tabular-nums}
-.height i{font-style:normal;font-size:22px;margin-left:10px;color:var(--muted)}
-.lean{position:absolute;right:10px;bottom:22%;width:6px;height:36%;background:var(--lime);transform-origin:50% 100%}
-.go{position:absolute;left:50%;bottom:calc(var(--sb) + 56px);transform:translateX(-50%);background:var(--lime);color:var(--cocoa);font-size:22px;padding:18px 34px;border-radius:6px;letter-spacing:-.01em}
+button{position:relative;pointer-events:auto;touch-action:manipulation}
+:root{--weight:cubic-bezier(.2,.9,.25,1);--spring:cubic-bezier(.3,1.7,.45,1)}
+
+/* ---- numerals ---- */
+.digits{position:relative;display:block;height:.76em;color:var(--lime);font-variant-numeric:tabular-nums}
+.digits>span{position:absolute;left:0;top:0;width:.556em;height:.76em;overflow:hidden;will-change:transform}
+.digits>span>span{position:absolute;inset:0;will-change:transform}
+.digits i{position:absolute;left:0;top:calc(.0855em - var(--over,0em)/2);font-style:normal;line-height:.76em;letter-spacing:0}
+.digits i:first-child{transform:translateY(-.92em)}
+
+/* ---- during a run ---- */
+.hud{position:absolute;inset:0;pointer-events:none;overflow:hidden;padding:var(--st) var(--sr) var(--sb) var(--sl)}
+.read{position:absolute;z-index:1;left:20px;top:calc(var(--st) + 13px);transition:transform .34s var(--weight),opacity .2s}
+.num{transform-origin:0 0;will-change:transform}
+.cm{position:absolute;left:0;top:-17px;font-size:22px;line-height:1;color:var(--muted);will-change:transform}
+.plus{position:absolute;left:0;bottom:30px;transform-origin:0 100%;font-size:30px;line-height:1;letter-spacing:-.03em;color:var(--lime);opacity:0}
+.marks{position:absolute;left:0;top:0;display:flex;gap:9px;margin-left:-3px;will-change:transform}
+.mark{display:block;width:27px;height:27px;overflow:visible}
+.mark path{transform-origin:12px 12px}
+.mark .x{fill:none;stroke:rgba(255,255,255,.3);stroke-width:1.15;stroke-linejoin:round}
+.mark .shock{fill:none;stroke:var(--ink);stroke-width:3;opacity:0}
+.mark.used .x{fill:var(--ink);stroke:var(--ink)}
+.mark.used:last-child .x{fill:var(--red);stroke:var(--red)}
+.mark.used:last-child .shock{stroke:var(--red)}
+
+.next{position:absolute;right:16px;top:calc(var(--st) + 16px);width:82px;height:96px;border-radius:6px;background:var(--card);box-shadow:inset 0 0 0 1px var(--hair);transition:transform .34s var(--weight),opacity .2s}
+.next span{position:absolute;left:10px;top:9px;font-size:12px;line-height:1;color:var(--muted)}
+.slot{position:absolute;inset:24px 6px 6px;overflow:hidden}
+.slot img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;transform-origin:50% 90%}
+.slot img.on{opacity:1}
+
+/* Calm when calm. Three states above rest, each a hard step up. */
+.lean{position:absolute;right:calc(var(--sr) + 9px);bottom:26%;height:32%;width:5px;opacity:.5;transition:opacity .4s}
+.lean .col{position:absolute;inset:0;display:flex;flex-direction:column;gap:3px;transform-origin:100% 50%;transition:transform .22s var(--spring)}
+.lean .col i{flex:1;background:rgba(255,255,255,.12);border-radius:1px}
+.lean .col i.red{background:rgba(255,255,255,.12)}
+.lean .col i.on{background:var(--lime)}
+.lean .col i.red.on{background:var(--red)}
+.lean .col i:nth-child(8){margin-bottom:5px}
+.dir{position:absolute;right:calc(100% + 6px);bottom:-8px;opacity:0;transition:opacity .25s;will-change:transform}
+.dir b{display:block;width:12px;height:16px;background:var(--ink);clip-path:polygon(0 50%,100% 0,100% 100%);transform:scale(.6);transition:transform .16s}
+.dir[data-way=right] b{transform:scale(-.6,.6)}
+.hud[data-lean="1"] .lean{opacity:1}
+.hud[data-lean="1"] .dir{opacity:.55}
+.hud[data-lean="2"] .lean,.hud[data-lean="3"] .lean{opacity:1}
+.hud[data-lean="2"] .col,.hud[data-lean="3"] .col{transform:scale(2.6,1.06)}
+.hud[data-lean="2"] .dir,.hud[data-lean="3"] .dir{opacity:1}
+.hud[data-lean="2"] .dir b,.hud[data-lean="3"] .dir b{transform:translateX(-8px)}
+.hud[data-lean="2"] .dir[data-way=right] b,.hud[data-lean="3"] .dir[data-way=right] b{transform:translateX(-8px) scaleX(-1)}
+.hud[data-lean="3"] .lean{animation:shiver .11s steps(2,jump-none) infinite}
+@keyframes shiver{from{transform:translateX(-1.2px)}to{transform:translateX(1.2px)}}
+/* The radius follows the phone: a notched screen has round corners, a home-button one does not. */
+.edge{position:absolute;inset:0;border:2px solid var(--red);border-radius:min(52px,var(--st));opacity:0;transition:opacity .18s}
+.hud[data-lean="3"] .edge{opacity:1;animation:edge .46s ease-in-out infinite alternate}
+@keyframes edge{from{opacity:1}to{opacity:.22}}
+
+.inset{position:absolute;left:14px;bottom:calc(var(--sb) + 96px);width:88px;height:112px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--hair);opacity:0}
+
+.tick{position:absolute;left:0;top:0;height:0;opacity:0;will-change:transform}
+.tick i{position:absolute;left:0;top:-.5px;width:9px;height:1px;background:rgba(255,255,255,.3)}
+.tick span{position:absolute;left:14px;top:-6px;font-size:11px;line-height:12px;color:rgba(255,255,255,.4)}
+.tick.major i{width:14px;background:var(--muted)}
+.tick.major span{left:19px;color:var(--body)}
+
+.best{position:absolute;left:0;right:0;top:0;height:0;opacity:0;will-change:transform}
+.best.none{display:none}
+.best i{position:absolute;top:-1px;height:2px;width:50%;background:repeating-linear-gradient(90deg,var(--lime) 0 7px,transparent 7px 13px)}
+.best .l{left:0}.best .r{right:0}
+.best .pill{position:absolute;right:30px;top:-13px;font-size:18px;line-height:1.25}
+.best.snapped .l{animation:snapl .42s cubic-bezier(.5,0,1,.6) forwards}
+.best.snapped .r{animation:snapr .42s cubic-bezier(.5,0,1,.6) forwards}
+.best.snapped .pill{animation:beaten 1.5s forwards}
+@keyframes snapl{30%{transform:translateX(6px)}to{transform:translateX(-110%) rotate(-5deg)}}
+@keyframes snapr{30%{transform:translateX(-6px)}to{transform:translateX(110%) rotate(5deg)}}
+@keyframes beaten{0%{transform:scale(1)}8%{transform:scale(.8)}20%{transform:scale(1.34)}32%{transform:scale(1.16)}80%{transform:scale(1.16);opacity:1}to{transform:scale(1.16) translateY(-26px);opacity:0}}
+
+.off .read{transform:translateY(-60%);opacity:0}
+.off .next{transform:translateY(-130%);opacity:0}
+.off .lean,.off .ruler,.off .best,.off .inset,.off .edge{opacity:0!important}
+
+/* ---- Pip ---- */
+.stagepip{position:absolute;inset:0;padding-bottom:var(--sb);pointer-events:none;z-index:5;transition:opacity .15s}
+.stagepip.off{opacity:0}
+.stagepip img{position:absolute;left:0;top:0;transform-origin:54% 85%;will-change:transform}
+.stagepip canvas{position:absolute;left:0;top:0;will-change:transform}
+.shadow{position:absolute;left:0;top:0;width:60px;height:12px;margin:-6px 0 0 -30px;background:radial-gradient(closest-side,rgba(0,0,0,.62),transparent)}
+.ledge{position:absolute;left:0;bottom:calc(var(--sb) + 95px);width:172px;height:1px;background:linear-gradient(90deg,var(--muted),var(--hair) 70%,transparent);transform:scaleX(0);transform-origin:0 0;transition:transform .3s var(--weight)}
+.on-ledge .ledge{transform:none}
+.sayer{position:absolute;left:0;top:0;width:100%;height:0;will-change:transform}
+.say{position:absolute;max-width:206px;width:max-content;background:var(--card);box-shadow:inset 0 0 0 1px var(--hair);color:var(--ink);font-size:16px;line-height:1.18;letter-spacing:-.005em;padding:9px 13px 10px;border-radius:6px;opacity:0;text-wrap:balance}
+.say.on{opacity:1}
+.say::before{content:'';position:absolute;top:-6px;width:13px;height:7px;background:var(--card);clip-path:polygon(50% 0,100% 100%,0 100%)}
+.say.from-right{right:0;transform-origin:calc(100% - var(--tail)) -8px}
+.say.from-right::before{right:calc(var(--tail) - 6px)}
+.say.from-left{left:0;transform-origin:var(--tail) -8px}
+.say.from-left::before{left:calc(var(--tail) - 6px)}
+
+/* ---- the three screens ---- */
+.go{background:var(--lime);color:var(--cocoa);border-radius:6px;font-size:30px;line-height:1;letter-spacing:-.025em;height:76px;width:100%;transition:transform .12s var(--weight)}
+.go:active{background:var(--lime-hover);transform:translateY(3px) scale(.985)}
+.quiet{height:48px;font-size:16px;color:var(--muted);padding:0 4px;text-align:left;transition:opacity .1s}
+.quiet:active{opacity:.6}
+.cover{position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;padding:calc(var(--st) + 20px) calc(var(--sr) + 24px) calc(var(--sb) + 18px) calc(var(--sl) + 24px)}
+@media (max-height:700px){.go{height:66px;font-size:27px}}
+
+.title{justify-content:space-between;pointer-events:none}
+.title::before{content:'';position:absolute;inset:0;background:linear-gradient(to bottom,rgba(21,6,9,.78),rgba(21,6,9,0) 38%),linear-gradient(to top,rgba(21,6,9,.94) 12%,rgba(21,6,9,.7) 26%,rgba(21,6,9,0) 46%);transition:opacity .3s}
+.title>*{position:relative}
+.title .head{font-size:min(17vw,11vh);margin-left:-.03em}
+.title .pill{display:inline-block;font-size:24px;line-height:1;margin-top:18px}
+.title .row{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:16px}
+.how{font-size:17px;line-height:1.42;color:var(--muted)}
+.how b{font-weight:400;color:var(--ink)}
+.title .quiet{margin-bottom:-13px;text-align:right}
+.title .top{animation:sink .5s var(--weight) backwards .1s}
+.title .low{animation:rise .5s var(--weight) backwards .16s}
+@keyframes sink{from{transform:translateY(-46px);opacity:0}}
+@keyframes rise{from{transform:translateY(60px);opacity:0}}
+.title.gone::before{opacity:0}
+.title .top,.title .low{transition:transform .24s cubic-bezier(.6,0,1,.6),opacity .2s .04s}
+.title.gone .top{transform:translateY(-70px);opacity:0}
+.title.gone .low{transform:translateY(120px);opacity:0}
+
+.end{transition:transform .3s cubic-bezier(.6,0,.9,.5);animation:shutter .44s backwards}
+/* The bathroom wall comes down like a roller door: it lands, gives, and settles. */
+@keyframes shutter{0%{transform:translateY(-101%);animation-timing-function:cubic-bezier(.5,0,.9,.6)}62%{transform:none;animation-timing-function:ease-out}78%{transform:translateY(-1.6%);animation-timing-function:ease-in}100%{transform:none}}
+.end.gone{transform:translateY(-102%)}
+.end>.wall{inset:-40px 0 0}
+.end>.wall::after{content:'';position:absolute;inset:0;background:linear-gradient(to bottom,rgba(21,6,9,.1),rgba(21,6,9,.62))}
+.end>*{position:relative}
+.end>.wall{position:absolute}
+.end .plate{width:min(148px,20vh);padding:14px 16px;margin-left:-2px}
+.score{display:flex;align-items:baseline;margin-top:auto}
+.score .cm{position:static;font-size:26px;margin-left:10px}
+.end .rank{margin-top:14px;height:30px;font-size:24px;line-height:1;color:var(--muted)}
+.end .rank .pill{display:inline-block}
+.verdict{display:flex;align-items:center;height:74px;margin-top:auto;color:var(--ink);font-size:25px;line-height:1.08;letter-spacing:-.02em;text-wrap:balance}
+.verdict .spot{flex:none;width:76px;height:70px;margin-left:-8px}
+.stat{margin-top:auto;font-size:min(7.6vw,3.9vh);line-height:1.05;text-wrap:balance}
+.stat .pill{padding:calc(.13em - var(--over,0em)) .16em 0;margin-left:-.02em;margin-right:.06em}
+.end .go{margin-top:auto}
+.end .pair{display:flex;justify-content:space-between;align-items:center;margin-top:12px}
+.end .share{color:var(--ink);font-size:20px;height:52px;width:calc(50% - 6px);text-align:center;border-radius:6px;box-shadow:inset 0 0 0 1px var(--hair)}
+.end .verdict p,.end .stat,.end .rank{animation:rise .4s var(--weight) backwards .34s}
+.end .stat{animation-delay:.42s}
+@media (max-height:600px){.go{height:60px}.end .plate{padding:10px 12px}.end .rank{margin-top:10px;height:26px;font-size:21px}.end .verdict{height:66px;font-size:22px}}
+@media (prefers-reduced-motion:reduce){.hud *,.cover,.cover *{animation:none!important;transition:none!important}}
