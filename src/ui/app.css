@@ -3,7 +3,7 @@ button{position:relative;pointer-events:auto;touch-action:manipulation}
 :root{--weight:cubic-bezier(.2,.9,.25,1);--spring:cubic-bezier(.3,1.7,.45,1)}
 
 /* ---- numerals ---- */
-.digits{position:relative;display:block;height:.76em;line-height:0;color:var(--lime);font-variant-numeric:tabular-nums}
+.digits{position:relative;display:block;height:.76em;transform-origin:0 .721em;line-height:0;color:var(--lime);font-variant-numeric:tabular-nums}
 /* The reels are all out of flow. This gives the box a real baseline, so anything set beside a number can stand on it. */
 .digits::before{content:'';display:inline-block;height:.721em}
 .digits>span{position:absolute;left:0;top:0;width:.556em;height:.76em;overflow:hidden;will-change:transform}
@@ -152,10 +152,17 @@ button{position:relative;pointer-events:auto;touch-action:manipulation}
 .end>*{position:relative}
 .end>.wall{position:absolute}
 .end .plate{width:min(148px,20*var(--vh));padding:14px 16px}
-.score{display:flex;align-items:baseline;margin-top:auto}
+.score{display:flex;align-items:baseline;margin-top:auto;transform-origin:0 100%}
 .score .cm{font-size:26px;margin-left:10px}
 .end .rank{margin-top:14px;height:30px;font-size:24px;line-height:1;color:var(--muted)}
-.end .rank .pill{display:inline-block}
+.end .rank:empty{display:none}
+.end .rank .pill{display:inline-block;transform-origin:0 50%}
+.end.record .rank{height:46px;font-size:37px}
+/* Nothing that depends on the number is seen before it has stopped, and no button hears a tap until it has been read. */
+.end.counting .rank,.end.counting .verdict p{opacity:0}
+.end.deaf button{pointer-events:none}
+.end>.spray{position:absolute;width:0;height:0}
+.spray i{position:absolute;left:0;top:-4px;width:46px;height:8px;opacity:0;background:var(--lime);clip-path:polygon(0 50%,62% 0,100% 50%,62% 100%);transform-origin:0 50%}
 /* Both blocks take their size from the longest row in copy.ts, in em, so on a narrow phone the words get smaller and never wrap. `node scripts/lab/lines.mjs` checks. */
 .verdict{--fit:calc((100vw - 116px)/10);display:flex;align-items:center;height:74px;margin-top:auto;color:var(--ink);font-size:min(25px,var(--fit));line-height:1.08;letter-spacing:-.02em;white-space:pre}
 .verdict .spot{flex:none;width:76px;height:70px;margin-left:-8px}
@@ -165,12 +172,8 @@ button{position:relative;pointer-events:auto;touch-action:manipulation}
 .end .go{margin-top:auto}
 .end .pair{display:flex;justify-content:space-between;align-items:baseline;height:52px;margin-top:12px}
 .end .share{color:var(--ink);font-size:20px;height:52px;padding-top:4px;width:calc(50% - 6px);text-align:center;border-radius:6px;box-shadow:inset 0 0 0 1px var(--hair)}
-.end .stat,.end .rank{animation:rise .4s var(--weight) backwards .34s}
-.end .stat{animation-delay:.42s}
-/* She lands, then says it. */
-.end .verdict p{animation:speak .26s var(--weight) backwards .66s}
-@keyframes speak{from{transform:translateX(-10px);opacity:0}}
-@media (max-height:600px){.go{height:60px}.end .plate{padding:10px 12px}.end .rank{margin-top:10px;height:26px;font-size:21px}.end .verdict{height:66px;font-size:min(22px,var(--fit))}}
+.end .stat{animation:rise .4s var(--weight) backwards .38s}
+@media (max-height:600px){.go{height:60px}.end .plate{padding:10px 12px}.end .rank{margin-top:10px;height:26px;font-size:21px}.end.record .rank{height:35px;font-size:28px}.end .verdict{height:66px;font-size:min(22px,var(--fit))}}
 /* The smallest phones there are, with Safari's bars showing: 454 px. Everything gives a little, so nothing touches. */
 @media (max-height:500px){.end{padding-top:calc(var(--st) + 14px)}.end .go{height:54px}.end .verdict,.end .verdict .spot{height:58px}}
 @media (prefers-reduced-motion:reduce){.hud *,.cover,.cover *{animation:none!important;transition:none!important}}

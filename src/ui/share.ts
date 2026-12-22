@@ -1,26 +1,32 @@
-import logo from '../assets/logo_mascot.svg';
-import pip from '../assets/pip.png';
-import wall from '../assets/wall.webp';
 import { SHARE } from './copy';
-import { lay } from './digits';
+import { CAP, lay } from './digits';
 
 const W = 1080, H = 1920, M = 84;
-const LIME = '#C0FF71', COCOA = '#381405', INK = '#FFFFFF';
+/** A story puts its own buttons over the top 250 and the bottom 340, and a feed keeps the middle 1350. Everything but the wall is inside all of that, with air round it. */
+const TOP = 345, FOOT = 1545;
+const LIME = '#C0FF71', COCOA = '#381405', INK = '#FFFFFF', MUTED = 'rgba(255,255,255,.55)';
 const face = (px: number): string => `400 ${px}px 'Helvetica Roman'`;
 
 const load = (src: string): Promise<HTMLImageElement> => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
+const address = (css: string): string => /url\("?(.*?)"?\)/.exec(css)?.[1] ?? '';
+/** The photo that is on the wall behind her now, or the small one inside the page if the big one never came. Neither is asked of the network again. */
+const wall = (): Promise<HTMLImageElement> => {
+  const root = getComputedStyle(document.documentElement).getPropertyValue('--wall');
+  return load(address(root)).catch(() => load(address(getComputedStyle(document.querySelector('.wall')!).backgroundImage)));
+};
 /** The lockup has no size of its own, and some browsers will not draw an SVG like that. Give it one, large. */
-async function lockup(width: number): Promise<HTMLImageElement> {
-  const svg = await (await fetch(logo)).text();
-  const url = URL.createObjectURL(new Blob([svg.replace('<svg ', `<svg width="${width}" height="${Math.round((width * 115) / 264)}" `)], { type: 'image/svg+xml' }));
+async function lockup(src: string, width: number, height: number): Promise<HTMLImageElement> {
+  const svg = await (await fetch(src)).text();
+  const url = URL.createObjectURL(new Blob([svg.replace('<svg ', `<svg width="${width}" height="${height}" `)], { type: 'image/svg+xml' }));
   try { return await load(url); } finally { URL.revokeObjectURL(url); }
 }
 
-/** The picture that gets sent to the group chat. 1080 by 1920, drawn once, ahead of the tap. */
-export async function draw(cm: number, line: string): Promise<File> {
+/** The picture that gets sent to the group chat. 1080 by 1920. */
+async function draw(cm: number, line: string, logo: string): Promise<File> {
   await document.fonts.load(face(100));
   if (!document.fonts.check(face(100))) throw new Error('type not ready');
-  const [bg, her, mark] = await Promise.all([load(wall), load(pip), lockup(520)]);
+  const lock = { w: 340, h: Math.round((340 * 115) / 264) }, her = document.querySelector<HTMLImageElement>('.stagepip img')!;
+  const [bg, mark] = await Promise.all([wall(), lockup(logo, lock.w, lock.h)]);
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const g = c.getContext('2d')!, ls = (em: number, px: number) => { if ('letterSpacing' in g) g.letterSpacing = `${(em * px).toFixed(2)}px`; };
   const k = Math.max(W / bg.width, H / bg.height);
@@ -31,39 +37,58 @@ export async function draw(cm: number, line: string): Promise<File> {
   g.textBaseline = 'alphabetic';
 
   // Lockup, on its plate, with its clear space.
-  const plate = { w: 520 + 96, h: Math.round((520 * 115) / 264) + 88 };
-  g.fillStyle = LIME; g.beginPath(); g.roundRect(M, 130, plate.w, plate.h, 12); g.fill();
-  g.drawImage(mark, M + 48, 130 + 44, 520, Math.round((520 * 115) / 264));
+  const plate = { w: lock.w + 72, h: lock.h + 64 };
+  g.fillStyle = LIME; g.beginPath(); g.roundRect(M, TOP, plate.w, plate.h, 10); g.fill();
+  g.drawImage(mark, M + 36, TOP + 32, lock.w, lock.h);
 
-  // The number, as wide as the card allows.
-  const { x, width } = lay(cm), size = Math.min(900, (W - M * 2) / width), foot = 1230;
-  g.font = face(size); ls(0, 1); g.fillStyle = LIME;
-  [...String(cm)].forEach((d, i) => g.fillText(d, M + x[i]! * size, foot));
-  g.font = face(56); ls(-0.015, 56); g.fillStyle = 'rgba(255,255,255,.55)'; g.fillText(SHARE.unit, M, foot + 96);
-
-  // Her line, on the pill.
-  const px = 92, pad = 0.26 * px; let y = 1545;
+  // From the foot up, so whatever she says there is no hole in it. Where to go, what she said, her line on the pill, and what was measured.
+  let y = FOOT;
+  g.font = face(36); ls(0, 36); g.fillStyle = MUTED; g.fillText(location.host, M, y);
+  g.font = face(50); ls(-0.015, 50); g.fillStyle = INK; y -= 66;
+  for (const row of line.split('\n').reverse()) { g.fillText(row, M, y); y -= 58; }
+  const px = 92, pad = 0.26 * px; y -= 43;
   g.font = face(px); ls(-0.025, px);
   const w = g.measureText(SHARE.line).width;
   g.fillStyle = LIME; g.beginPath(); g.roundRect(M, y - px * 0.97, w + pad * 2, px * 1.24, px * 0.08); g.fill();
   g.fillStyle = COCOA; g.fillText(SHARE.line, M + pad, y);
-  g.font = face(50); ls(-0.015, 50); g.fillStyle = INK; y += 104;
-  for (const row of line.split('\n')) { g.fillText(row, M, y); y += 58; }
-  g.font = face(36); ls(0, 36); g.fillStyle = 'rgba(255,255,255,.55)'; g.fillText(location.host, M, H - 130);
-  g.drawImage(her, W - M - 262, H - 130 - 255, 300, 300);                    // native size, never a pixel over
+  y -= px * 0.97 + 58;
+  g.font = face(56); ls(-0.015, 56); g.fillStyle = MUTED; g.fillText(SHARE.unit, M, y);
+
+  // The number, as large as the room that leaves.
+  y -= 92;
+  const { x, width } = lay(cm), size = Math.min((W - M * 2) / width, (y - TOP - plate.h - 56) / CAP);
+  g.font = face(size); ls(0, 1); g.fillStyle = LIME;
+  [...String(cm)].forEach((d, i) => g.fillText(d, M + x[i]! * size, y));
+  g.drawImage(her, W - M - 243, FOOT - 255, 300, 300);                       // native size, never a pixel over
 
   const blob = await new Promise<Blob | null>((ok) => c.toBlob(ok, 'image/png'));
   if (!blob) throw new Error('no picture');
   return new File([blob], `stacked-${cm}cm.png`, { type: 'image/png' });
 }
 
-/** Must run straight off the tap: iOS only opens the sheet while the gesture is live. */
-export async function send(file: File, cm: number): Promise<void> {
-  const data: ShareData = { files: [file], text: SHARE.text(cm), url: location.origin };
-  if (navigator.canShare?.(data)) {
-    try { await navigator.share(data); return; } catch (e) { if ((e as DOMException).name === 'AbortError') return; }
-  }
+function save(file: File): void {
   const a = document.createElement('a'), url = URL.createObjectURL(file);
   a.href = url; a.download = file.name; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+/** One run's picture. Made ahead of the tap, and made again by the tap if that went wrong. */
+export class Card {
+  private file: File | null = null; private making: Promise<File | null> | null = null; private saved = false;
+  constructor(private cm: number, private line: string, private logo: string) {}
+
+  make(): Promise<File | null> { return (this.making ??= draw(this.cm, this.line, this.logo).then((f) => (this.file = f), () => (this.making = null))); }
+
+  /** Must run straight off the tap: iOS only opens the sheet while the gesture is live. Comes back true if it had to be saved to the phone instead. */
+  async send(): Promise<boolean> {
+    const file = this.file ?? (await this.make()), words: ShareData = { text: SHARE.text(this.cm), url: location.origin }, data = file ? { ...words, files: [file] } : words;
+    if (file ? navigator.canShare?.(data) : 'share' in navigator) {
+      // Closed by her, or already open because she tapped twice: either way that is all she asked for.
+      try { await navigator.share(data); return false; } catch (e) { if (/AbortError|InvalidStateError/.test((e as DOMException).name)) return false; }
+    }
+    if (!file || this.saved) return false;
+    this.saved = true; setTimeout(() => (this.saved = false), 2000);
+    save(file);
+    return true;
+  }
 }

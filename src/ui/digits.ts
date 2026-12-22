@@ -27,10 +27,13 @@ export class Digits {
   /** Right edge of the ink as it is this frame, em. */
   right = 0.486;
   value = 0;
-  private v = 0; private speed = 0; private landed = true;
+  /** It has got there. */
+  landed = true;
+  private v = 0; private speed = 0;
   private cols: Column[] = [];
 
-  constructor() {
+  /** `dead`: it stops dead on the number, and never shows one that is past it. Otherwise it goes over by a fraction and comes back. */
+  constructor(private dead = false) {
     this.el.className = 'digits';
     for (let i = 0; i < COLUMNS; i++) {
       const el = document.createElement('span'), roll = document.createElement('span'), a = document.createElement('i'), b = document.createElement('i');
@@ -40,13 +43,15 @@ export class Digits {
     }
     this.jump(0);
   }
+  /** The whole number it is showing. */
+  get now(): number { return Math.floor(this.v + 1e-6); }
   /** Count up to `n`. */
   set(n: number): void {
     if (n !== this.value) { this.landed = false; for (const col of this.cols) col.home = false; }
     this.value = n; this.el.setAttribute('aria-label', String(n));
   }
   /** Be `n`, now. */
-  jump(n: number): void { this.set(n); this.v = n; this.speed = 0; this.draw(1e3); this.draw(1e3); }
+  jump(n: number): void { this.set(n); this.landed = true; this.v = n; this.speed = 0; this.draw(1e3); this.draw(1e3); }
 
   /** Returns false once everything has come to rest. */
   step(dt: number): boolean {
@@ -57,6 +62,7 @@ export class Digits {
         d = this.value - this.v;
         // A soft pull on the way up. Once it arrives the stop is hard from both sides: a fraction past, back, and still on the baseline.
         this.landed ||= d <= 0;
+        if (this.landed && this.dead) { this.v = this.value; this.speed = 0; break; }
         this.speed += (this.landed ? d * 820 - this.speed * 34 : d * 62 - this.speed * 12.5) * h;
         this.v += this.speed * h;
       }
@@ -65,7 +71,7 @@ export class Digits {
   }
 
   private draw(dt: number): boolean {
-    const v = this.v, to = this.value, n = Math.min(count(to), count(Math.ceil(v - 1e-6))), ease = 1 - Math.exp(-dt * 40);
+    const v = this.v, to = this.value, n = Math.min(count(to), count(Math.ceil(v - 1e-6))), ease = this.dead && this.landed ? 1 : 1 - Math.exp(-dt * (this.dead ? 40 + Math.abs(this.speed) * 2 : 40));      // in a fast count a figure is gone before a slow one could get into place
     let x = 0, before = -1, moving = false;
     for (let c = COLUMNS - 1; c >= 0; c--) {
       const col = this.cols[c]!, p = PLACE[c]!, base = Math.floor(v / p + 1e-6), open = c < n;
