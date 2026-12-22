@@ -11,6 +11,7 @@ async function run(device, cm, best, taps = []) {
   await page.evaluate((best) => { best ? localStorage.setItem('stacked.best', best) : localStorage.clear(); }, best);
   await page.reload(); await page.waitForFunction(() => window.__stacked); await page.waitForTimeout(900);
   await page.evaluate(() => {
+    window.__down = []; addEventListener('pointerdown', () => window.__down.push(performance.now()), true);
     window.__sheets = []; let up = false;                                       // like a phone: one sheet at a time
     Object.defineProperty(Navigator.prototype, 'canShare', { value: () => true, configurable: true });
     Object.defineProperty(Navigator.prototype, 'share', { configurable: true, value: async (d) => { if (up) throw new DOMException('', 'InvalidStateError'); up = true; window.__sheets.push(d.files?.[0]?.name ?? d.text); await new Promise((r) => setTimeout(r, 700)); up = false; } });
@@ -36,9 +37,11 @@ for (const device of ['short', 'se', 'pro', 'android', 'wide']) {
   check(!early, `${device}: no pill before the number`, early);
   check(!errors.length, `${device}: nothing in the console`, errors); await browser.close();
 }
-for (const gap of [250, 350, 450]) {
+for (const gap of [250, 350, 450]) for (let k = 0; k < 4; k++) {
   const { browser, page } = await run('se', 90, 84, [[1300, 0.82], [gap, 0.82]]); await page.waitForTimeout(1500);
-  const mode = await page.evaluate(() => window.__stacked.mode); check(mode === 'end', `two taps ${gap} ms apart leave the score up`, mode); await browser.close();
+  const { mode, real } = await page.evaluate(() => ({ mode: window.__stacked.mode, real: Math.round(window.__down.at(-1) - window.__down.at(-2)) })); await browser.close();
+  if (real > gap + 100 && k < 3) continue;                                       // a busy machine taps late: that is another gap, so go again
+  check(mode === 'end', `two taps ${gap} ms apart leave the score up`, { mode, real }); break;
 }
 {
   const { browser, ctx, page, saved, errors } = await run('se', 57, 84); await ctx.setOffline(true); await page.waitForTimeout(1600);
