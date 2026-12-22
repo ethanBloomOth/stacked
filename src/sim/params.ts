@@ -5,8 +5,13 @@ export const PHYS = {
   hz: 120,
   solverIterations: 4,
   pgsIterations: 16,                 // many cheap passes, so an impact is shared evenly down a tall column
-  contactHz: 60,                     // how stiff a touch is. Softer and tall stacks buckle, stiffer and a tampon's foot chatters as it lands
-  allowedError: 0.0005,
+  contactHz: 200,                    // how stiff a touch is. At 60 a mixed hundred buckles and a liner under fifty sinks 3 mm into its neighbours
+  // The size of thing the engine scales its own tolerances to. What matters most is contact reuse: a touching pair is not looked at
+  // again until it has moved 0.05 of this. Left at 1 that is 5 mm, so a pad that landed on one edge kept only that edge's
+  // contacts, sank into the pad below and rocked whatever stood on it. 0.2 makes it 1 mm. Much higher and a column's foot
+  // rocks as it lands. Much lower and heavy stacks press into each other, because overlap is pushed out at 3 times this a second.
+  lengthUnit: 0.2,
+  allowedError: 0.0005,              // this and prediction are in world units, whatever lengthUnit is
   prediction: 0.005,
   ccdSubsteps: 2,
   softCcd: 0.12,                     // pads and liners look ahead one tick of fall, so thin wings are met before they are inside anything

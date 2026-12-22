@@ -1,10 +1,23 @@
-// The physics promises, checked on every push: stacks of twenty and fifty stand still, stay live and repeat exactly.
-import { build, plans } from './stack';
+// The physics promises, checked on every push: stacks of twenty and fifty stand still, stay live, do not sink into each other and
+// repeat exactly, and a stack set down with ordinary aim stands whether or not it had dozed off between drops.
+// Holds run with sleep off (sleepAfter 999), so creep has nowhere to hide.
+import { aimed, build, plans } from './stack';
 let ok = true;
-const say = (name: string, pass: boolean, detail: string): void => { ok &&= pass; console.log(`${pass ? 'ok   ' : 'FAIL '} ${name.padEnd(12)} ${detail}`); };
-for (const n of [20, 50]) for (const [name, make] of Object.entries(plans)) {
-  const a = build(make(n)), pass = a.n === n && a.dyn && a.joints === 0 && a.strikes === 0 && a.driftMm < 2;
-  say(`${name}${n}`, pass, `${a.topCm} cm, moved ${a.driftMm} mm in ${a.holdSec} s, ${a.dyn ? 'all dynamic' : 'NOT ALL DYNAMIC'}, ${a.joints} joints`);
+const say = (name: string, pass: boolean, detail: string): void => { ok &&= pass; console.log(`${pass ? 'ok   ' : 'FAIL '} ${name.padEnd(16)} ${detail}`); };
+const awake = { sleepAfter: 999 };
+// The machine's top is the engine's fixed 60 Hz spring, so the bottom pad gives a little under a full stack. Pieces give far less into each other.
+for (const [n, deep] of [[20, 0.5], [50, 1]] as const) for (const [name, make] of Object.entries(plans)) {
+  const a = build(make(n), awake), pass = a.stands && a.dyn && a.joints === 0 && a.strikes === 0 && a.driftMm < 0.5 && a.overlapMm < deep;
+  say(`${name}${n}`, pass, `${a.topCm} cm, moved ${a.driftMm} mm in ${a.holdSec} s, overlap ${a.overlapMm} mm, ${a.dyn ? 'all dynamic' : 'NOT ALL DYNAMIC'}, ${a.joints} joints`);
+}
+for (const doze of [false, true]) {
+  const fell: number[] = []; let deep = 0, drift = 0;
+  for (let seed = 1; seed <= 40; seed++) {
+    const a = build(aimed(plans.tables!(20), seed, 0.05), doze ? {} : awake, 1, doze);
+    if (!a.stands) fell.push(seed);
+    deep = Math.max(deep, a.overlapMm); drift = Math.max(drift, a.driftMm);
+  }
+  say(`aimed ${doze ? 'dozing' : 'awake'}`, !fell.length && deep < 0.5 && drift < 0.5, `${40 - fell.length} of 40 column tables stand, aim off by up to 5 mm and 3 degrees, overlap ${deep} mm, moved ${drift} mm${fell.length ? `, fell: seeds ${fell.join(' ')}` : ''}`);
 }
 const once = build(plans.tables!(20)).hash;
 say('repeatable', [1, 2, 3].every(() => build(plans.tables!(20)).hash === once), 'same drops, same result, bit for bit');
