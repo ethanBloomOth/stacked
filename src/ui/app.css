@@ -85,12 +85,15 @@ button{position:relative;pointer-events:auto;touch-action:manipulation}
 
 .off .read{transform:translateY(-60%);opacity:0}
 .off .next{transform:translateY(-130%);opacity:0}
-.off .ledge{transform:translateX(120%);opacity:0}
+/* Not from under her: it goes once the end screen has come down over it. */
+.off .ledge{transform:translateX(120%);opacity:0;transition-delay:.3s}
 .off .lean,.off .ruler,.off .best,.off .inset,.off .edge{opacity:0!important}
 
 /* ---- Pip ---- */
 /* In front of the loading screen as well, so she is solid from the frame she takes over from the one on the bar. */
 .stagepip{position:absolute;inset:0;overflow:hidden;overflow:clip;pointer-events:none;z-index:7}
+/* The end screen's wall comes down in front of her. */
+.stagepip.behind{z-index:3}
 .cast{position:absolute;inset:0}
 .stagepip.off{opacity:0}
 .stagepip img{position:absolute;left:0;top:0;transform-origin:54% 85%;will-change:transform}
@@ -156,8 +159,11 @@ button{position:relative;pointer-events:auto;touch-action:manipulation}
 .end .go{margin-top:auto}
 .end .pair{display:flex;justify-content:space-between;align-items:baseline;height:52px;margin-top:12px}
 .end .share{color:var(--ink);font-size:20px;height:52px;padding-top:4px;width:calc(50% - 6px);text-align:center;border-radius:6px;box-shadow:inset 0 0 0 1px var(--hair)}
-.end .verdict p,.end .stat,.end .rank{animation:rise .4s var(--weight) backwards .34s}
+.end .stat,.end .rank{animation:rise .4s var(--weight) backwards .34s}
 .end .stat{animation-delay:.42s}
+/* She lands, then says it. */
+.end .verdict p{animation:speak .26s var(--weight) backwards .66s}
+@keyframes speak{from{transform:translateX(-10px);opacity:0}}
 @media (max-height:600px){.go{height:60px}.end .plate{padding:10px 12px}.end .rank{margin-top:10px;height:26px;font-size:21px}.end .verdict{height:66px;font-size:min(22px,var(--fit))}}
 /* The smallest phones there are, with Safari's bars showing: 454 px. Everything gives a little, so nothing touches. */
 @media (max-height:500px){.end{padding-top:calc(var(--st) + 14px)}.end .go{height:54px}.end .verdict,.end .verdict .spot{height:58px}}
