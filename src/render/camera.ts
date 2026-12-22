@@ -65,21 +65,21 @@ export class Rig {
     n.x = a.x + (b.x - a.x) * turn; n.y = a.y + (b.y - a.y) * move; n.w = a.w + (b.w - a.w) * turn;
     n.yaw = a.yaw + (b.yaw - a.yaw) * turn; n.pitch = a.pitch + (b.pitch - a.pitch) * turn; n.fov = a.fov + (b.fov - a.fov) * turn;
 
-    // Real instability leans the horizon against the fall and lets the frame breathe. Past critical it shivers.
+    // Real instability tips the frame the way the stack is going and lets it breathe. Past critical it shivers.
     const d = Math.max(0, danger - 0.35) / 0.65, u = this.t;
     this.tension += (d - this.tension) * ease(dt, d > this.tension ? 3 : 1.4);
-    this.roll += (dir * 0.013 * this.tension - this.roll) * ease(dt, 2.6);
+    this.roll += (dir * 0.021 * this.tension - this.roll) * ease(dt, 2.6);
     this.shiver += (Math.max(0, danger - 0.78) * 4.5 - this.shiver) * ease(dt, 7);
     this.shake *= Math.exp(-dt * 4.6);
     const breath = (Math.sin(u * 1.9) * 0.62 + Math.sin(u * 3.3 + 1) * 0.38) * this.tension * still, jolt = (this.shake * 0.075 + this.shiver * 0.011) * still * (n.w / 4.4);
     const jx = (Math.sin(u * 67) + Math.sin(u * 43 + 2)) * 0.5 * jolt, jy = (Math.cos(u * 59) + Math.sin(u * 37 + 1)) * 0.5 * jolt;
-    const kick = this.kick.to(0, dt, 21, 0.45) * still * (n.w / 4.4), roll = this.roll * still + breath * 0.011 + jx * 0.06;
+    const kick = this.kick.to(0, dt, 21, 0.45) * still * (n.w / 4.4), roll = this.roll * still + breath * 0.015 + jx * 0.06;
 
     const c = s.camera, w = n.w * (1 - this.tension * 0.045 * still - kick * 0.1), yaw = n.yaw + breath * 0.014, cp = Math.cos(n.pitch);
     const dist = w / (2 * Math.tan((n.fov * Math.PI) / 360) * c.aspect);
-    this.look.set(n.x + jx + breath * 0.045, n.y + kick + jy, 0);
+    this.look.set(n.x + jx + breath * 0.06, n.y + kick + jy, 0);
     c.position.set(this.look.x + Math.sin(yaw) * cp * dist, this.look.y + Math.sin(n.pitch) * dist, Math.cos(yaw) * cp * dist);
-    c.up.set(Math.sin(roll), Math.cos(roll), 0);
+    c.up.set(-Math.sin(roll), Math.cos(roll), 0);
     c.lookAt(this.look);
     c.fov = n.fov; c.far = dist + 40; c.near = Math.max(1, dist - 14);
     c.updateProjectionMatrix();

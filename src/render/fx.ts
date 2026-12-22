@@ -65,7 +65,7 @@ varying vec2 v; varying vec4 s; varying float glow; flat varying vec3 k;
 const vec3 LIME = vec3(192., 255., 113.) / 255., RED = vec3(237., 63., 33.) / 255.;
 float grad(float d) { return max(length(vec2(dFdx(d), dFdy(d))), 1e-5); }
 float line(float d, float px) { return clamp(px * .5 + .5 - abs(d) / grad(d), 0., 1.); }
-float zig(float y) { float n = y * 4.5 + k.z * 17., i = floor(n); vec2 h = fract(sin(vec2(i, i + 1.) * 127.1) * 43758.55) * 2. - 1.; return mix(h.x, h.y, fract(n)) * .55; }
+float zig(float y) { float n = y * 6.5 + k.z * 17., i = floor(n); vec2 h = fract(sin(vec2(i, i + 1.) * 127.1) * 43758.55) * 2. - 1.; return mix(h.x, h.y, fract(n)) * .42; }
 void main() {
   vec3 c = k.y < .5 ? vec3(1.) : k.y < 1.5 ? LIME : RED; float a = 0., add = 0.;
   if (k.x == 0.) {
@@ -79,9 +79,9 @@ void main() {
   else if (k.x == 4.) { vec2 q = abs(v); a = clamp(max(0., 1. - q.x) * exp(-q.y * 26.) + max(0., 1. - q.y) * exp(-q.x * 26.) + exp(-dot(q, q) * 60.), 0., 1.); add = .4; }
   else if (k.x == 5.) {
     vec2 q = abs(v) - s.xy + .14; float d = length(max(q, 0.)) + min(max(q.x, q.y), 0.) - .14, o = d - s.z;
-    float wash = o < 0. && d > 0. ? exp(o / (s.w * .22 + .01)) * .34 : 0.; float n = line(o, 1.1 + 1.6 * glow); a = max(n, wash); add = .6 * (1. - n);
+    float wash = o < 0. && d > 0. ? exp(o / (s.w * .22 + .01)) * .46 : 0.; float n = line(o, 1.4 + 2.8 * glow); a = max(n, wash); add = .6 * (1. - n);
   } else if (k.x == 6.) {
-    float y = v.y, x = v.x - zig(y), open = step(1. - s.x * 2., -y + 0.) , w = 1. - abs(y);
+    float y = v.y, x = v.x - zig(y), open = step(1. - s.x * 2., -y), w = 1. - abs(y);
     a = line(x, 1. + 3.5 * w) * smoothstep(0., .25, w) * open; float h = exp(-x * x * 18.) * .3 * w * open; add = h * (1. - a) / max(a + h, 1e-4); a = max(a, h);
   } else { float y = v.y * .5 + .5; a = exp(-v.x * v.x * 5.) * smoothstep(0., .08, y) * smoothstep(1., .2, y) * smoothstep(0., .35, s.x - y); add = 1.; }
   a *= glow; gl_FragColor = vec4(c * a, a * (1. - add));
@@ -172,13 +172,13 @@ export class Fx {
     const n = ((streak - 1) % RULES.streakLength) + 1, f = foot(p), y = p.pos.y + f.lo;
     if (streak <= 1) this.recent.fill(null);
     this.recent[this.n = (this.n + 1) % 5] = p;
-    this.ring(p, 0.16 + n * 0.07, 0.34 + n * 0.045, 0, 0.75 + n * 0.05);
+    this.ring(p, 0.2 + n * 0.075, 0.38 + n * 0.045, 0, 1);
     if (n >= 4) this.ring(p, 0.5 + n * 0.12, 0.5 + n * 0.05, 0.07, 0.7);
     for (let i = 1; i < n; i++) { const q = this.recent[(this.n - i + 5) % 5]; if (q && !q.lost) this.ring(q, 0.12 + n * 0.03, 0.36, i * 0.055, 0.85 - i * 0.09); }
-    const count = 4 + n * n * 1.4 + n * 2;
+    const count = 7 + n * n * 1.4 + n * 2;
     for (let i = 0; i < count; i++) {
-      const s = i & 1 ? 1 : -1, u = R(), go = (0.5 + 1.7 * R() * R()) * (1.3 + n * 0.45), up = R() * 1.25;
-      this.spark(LIME, p.pos.x + s * f.hx * (1 - 0.55 * u * u), y + 0.03, f.hz * spread(1), s * Math.cos(up) * go, (0.15 + Math.sin(up)) * go, spread(0.8), 0.24 + R() * 0.3 + n * 0.04, 0.0038 + R() * 0.0045 + n * 0.0004, R() * 0.05);
+      const s = i & 1 ? 1 : -1, u = R(), go = (0.6 + 1.7 * R() * R()) * (1.7 + n * 0.42), up = R() * 1.25;
+      this.spark(LIME, p.pos.x + s * f.hx * (1 - 0.55 * u * u), y + 0.03, f.hz * spread(1), s * Math.cos(up) * go, (0.15 + Math.sin(up)) * go, spread(0.8), 0.24 + R() * 0.3 + n * 0.04, 0.0055 + R() * 0.006 + n * 0.0004, R() * 0.05);
     }
   }
   /** Rises up and off the top: around the stack for a streak, tight around the column for the hero. */
@@ -191,14 +191,14 @@ export class Fx {
   /** Both wing tips catch the light the moment they grip. */
   interlock(p: Piece): void {
     const { x, y, z, w } = p.rot;
-    for (const s of [-0.91, 0.91]) this.put(GLINT, LIME, p.pos.x + s * 2 * (x * z + w * y), p.pos.y + 0.02 + s * 2 * (y * z - w * x), s * (1 - 2 * (x * x + y * y)), 0, 0, 0, 0.42, 0.18, 0.04);
+    for (const s of [-0.91, 0.91]) this.put(GLINT, LIME, p.pos.x + s * 2 * (x * z + w * y), p.pos.y + 0.02 + s * 2 * (y * z - w * x), s * (1 - 2 * (x * x + y * y)), 0, 0, 0, 0.42, 0.145, 0.04);
   }
   /** `x` only says which side it went. The mark is made where the player is looking. */
   strike(x: number): void {
-    const s = x < 0 ? -1 : 1, low = this.topY < 3.6, px = s * (low ? 1.5 : 1.28), py = low ? 0 : this.topY - 0.55;
-    this.put(CRACK, RED, px, py + 0.05, 0.4, 0, 0, 0, 0.55, 0.95, 0, 0, 1, 0, s * 0.3);
+    const s = x < 0 ? -1 : 1, top = this.topY, px = s * 1.36, py = top < 2.6 ? 0.3 + top * 0.45 : top - 0.95;
+    this.put(CRACK, RED, px, py + 0.05, 0.4, 0, 0, 0, 0.6, 1.05, 0, 0, 1, 0, s * 0.3);
     this.put(CRACK, RED, px, py - 0.1, 0.4, 0, 0, 0, 0.42, 0.55, 0.04, 0, 1, 0, s * -0.75);
-    for (let i = 0; i < 46; i++) this.spark(RED, px, py + spread(0.35), 0.3 + spread(0.3), s * (0.4 + R() * 4.6), -0.6 + R() * 4, spread(1.4), 0.4 + R() * 0.55, 0.0045 + R() * 0.007, R() * 0.04, 11);
+    for (let i = 0; i < 46; i++) this.spark(RED, px, py + spread(0.35), 0.3 + spread(0.3), s * (0.6 + R() * R() * 8), -1.4 + R() * 6, spread(1.6), 0.4 + R() * 0.55, 0.0045 + R() * 0.007, R() * 0.04, 11);
   }
   /** Over the top of the wall and into the open. */
   milestone(y: number): void {
