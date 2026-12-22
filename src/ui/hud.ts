@@ -1,22 +1,156 @@
 import type { Kind } from '../sim/pieces';
+import { BASELINE, Digits, count, widest } from './digits';
+import { play, reduced } from './motion';
+
+const SEGMENTS = 21, DANGER = 13, HOT = 0.62, CRITICAL = 0.84;               // 13 / 21 is the 0.62 line
+const TICKS = 16;
+const CROSS = 'M12 8.6 17.9 2.7 21.3 6.1 15.4 12 21.3 17.9 17.9 21.3 12 15.4 6.1 21.3 2.7 17.9 8.6 12 2.7 6.1 6.1 2.7Z';
+const SHOCK = Array.from({ length: 8 }, (_, i) => { const a = ((i + 0.5) * Math.PI) / 4, c = Math.cos(a), s = Math.sin(a); return `M${12 + c * 15} ${12 + s * 15}L${12 + c * 24} ${12 + s * 24}`; }).join('');
+
+interface Tick { el: HTMLElement; num: Text; n: number; seen: number; y: number }
 
 /** Everything typographic during a run. DOM, so the type is always crisp and the hexes are always exact. */
 export class Hud {
   readonly el = document.createElement('div');
-  private num: HTMLElement;
-  private meter: HTMLElement;
+  /** Pictures of the pieces, supplied by the renderer. Until they exist the card stays empty. */
+  thumbs: ((kind: Kind, pose: number) => string) | null = null;
+  /** Whoever does the talking. */
+  voice: { say(line: string, ms?: number): void } | null = null;
+
+  private digits = new Digits();
+  private num: HTMLElement; private cm: HTMLElement; private plus: HTMLElement; private marks: HTMLElement; private mark: SVGElement[];
+  private card: HTMLElement; private shown: HTMLImageElement; private spare: HTMLImageElement;
+  private meter: HTMLElement; private seg: HTMLElement[]; private dir: HTMLElement;
+  private frame: HTMLElement; private line: HTMLElement; private best: HTMLElement;
+  private ticks: Tick[] = [];
+
+  private W = 0; private H = 0; private top = 0; private bottom = 0; private size = 0; private meterHeight = 0;
+  private scale = 1; private scaleTo = 1; private kick = 0; private vkick = 0; private awake = true;
+  private taken = 0; private lit = 0; private mood = 0; private danger = -1; private inOpacity = -1; private floor = 0;
+  private bestCm = 0; private bestSeen = -1; private beaten = false;
+
   constructor(host: HTMLElement) {
-    this.el.className = 'hud';
-    this.el.innerHTML = '<div class="height"><b></b><i>cm</i></div><div class="lean"></div>';
-    this.num = this.el.querySelector('b')!; this.meter = this.el.querySelector('.lean')!;
+    this.el.className = 'hud off';
+    this.el.innerHTML = `
+      <div class="ruler">${'<div class="tick"><i></i><span></span></div>'.repeat(TICKS)}</div>
+      <div class="best"><i class="l"></i><i class="r"></i><span class="pill"></span></div>
+      <div class="inset"></div>
+      <div class="read"><div class="num"></div><span class="cm">cm<span class="plus"></span></span>
+        <div class="marks">${`<svg class="mark" viewBox="0 0 24 24"><path class="shock" d="${SHOCK}"/><path class="x" d="${CROSS}"/></svg>`.repeat(3)}</div></div>
+      <div class="next"><span>Next</span><div class="slot"><img alt=""><img alt=""></div></div>
+      <div class="lean"><div class="col">${'<i></i>'.repeat(SEGMENTS)}</div><div class="dir"><b></b></div></div>
+      <div class="edge"></div>`;
+    const $ = <T extends Element = HTMLElement>(s: string): T => this.el.querySelector<T>(s)!;
+    this.num = $('.num'); this.cm = $('.cm'); this.plus = $('.plus'); this.marks = $('.marks'); this.mark = [...this.el.querySelectorAll<SVGElement>('.mark')];
+    this.card = $('.next'); [this.shown, this.spare] = this.el.querySelectorAll<HTMLImageElement>('.slot img') as unknown as [HTMLImageElement, HTMLImageElement];
+    this.meter = $('.lean'); this.seg = [...this.meter.querySelectorAll<HTMLElement>('.col i')].reverse(); this.dir = $('.dir');
+    this.frame = $('.inset'); this.line = $('.best'); this.best = $('.best .pill');
+    this.seg.forEach((s, i) => { if (i >= DANGER) s.className = 'red'; });
+    for (const el of this.el.querySelectorAll<HTMLElement>('.tick')) { const num = document.createTextNode(''); el.lastElementChild!.append(num); this.ticks.push({ el, num, n: 0, seen: 0, y: -1 }); }
+    this.num.append(this.digits.el);
     host.appendChild(this.el);
+    this.fit();
+    addEventListener('resize', () => this.fit());
   }
-  height(cm: number): void { this.num.textContent = String(cm); }
-  next(_kind: Kind, _pose: number): void {}
-  strikes(_n: number): void {}
-  lean(danger: number, _dir: number): void { this.meter.style.transform = `scaleY(${danger})`; }
-  say(_line: string, _ms?: number): void {}
-  show(on: boolean): void { this.el.hidden = !on; }
-  update(_dt: number): void {}
-  reset(): void { this.height(0); }
+
+  /** Every size that depends on the phone, worked out once per resize so no frame ever reads layout. */
+  private fit(): void {
+    const s = getComputedStyle(this.el);
+    this.W = innerWidth; this.H = innerHeight; this.top = parseFloat(s.paddingTop) || 0; this.bottom = parseFloat(s.paddingBottom) || 0;
+    this.size = Math.round(Math.min(this.W * 0.545, this.H * 0.262));
+    this.num.style.fontSize = `${this.size}px`;
+    this.meterHeight = this.meter.offsetHeight;
+    this.refit(); this.scale = this.scaleTo; this.awake = true;
+  }
+  /** Longer numbers shrink to stay clear of the card. */
+  private refit(): void { this.scaleTo = Math.min(1, (this.W - 20 - 40 - 12 - 98) / (widest(count(this.digits.value)) * this.size)); }
+
+  height(cm: number): void {
+    if (cm < this.digits.value || reduced()) this.digits.jump(cm); else this.digits.set(cm);
+    this.refit(); this.awake = true;
+    if (this.bestCm && !this.beaten && cm > this.bestCm) { this.beaten = true; this.best.textContent = 'New best'; this.line.className = 'best snapped'; }
+  }
+  /** Something extra, on the house. */
+  bonus(cm: number): void {
+    this.vkick += 3.4; this.awake = true;
+    this.plus.textContent = `+${cm}`;
+    play(this.plus, [{ opacity: 0, transform: 'translateY(14px) scale(.6)' }, { opacity: 1, transform: 'translateY(-4px) scale(1.12)', offset: 0.16 }, { opacity: 1, transform: 'none', offset: 0.26 }, { opacity: 1, transform: 'none', offset: 0.7 }, { opacity: 0, transform: 'translate(-26px,0) scale(.7)' }], 1100);
+  }
+  next(kind: Kind, pose: number): void {
+    const src = this.thumbs?.(kind, pose);
+    if (!src) return;
+    const out = this.shown, inn = this.spare;
+    inn.src = src; inn.className = 'on'; out.className = '';
+    this.shown = inn; this.spare = out;
+    // Vends: the old one drops out of the bottom, the new one falls in behind it.
+    if (out.src) play(out, [{ opacity: 1, transform: 'none' }, { opacity: 1, transform: 'translateY(-5px)', offset: 0.3 }, { opacity: 1, transform: 'translateY(110%)' }], 210, 'ease-in');
+    play(inn, [{ transform: 'translateY(-110%)' }, { transform: 'translateY(0) scale(1.1,.86)', offset: 0.5 }, { transform: 'translateY(-4%) scale(.97,1.04)', offset: 0.72 }, { transform: 'none' }], 380, 'ease-out', 130);
+    play(this.card, [{ transform: 'none' }, { transform: 'translateY(4px)' }, { transform: 'none' }], 220, 'ease-out', 300);
+  }
+  strikes(n: number): void {
+    this.mark.forEach((m, i) => m.classList.toggle('used', i < n));
+    if (n > this.taken) {
+      const m = this.mark[n - 1]!, last = n === 3;
+      play(m.lastElementChild!, [{ opacity: 0, transform: `scale(${last ? 7 : 4.6}) rotate(-26deg)` }, { opacity: 1, transform: `scale(${last ? 6 : 4}) rotate(-22deg)`, offset: 0.08 }, { opacity: 1, transform: 'scale(.72) rotate(6deg)', offset: 0.34 }, { opacity: 1, transform: 'scale(1.26) rotate(-4deg)', offset: 0.55 }, { opacity: 1, transform: 'none' }], last ? 560 : 460, 'cubic-bezier(.5,0,.6,1)');
+      play(m.firstElementChild!, [{ opacity: 0, transform: 'scale(.5)' }, { opacity: 1, transform: 'scale(.7)', offset: 0.05 }, { opacity: 0, transform: 'scale(1.5)' }], 420, 'cubic-bezier(.1,.7,.3,1)', 150);
+      play(this.marks, [0, -9, 8, -6, 4, -2, 0].map((x) => ({ translate: `${x}px 0` })), 340, 'linear', 140);
+      this.vkick -= last ? 4.4 : 3; this.awake = true;
+    }
+    this.taken = n;
+  }
+  lean(danger: number, dir: number): void {
+    if (Math.abs(danger - this.danger) < 0.002) return;
+    this.danger = danger;
+    const lit = Math.min(SEGMENTS, Math.floor(danger * SEGMENTS + 0.02));
+    for (; this.lit < lit; this.lit++) this.seg[this.lit]!.classList.add('on');
+    for (; this.lit > lit; this.lit--) this.seg[this.lit - 1]!.classList.remove('on');
+    const slack = 0.03, now = this.mood;
+    const mood = danger > CRITICAL - (now > 2 ? slack * 3 : 0) ? 3 : danger > HOT - (now > 1 ? slack : 0) ? 2 : danger > 0.2 - (now ? slack : 0) ? 1 : 0;
+    if (mood !== now) { this.mood = mood; this.el.dataset.lean = String(mood); }
+    this.dir.style.transform = `translateY(${(-danger * this.meterHeight).toFixed(1)}px)`;
+    const way = dir < 0 ? 'left' : 'right';
+    if (this.dir.dataset.way !== way) this.dir.dataset.way = way;
+  }
+  say(line: string, ms?: number): void { this.voice?.say(line, ms); }
+
+  /** The hairline round the little view of the base. 0 when the base is still on screen. */
+  inset(opacity: number): void {
+    if (Math.abs(opacity - this.inOpacity) < 0.01) return;
+    this.inOpacity = opacity; this.frame.style.opacity = opacity.toFixed(2);
+  }
+  /** The height to beat. 0 hides the line. */
+  record(cm: number): void {
+    this.bestCm = cm; this.beaten = false; this.bestSeen = -1; this.best.textContent = `Best ${cm}`; this.line.className = cm ? 'best' : 'best none';
+  }
+  /** Called every frame with a function from centimetres to screen y. Rules the left edge and marks the record. */
+  world(yOf: (cm: number) => number): void {
+    const zero = yOf(0), pitch = zero - yOf(10), first = Math.max(1, Math.ceil((zero - this.H) / pitch)), low = this.H - this.bottom - (this.inOpacity > 0.3 ? 216 : 40);
+    for (let k = 0; k < TICKS; k++) {
+      const n = first + k, t = this.ticks[n % TICKS]!, y = yOf(n * 10), seen = Math.max(0, Math.min(1, (y - this.floor - 12) / 40, (low - y) / 40));
+      if (seen !== t.seen) { t.seen = seen; t.el.style.opacity = seen.toFixed(2); }
+      if (!seen) continue;
+      if (t.n !== n) { t.n = n; t.num.data = String(n * 10); t.el.classList.toggle('major', n % 5 === 0); }
+      if (Math.abs(y - t.y) > 0.05) { t.y = y; t.el.style.transform = `translateY(${y.toFixed(1)}px)`; }
+    }
+    if (!this.bestCm) return;
+    const y = yOf(this.bestCm), seen = Math.max(0, Math.min(1, (y - this.floor) / 44, (this.H - y) / 30));
+    if (seen !== this.bestSeen) { this.bestSeen = seen; this.line.style.opacity = seen.toFixed(2); }
+    if (seen) this.line.style.transform = `translateY(${y.toFixed(1)}px)`;
+  }
+  show(on: boolean): void { this.el.classList.toggle('off', !on); }
+
+  update(dt: number): void {
+    if (!this.awake) return;
+    const rolling = this.digits.step(dt);
+    this.vkick += (-this.kick * 340 - this.vkick * 17) * dt; this.kick += this.vkick * dt;
+    this.scale += (this.scaleTo - this.scale) * (1 - Math.exp(-dt * 10));
+    if (!rolling && Math.abs(this.kick) + Math.abs(this.vkick) * 0.05 < 0.0006 && Math.abs(this.scaleTo - this.scale) < 0.0004) { this.awake = false; this.kick = this.vkick = 0; this.scale = this.scaleTo; }
+    const s = this.scale * (1 + this.kick), px = this.size, foot = this.scale * px * BASELINE;
+    this.num.style.transform = `translateY(${(foot - s * px * BASELINE).toFixed(2)}px) scale(${s.toFixed(4)})`;
+    const beside = `translate(${(s * px * this.digits.width + 11).toFixed(2)}px,${foot.toFixed(2)}px)`;
+    this.cm.style.transform = beside;
+    this.marks.style.transform = `translateY(${(foot + 20).toFixed(2)}px)`;
+    this.floor = this.top + 13 + foot + 58;
+  }
+  reset(): void { this.taken = 0; this.kick = this.vkick = 0; this.height(0); this.strikes(0); this.lean(0, 1); }
 }
