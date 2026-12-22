@@ -8,7 +8,7 @@ import type { Stage } from './stage';
 export interface Rect { left: number; bottom: number; width: number; height: number }
 const SPAN = 3.45, SEE = 1.3, FOV = 24, YAW = 0.3, PITCH = 0.12, RADIUS = 8, EVERY = 1 / 31;
 const LEAVE = -30, BACK = 60, SURE = 0.4;        // CSS px the machine's top stands above the bottom edge when the window opens, and when it may close, and the seconds it must stay up there first
-const FAINT = 0.25, AIR = 6;                     // how much of it is left while a tier is behind it, and how near counts, CSS px
+const FAINT = 0.25, AIR = 6, HOLD = 1.5;         // how much of it is left while a tier is behind it, how near counts, CSS px, and the seconds it stays back after, so a falling piece going past cannot blink it
 
 /** A small window onto the foundation, once it has scrolled away. The bottom of the stack is still what kills you. */
 export class Inset {
@@ -51,7 +51,7 @@ export class Inset {
     const up = (this.spot.set(BASE.halfWidth - 0.05, 0, -0.4).project(stage.camera).y + 1) * stage.height / 2;
     this.back = this.open && up > BACK ? this.back + dt : 0;
     if (up < LEAVE) this.open = true; else if (this.back > SURE) this.open = false;
-    if (this.open && this.behind(stage, rect, pieces)) this.near = SURE; else if (!this.back) this.near = Math.max(0, this.near - dt);      // on its way out it does not come forward again first
+    if (this.open && this.behind(stage, rect, pieces)) this.near = HOLD; else if (!this.back) this.near = Math.max(0, this.near - dt);      // on its way out it does not come forward again first
     const to = !this.open ? 0 : this.near ? FAINT : 1;
     this.alpha += (to - this.alpha) * (1 - Math.exp(-dt * (to ? 5 : 9)));
     if (!to && this.alpha < 0.01) { this.alpha = 0; this.quad.visible = false; this.wait = 0; return; }
