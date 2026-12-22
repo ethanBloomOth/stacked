@@ -134,12 +134,12 @@ export class StackSim {
       return c;
     });
   }
-  /** Out of the stack, or the stack is coming down: the piece moves in all three dimensions, in its true round shape. */
+  /** Out of the stack, or the stack is coming down: the piece moves in all three dimensions, in its true round shape and at its full length. */
   private unleash(p: Piece): void {
     if (p.loose) return;
     p.loose = true;
-    const round = partsOf(p.spec, p.pose) !== p.spec.parts;
-    if (round) { for (const c of p.colliders) { this.owner.delete(c.handle); this.world.removeCollider(c, false); } p.colliders = this.solid(p.body, p.spec, p.spec.parts, p.id); }
+    const parts = partsOf(p.spec, p.pose, true);
+    if (parts !== partsOf(p.spec, p.pose)) { for (const c of p.colliders) { this.owner.delete(c.handle); this.world.removeCollider(c, false); } p.colliders = this.solid(p.body, p.spec, parts, p.id); }
     p.body.setEnabledTranslations(true, true, true, true);
   }
   private place(): void {
@@ -344,7 +344,7 @@ export class StackSim {
       if (p.lost || !p.landed) continue;
       p.top = p.pos.y + extents(p.spec, p.rot).hi;
       this.pile = Math.max(this.pile, p.top);
-      const parts = p.loose ? p.spec.parts : partsOf(p.spec, p.pose);
+      const parts = partsOf(p.spec, p.pose, p.loose);
       p.colliders.forEach((c, k) => { const [x, y, ex, ey] = span(parts[k]!, p.rot); box.set(c.handle, [p.pos.x + x, p.pos.y + y, ex + gap / 2, ey + gap / 2]); });
     }
     for (let i = 0; i < n; i++) {

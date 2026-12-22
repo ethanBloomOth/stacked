@@ -5,7 +5,7 @@ import { StackSim } from '../../src/sim/world';
 import { PHYS } from '../../src/sim/params';
 import { partsOf, rotate, type Kind } from '../../src/sim/pieces';
 import { toGame } from '../../src/sim/frame';
-import { airOf, choose, handOf, letGo, rngOf, type Skill } from './bots';
+import { airOf, choose, handOf, letGo, play, rngOf, type Skill } from './bots';
 
 export type Step = [kind: Kind, x: number, pose: number, yaw?: number];   // x in world units, yaw in degrees
 /** The same plan as a person would play it: every drop off by up to `off` world units, every flat piece turned by up to 3 degrees. */
@@ -104,6 +104,60 @@ export function lockShare(seed: number, skill: Skill = 'learning', n = 50, sec =
   const a = go(false), b = go(true);
   return { locked: a.mm, free: b.mm, lost: a.lost, freeLost: b.lost, short: a.short };
 }
+/**
+ * Does a liner turned across stay where it is put? Two pads, a tampon, and a wings-out pad that comes to rest leaning 5 to 25 degrees, all dropped as the game does
+ * it, then the liner, then two more pads on top. Counts liners that go more than `far` mm along the pad in the second before the next piece, and scenes that cost a warning.
+ */
+export function onSlope(n: number, far = 2, phys: Partial<typeof PHYS> = {}): { slid: number; most: number; warned: number; steepest: number } {
+  const out = { slid: 0, most: 0, warned: 0, steepest: 0 };
+  for (let seed = 1, done = 0; done < n; seed++) {
+    const rnd = rngOf(seed * 97 + 5), hand = handOf(seed), sim = new StackSim(R, seed, phys), hz = sim.P.hz, yaw = (): number => (rnd.u() - 0.5) * 6;
+    const wait = (): void => { for (let g = 0; !(sim.canDrop && sim.settled) && !sim.over && g < 8 * hz; g++) sim.step(); };
+    const give = (kind: Kind, x: number, pose: number): StackSim['pieces'][0] | null => {
+      wait(); if (!sim.held || !sim.canDrop) return null;
+      Object.assign(sim.held, { kind, pose: 0, yaw: yaw() }); sim.held.rot = (sim as unknown as { orient(d: unknown): never }).orient(sim.held);
+      for (let i = 0; i < pose; i++) sim.rotateHeld();
+      sim.moveTo(x); letGo(sim, airOf(hand)); return sim.pieces.at(-1)!;
+    };
+    const px = (rnd.u() - 0.5) * 0.8;
+    give('pad', rnd.g() * 0.05, 0); give('pad', rnd.g() * 0.05, 0); give('tampon', px, rnd.u() < 0.5 ? 2 : 0);
+    const deck = give('pad', px + (rnd.u() - 0.5) * 1.6, 1); wait();
+    const lean = (): number => { const u = rotate(deck!.rot, [0, 0, 1]); return Math.asin(Math.max(-1, Math.min(1, u[1]))) * 57.3; }, tilt = deck ? Math.abs(lean()) : 0;
+    if (!deck || deck.lost || sim.over || tilt < 5 || tilt > 25) { sim.free(); continue; }
+    done++; out.steepest = Math.max(out.steepest, tilt);
+    const before = sim.strikes, a = give('liner', deck.pos.x + rnd.g() * 0.05, 1)!;
+    const along = (): number => { const u = rotate(deck.rot, [0, 0, 1]); return (a.pos.x - deck.pos.x) * u[0] + (a.pos.y - deck.pos.y) * u[1]; };
+    for (let g = 0; !a.landed && !a.lost && g < 2 * hz; g++) sim.step();
+    for (let i = 0; i < 0.2 * hz; i++) sim.step();
+    const from = along(); let mm = 0;
+    for (let i = 0; i < hz; i++) { sim.step(); mm = Math.max(mm, Math.abs(along() - from) * 100); }
+    if (mm > far) out.slid++; out.most = Math.max(out.most, mm);
+    for (let i = 0; i < 2; i++) give('pad', deck.pos.x + rnd.g() * 0.05, 0);
+    for (let i = 0; i < 4 * hz; i++) sim.step();
+    if (sim.strikes > before) out.warned++;
+    sim.free();
+  }
+  return out;
+}
+/**
+ * The same question of whole runs, by a bot that lays pads wings-out as they are dealt and turns its liners to match. Each liner on a wings-out pad is watched along
+ * that pad from a fifth of a second after it lands until the next piece does. Only a liner no other piece has touched is judged, so a knock is not a slide.
+ */
+export function turned(seed: number, n = 50, far = 2, phys: Partial<typeof PHYS> = {}): { laid: number; slid: number; most: number; steepest: number } {
+  const sim = new StackSim(R, seed * 7717, phys), out = { laid: 0, slid: 0, most: 0, steepest: 0 };
+  type P = StackSim['pieces'][0]; let a: P | null = null, deck: P | null = null, from = 0, mm = 0;
+  const across = (p: P): readonly [number, number, number] => rotate(p.rot, [0, 0, 1]);
+  const along = (): number => { const u = across(deck!); return (a!.pos.x - deck!.pos.x) * u[0] + (a!.pos.y - deck!.pos.y) * u[1]; };
+  play(sim, 'learning', seed, () => {
+    const last = sim.pieces.filter((p) => p.landed).at(-1);
+    if (a && (last !== a || sim.over)) { if (!deck!.lost) { out.laid++; out.most = Math.max(out.most, mm); if (mm > far) out.slid++; } a = null; }
+    if (a) { mm = Math.max(mm, Math.abs(along() - from) * 100); return; }
+    if (sim.over || !last || last.kind !== 'liner' || last.pose !== 1 || last.lost || sim.tick !== last.landedAt + 24) return;
+    deck = sim.pieces.find((p) => p.kind === 'pad' && p.pose === 1 && !p.lost && Math.abs(p.pos.x - last.pos.x) < 0.3 && last.pos.y - p.pos.y > 0.03 && last.pos.y - p.pos.y < 0.13) ?? null;
+    if (deck) { a = last; from = along(); mm = 0; out.steepest = Math.max(out.steepest, Math.abs(Math.asin(across(deck)[1]) * 57.3)); }
+  }, n, 'both');
+  sim.free(); return out;
+}
 /** All the movement and height energy in the pile, in units of mass times speed squared. A lost piece keeps what it had when it was lost. */
 function energy(sim: StackSim, left: Map<number, number>): number {
   let sum = 0;
@@ -175,5 +229,6 @@ export const plans: Record<string, (n: number) => Step[]> = {
   wings: each((i) => ['pad', 0.04 * Math.sin(i * 2.4), 1]),
   cross: each((i) => ['pad', 0.04 * Math.sin(i * 2.4), i % 2]),
   mixed: each((i) => (i % 5 === 3 ? ['liner', 0.05, 0] : i % 5 === 4 ? ['tampon', 0.05, 2] : ['pad', 0.05 * Math.sin(i), i % 3 ? 0 : 1])),
+  turned: each((i) => (i % 5 === 1 ? ['liner', 0.03, 1] : i % 5 === 3 ? ['tampon', 0.05, 2] : ['pad', 0.05 * Math.sin(i), i % 5 === 4 ? 0 : 1])),
   tables: each((i) => (i % 4 === 0 || i % 4 === 3 ? ['pad', 0, 0] : ['tampon', i % 4 === 1 ? -0.55 : 0.55, 1])),
 };

@@ -6,6 +6,7 @@
 // With depth on its z that product is half the sine of twice the slope, and past about 5.5 degrees friction never settles:
 // a pad on a tilted pad slides for ever. With depth on its y one direction lies along the lock and the other across it, so the
 // product is zero at every slope. A piece that also leans a little towards the player brings back only the slope times half that lean.
+// That is nothing to a piece that can roll out of a push in depth, and pads and tampons can. A thin one that is long in depth cannot: see liner() in pieces.ts.
 //
 // Everything the engine is told or asked in world space goes through here. Piece.pos, Piece.rot and Held are in game axes.
 import { axisAngle, mul, type Quat } from './pieces';
