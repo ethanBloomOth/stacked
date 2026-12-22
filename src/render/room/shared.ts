@@ -33,6 +33,10 @@ float hash1(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
 vec2 hash2(vec2 p) { vec3 q = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.xx + q.yz) * q.zy); }
 /* How much of the key light's pool reaches a point on the wall. It climbs with the stack until the wall runs out. */
 float poolAt(vec2 p) { vec2 c = (p - vec2(-0.6, clamp(uTop + 0.8, 0.8, 4.4))) * vec2(0.29, 0.21); return exp(-dot(c, c) * 1.2); }
+/* The photo's exposure for a given share of the key light. Anything set into the wall goes through it too, so it all sits in one light. */
+vec3 wallLight(float k) { return mix(vec3(0.34, 0.25, 0.32), vec3(1.95, 1.58, 1.90), k); }
+/* How the photo itself goes down, and a little redder, from left to right. */
+vec3 fade(float x) { return mix(vec3(1.0), vec3(0.48, 0.50, 0.43), smoothstep(-4.0, 3.4, x)); }
 /* Light over the top of the wall. It waits for the stack: a murmur from down here, full as the wall runs out. */
 float dawn() { return mix(0.3, 1.0, smoothstep(2.4, 4.4, uTop)); }
 /* The key light's softbox seen in one glazed tile. Handmade tiles sit a hair off true and bow a little, so each catches it differently. */
