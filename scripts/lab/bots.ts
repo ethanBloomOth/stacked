@@ -2,6 +2,8 @@
 import type { StackSim } from '../../src/sim/world';
 import { rotate } from '../../src/sim/pieces';
 export type Skill = 'first' | 'learning' | 'expert';
+/** 'long' lays every pad lengthwise. 'both' lays them as they are dealt, wings-out ones too, and turns a liner to match the pad it goes on. */
+export type Lay = 'long' | 'both';
 export const rngOf = (seed: number) => { let r = (seed * 48271) % 2147483647 || 1; const u = () => (r = (r * 48271) % 2147483647) / 2147483647; return { u, g: () => Math.sqrt(-2 * Math.log(u() + 1e-9)) * Math.cos(6.2832 * u()) }; };
 const NOISE: Record<Skill, number> = { first: 0.14, learning: 0.08, expert: 0.035 };   // aiming error, world units (1 = 10 cm)
 const THINK: Record<Skill, number> = { first: 0.9, learning: 0.7, expert: 0.6 };    // seconds between seeing and dropping
@@ -24,7 +26,15 @@ export const airOf = (rnd: { u(): number }): number => 0.008 + 0.05 * rnd.u();
 export const handOf = (seed: number) => rngOf(seed * 131 + 17);
 
 export interface Choice { x: number; pose: number }
-export function choose(sim: StackSim, skill: Skill, rnd: { u(): number; g(): number }): Choice {
+export function choose(sim: StackSim, skill: Skill, rnd: { u(): number; g(): number }, lay: Lay = 'long'): Choice {
+  const c = aim(sim, skill, rnd), h = sim.held!;
+  if (lay === 'long' || h.kind === 'tampon') return c;
+  const under = sim.pieces.filter((p) => p.supported && !p.lost).sort((a, b) => b.top - a.top)[0];
+  if (under?.kind === 'tampon' && under.pose === 1) return c;       // columns want the long side
+  if (h.kind === 'pad') return { x: c.x, pose: h.pose };
+  return under?.kind === 'pad' ? { x: under.pos.x + rnd.g() * NOISE[skill], pose: under.pose } : c;
+}
+function aim(sim: StackSim, skill: Skill, rnd: { u(): number; g(): number }): Choice {
   const h = sim.held!, top = sim.balance.supportedTop;
   const live = sim.pieces.filter((p) => p.supported && !p.lost);
   const up = live.filter((p) => p.kind === 'tampon' && Math.abs(rotate(p.rot, [0, 1, 0])[1]) > 0.97 && p.top > top - 0.04);
@@ -54,12 +64,12 @@ export function choose(sim: StackSim, skill: Skill, rnd: { u(): number; g(): num
   return { x: clamp(-com * 0.8, cx - 0.35, cx + 0.35) + err, pose: h.kind === 'pad' ? 0 : h.pose };
 }
 /** Plays one whole run and returns when it ends (or at the cap). */
-export function play(sim: StackSim, skill: Skill, seed: number, onTick?: () => void, maxPieces = 160): void {
+export function play(sim: StackSim, skill: Skill, seed: number, onTick?: () => void, maxPieces = 160, lay: Lay = 'long'): void {
   const rnd = rngOf(seed), hand = handOf(seed), hz = sim.P.hz;
   let wait = THINK[skill] * hz;
   while (!sim.over && sim.pieces.length < maxPieces && sim.time < 900) {
     if (sim.canDrop && --wait <= 0) {
-      const c = choose(sim, skill, rnd);
+      const c = choose(sim, skill, rnd, lay);
       for (let g = 0; sim.held!.pose !== c.pose && g < 4; g++) sim.rotateHeld();
       sim.moveTo(c.x); letGo(sim, airOf(hand)); wait = THINK[skill] * hz * (0.7 + 0.6 * rnd.u());
     }

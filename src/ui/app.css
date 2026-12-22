@@ -38,6 +38,8 @@ button{position:relative;pointer-events:auto;touch-action:manipulation}
 
 /* Calm when calm. Three states above rest, each a hard step up. */
 .ledge{position:absolute;right:calc(var(--sr) + 9px);top:var(--ledge);width:68px;height:6px;border-radius:2px;background:linear-gradient(var(--hair),var(--hair)),linear-gradient(var(--hair),var(--hair)),var(--card);transition:transform .3s var(--weight),opacity .2s}
+/* She is drawn bigger where the pixels are coarser, and it has to hide all of her. */
+@media (min-width:400px) and (max-resolution:2.7dppx){.ledge{width:76px}}
 .lean{position:absolute;right:calc(var(--sr) + 9px);top:calc(var(--ledge) + 12px);height:32%;width:5px;opacity:.5;transition:opacity .4s}
 .lean .col{position:absolute;inset:0;display:flex;flex-direction:column;gap:3px;transform-origin:100% 0;transition:transform .22s var(--spring)}
 .lean .col i{flex:1;background:rgba(255,255,255,.12);border-radius:1px}
@@ -102,10 +104,12 @@ button{position:relative;pointer-events:auto;touch-action:manipulation}
 .sayer{position:absolute;left:0;top:0;width:100%;height:0;will-change:transform}
 .say{position:absolute;top:0;background:var(--card);box-shadow:inset 0 0 0 1px var(--hair);color:var(--ink);font-size:16px;line-height:1.18;letter-spacing:-.005em;padding:9px 13px 10px;border-radius:6px;opacity:0;white-space:pre;transform-origin:var(--tail) -8px}
 .say.on{opacity:1}
-.say::before{content:'';position:absolute;left:-6px;top:-6px;width:13px;height:7px;background:var(--card);clip-path:polygon(50% 0,100% 100%,0 100%);transform:translateX(var(--tail))}
+/* The point is half a square stood on its corner, so the card's hairline runs on round it. It covers the card's own where they meet. */
+.say::before{content:'';position:absolute;left:0;top:0;width:9px;height:9px;margin:-4px 0 0 -4.5px;background:var(--card);box-shadow:inset -1px 1px var(--hair);clip-path:polygon(0 0,100% 0,100% 100%,75% 100%,0 25%);transform:translateX(var(--tail)) scaleY(1.3) rotate(-45deg)}
 /* Two rows at most, as wide as the gap between the strikes and her. `node scripts/lab/lines.mjs` checks every line against it. */
-.say.over{font-size:min(15px,3.85vw);line-height:1.1;padding:.34em .55em .28em;transform-origin:100% 50%}
-.say.over::before{left:auto;right:-.4em;top:calc(50% - .4em);width:calc(.4em + 1px);height:.8em;clip-path:polygon(0 0,100% 50%,0 100%);transform:none}
+.say.over{font-size:min(15px,3.85vw);line-height:1.1;padding:.34em .55em .28em;transform-origin:100% .86em}
+/* Level with the first row, which is level with her whether she is up or down. */
+.say.over::before{left:100%;top:.86em;width:.566em;height:.566em;margin:-.283em 0 0 calc(-.283em - .5px);transform:scaleX(1.3) rotate(45deg)}
 
 /* ---- the three screens ---- */
 /* The padding is what the capitals need to stand in the middle: the face hangs them that much high. */
@@ -127,9 +131,9 @@ button{position:relative;pointer-events:auto;touch-action:manipulation}
 .how b{color:var(--ink)}
 .title .quiet{margin:-14px 0}
 .sound{padding-right:0;text-align:right}
-/* Not before the loading screen is out of the way, which takes .3s: nothing crosses the lockup, and no words cross other words. */
-.title .top{animation:sink .5s var(--weight) backwards .3s}
-.title .low{animation:rise .5s var(--weight) backwards .3s}
+/* The loading screen goes up in front of these. The button comes up under its bottom edge, and the headline has settled by the time that edge gets to it. */
+.title .top{animation:sink .5s var(--weight) backwards .24s}
+.title .low{animation:rise .5s var(--weight) backwards .18s}
 @keyframes sink{from{transform:translateY(-46px);opacity:0}}
 @keyframes rise{from{transform:translateY(60px);opacity:0}}
 .title.gone::before{opacity:0}

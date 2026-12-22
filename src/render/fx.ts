@@ -87,7 +87,7 @@ void main() {
     float y = v.y, x = v.x - zig(y), open = step(1. - s.x * 2., -y), w = 1. - abs(y);
     a = line(x, 1. + 3.5 * w) * smoothstep(0., .25, w) * open; float h = exp(-x * x * 18.) * .3 * w * open; add = h * (1. - a) / max(a + h, 1e-4); a = max(a, h);
   } else { float y = v.y * .5 + .5; a = exp(-v.x * v.x * 5.) * smoothstep(0., .08, y) * smoothstep(1., .2, y) * smoothstep(0., .35, s.x - y); add = -2.5; }          // darkens what is behind it first: lime over plum goes khaki
-  a *= glow; gl_FragColor = vec4(c * a, a * (1. - add));
+  a = min(1., a * glow); gl_FragColor = vec4(c * a, a * (1. - add));
 }`;
 
 type Foot = { hx: number; hz: number; lo: number; hi: number };
@@ -209,12 +209,21 @@ export class Fx {
     for (let i = 0; i < 46; i++) this.put(MOTE, LIME, spread(2.2), y + spread(1.6), spread(1), spread(0.7), 0.7 + R() * 2, spread(0.4), 1.8 + R() * 1.8, 0.012 + R() * 0.018, 0.2 + R() * 0.9, -0.12, 1, 0.22);
     for (let i = 0; i < 34; i++) this.fluff(spread(1.6), y - R() * 2.4, 0.3 + R() * 0.8, spread(0.8), 1 + R() * 2.2, 0.2, 2.4 + R() * 1.6, R() * 0.5, -0.05, 1.3, 0.3);
   }
-  /** Everything heavy goes down. Everything light goes up. */
-  collapse(y: number): void {
-    for (let i = 0; i < 100; i++) this.put(PUFF, WHITE, spread(1.35), R() * y, 0.2 + spread(0.6), spread(2.6), 0.2 + R() * 2.2, spread(0.7), 1.6 + R() * 2.2, 0.18 + R() * R() * 0.75, R() * R() * 0.8, -0.45, 1.8, 0.25, 0.85);
-    for (let i = 0; i < 150; i++) this.fluff(spread(1.4), R() * y, 0.2 + spread(0.9), spread(3), 0.5 + R() * 2.8, spread(1), 2.4 + R() * 2.2, R() * 0.8, -0.2, 1.5, 0.36);
-    // What reaches the floor throws up its own.
-    for (let i = 0; i < 40; i++) { const s = spread(3.4); this.put(PUFF, WHITE, s, 0.1 - BASE.height, 0.4 + R() * 1.8, s * 0.5 + spread(1.2), 0.2 + R() * 0.8, 0.3, 1 + R(), 0.18 + R() * 0.3, 0.75 + R() * 1.2, -0.05, 2.4, 0.1, 0.4); }
+  /** Every storey throws out its stuffing as it goes. */
+  collapse(pieces: readonly Piece[]): void {
+    const every = Math.max(1, pieces.length / 42);
+    for (let i = 0; i < pieces.length; i += every) { const p = pieces[Math.floor(i)]!; if (p.pos.y > 0) this.tufts(p, p.kind === 'tampon' ? 1 : 2, 1, 2); }
+  }
+  /** Something came down hard, `force` 0 to 1. Cotton on whatever it met. */
+  knock(p: Piece, force: number): void { this.tufts(p, p.kind === 'tampon' ? 1 : 1 + Math.round(force * 2.4), 0.45 + force * 0.75, 1); }
+  /** Dense white tufts off both ends of a piece and towards the player: out fast, stopped by the air, then slowly down. Never up, where the number is. */
+  private tufts(p: Piece, n: number, power: number, loose: number): void {
+    const { x, y, z } = p.pos, hx = foot(p).hx, floor = 0.12 - BASE.height;
+    for (let i = 0; i < n; i++) {
+      const s = R() < 0.5 ? -1 : 1, big = R();
+      this.put(PUFF, WHITE, x + s * hx * R(), Math.max(floor, y + spread(0.12)), z + 0.15 + R() * 0.45, s * (0.6 + R() * 4.4) * power, (R() * 2 - 0.5) * power, (0.3 + R() * 1.6) * power, 0.7 + R() * 0.9, (0.2 + 0.36 * big * big) * (0.5 + 0.5 * power), 0, 1.5, 3.4, 0.1, 2.8);
+    }
+    for (let i = 0; i < loose; i++) this.fluff(x + spread(hx), Math.max(floor, y), z + 0.3, spread(4) * power, (0.4 + R() * 1.8) * power, R() * power, 1.2 + R() * 1.2, 0, 0.7, 2.2, 0.2);
   }
 
   /** Fine dashed pair from the held piece to where it will land. `half` is half the piece's width. */

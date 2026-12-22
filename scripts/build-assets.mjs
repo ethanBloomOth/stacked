@@ -26,6 +26,8 @@ const mended = await sharp(trimmed).extend({ top: RIM, bottom: RIM, left: RIM, r
 const wall = () => sharp(mended).resize(2000);
 jobs.push(wall().avif({ quality: 62, effort: 6, chromaSubsampling: '4:4:4' }).toFile(`${OUT}/wall.avif`));
 jobs.push(wall().webp({ quality: 82, effort: 6 }).toFile(`${OUT}/wall.webp`));
+// The same photo, small enough to travel inside the page, so there are tiles behind the logo from the first frame. The real one sharpens up over it.
+jobs.push(sharp(mended).resize(800).avif({ quality: 40, effort: 9 }).toFile(`${OUT}/wall-first.avif`));
 
 // PIP: byte-for-byte. She is 13 KB and her silhouette is law, so nothing re-encodes her.
 copyFileSync(`${SRC}/map-pin-pip.png`, `${OUT}/pip.png`);
@@ -48,4 +50,4 @@ s.subset(font)
 subset.save_font(font, sys.argv[2], o)`, `${SRC}/Helvetica_Roman.ttf`, `${OUT}/helvetica-roman.woff2`], { stdio: ['ignore', 'ignore', 'inherit'] });
 }
 await Promise.all(jobs);
-for (const f of ['wall.avif', 'wall.webp', 'pip.png', 'helvetica-roman.woff2']) console.log(f, statSync(`${OUT}/${f}`).size);
+for (const f of ['wall.avif', 'wall.webp', 'wall-first.avif', 'pip.png', 'helvetica-roman.woff2']) console.log(f, statSync(`${OUT}/${f}`).size);

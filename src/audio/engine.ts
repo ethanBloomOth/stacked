@@ -18,7 +18,8 @@ export class Sound {
   private raw = new Map<string, Float32Array[]>();
   private creakAt = 0;
   private turn = 0;
-  private air: GainNode | null = null;
+  private air: GainNode | null = null; private slide: GainNode | null = null;
+  private knockAt = 0; private knockWas = 0;
   muted = false;
 
   constructor() { try { this.muted = localStorage.getItem(KEY) === '1'; } catch { /* private mode: starts with sound on */ } }
@@ -35,7 +36,7 @@ export class Sound {
     for (let i = 0; i < 8; i++) out.push(add('creak', () => dsp.creak(41 + i * 3, i / 7)));
     SCALE.forEach((s, i) => out.push(add('chime', () => dsp.chime(659.25 * Math.pow(2, s / 12), i >= HIGH ? 1 : 0))));
     for (let i = 1; i <= 3; i++) out.push(add('warn', () => dsp.warn(i)));
-    out.push(add('roll', dsp.rollLoop), add('whoosh', dsp.whoosh), add('sting', dsp.sting), add('collapse', dsp.collapse));
+    out.push(add('roll', dsp.rollLoop), add('whoosh', dsp.whoosh), add('sting', dsp.sting), add('whistle', dsp.whistle), add('crash', dsp.crash));
     return out;
   }
 
@@ -103,7 +104,19 @@ export class Sound {
   strike(n: number): void { this.play('warn', 0.7, 1, Math.min(2, Math.max(0, n - 1))); }
   alarm(): void { this.play('creak', 0.7, 0.9, 7); }
   milestone(): void { this.play('sting', 0.7); }
-  collapse(): void { this.play('collapse', 0.95); this.roll(0); }
+  /** The tower goes. A creak, and a whistle that falls until something stops it. */
+  fall(): void { this.roll(0); this.play('creak', 0.75, 0.95, 7); this.slide = this.play('whistle', 0.36); }
+  /** The first real weight to come down. The loudest thing in the game. */
+  crash(power: number): void { if (this.ctx) this.slide?.gain.setTargetAtTime(0, this.ctx.currentTime, 0.008); this.slide = null; this.play('crash', power, 1.14 - 0.14 * power); this.knockAt = (this.ctx?.currentTime ?? 0) + 0.12; }
+  /** One piece of the pile hitting something, `force` 0 to 1. Twelve a second at most, unless one is plainly harder than the last. The `last` one down always gets a hearing. */
+  knock(kind: Kind, force: number, last: boolean): void {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime, r = 0.92 + Math.random() * 0.16;
+    if (now < this.knockAt && force < this.knockWas * 1.5 && !last) return;
+    this.knockAt = now + 0.083; this.knockWas = force;
+    if (kind === 'pad') this.play('thud', 0.12 + 0.6 * force, r); else if (kind === 'liner') this.play('slap', 0.2 + 0.5 * force, r);
+    else this.play('click', last ? 0.4 + 0.6 * force : 0.18 + 0.6 * force, last ? 1.15 : r);
+  }
   /** Air past a falling piece, `into` seconds after it was let go. Felt more than heard. */
   whoosh(kind: Kind, into: number): void { this.air = this.play('whoosh', kind === 'pad' ? 0.14 : 0.1, (kind === 'pad' ? 0.88 : kind === 'liner' ? 1.05 : 1.35) * (0.96 + Math.random() * 0.08), undefined, 0, into); }
   /** The fall was a turn after all. */

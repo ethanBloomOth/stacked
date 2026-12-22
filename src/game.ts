@@ -1,14 +1,15 @@
 import * as RAPIER from '@dimforge/rapier3d';
 import { Quaternion } from 'three';
-import { chooseEngine, instantiateRapier } from './sim/rapier-glue';
-import { StackSim, type Held, type Piece, type Rapier, type SimEvent } from './sim/world';
+import { engine } from './boot/engine';
+import { instantiateRapier } from './sim/rapier-glue';
+import { StackSim, folding, type Held, type Piece, type Rapier, type SimEvent } from './sim/world';
 import { CM, RULES } from './sim/params';
 import { SPECS } from './sim/pieces';
-import type { Loader } from './boot/loader';
+import type { Loader, Task } from './boot/loader';
 import { Stage } from './render/stage';
 import { PERCH, Rig } from './render/camera';
 import { Products } from './render/products';
-import { Room } from './render/room';
+import { Room, type Photo } from './render/room';
 import { Fx, HOP, Weight, falling, hoist, sure, tidy } from './render/fx';
 import { Inset } from './render/inset';
 import { Sound } from './audio/engine';
@@ -17,7 +18,7 @@ import { Hud } from './ui/hud';
 import { Pip } from './ui/pip';
 import { Screens } from './ui/screens';
 import * as copy from './ui/copy';
-import './ui/app.css';
+import look from './ui/app.css?inline';                  // inside the game's own file, so it cannot be lost or late on its own
 
 const BEST = 'stacked.best';
 const readBest = (): number => { try { return Number(localStorage.getItem(BEST)) || 0; } catch { return 0; } };
@@ -29,30 +30,40 @@ const AFTER = 0.13;                   // seconds a clean landing's ring has to i
 const STIR = 0.08;                    // world units a second. A pile creaks while something in it moves faster than this. One that leans and holds does so in silence
 const DIP = 0.09;                     // seconds a tapped piece only sinks in the hand, 5 mm, before it falls. The second tap of a quick pair catches it there. A piece that was held or dragged goes at once
 const HUSH = 0.1;                     // and then it falls this long in silence, so a tap that turns out to be a turn never says it dropped
+const WAIT = 0.2, STAMP = 1.2;                    // seconds before a warning is given, in case the tower is about to fold as well, and the most it is held back while it does
+const FOLDS = 0.3, HALF = 0.5, LONG = 1.6;       // this much of the stack dropping at once is a tower folding, and it is shown at half speed, for so many seconds at most: the same ticks, slower
+/** The fall, seconds after everything has been thrown. Time all but stops while it hangs, the crash waits for the first real weight to come down, and the wall for the last of it. */
+const FALL = { pop: 0.07, slow: 0.22, hang: 0.42, crash: 0.5, late: 1.6, least: 2.2, after: 0.55, tail: 0.8, most: 3.9, peek: 0.75, cross: 0.09, skip: 1 };
+const SHUT = 0.3;                     // seconds the end screen's wall takes to come down. The pile goes on falling behind it until then
 const buzz = (p: number | number[]): void => { try { navigator.vibrate?.(p); } catch { /* not on this phone */ } };
 
-export async function start(loader: Loader): Promise<void> {
+/** Everything is off the network by now. `work` is the last of the bar, and it moves only when a step of this is really over. */
+export async function start(loader: Loader, work: Task, wall: Photo): Promise<void> {
   const app = document.getElementById('app')!;
-  const engine = chooseEngine();
-  // Register all work first, so the bar's total is fixed before it moves.
-  const wasm = loader.task(engine.bytes), physics = loader.task(Math.round(engine.bytes * 0.12)), sound = loader.task(160_000), warm = loader.task(220_000);
-  const loadProducts = Products.prepare(loader), loadRoom = Room.prepare(loader);
-
+  let sofar = 0, seen = 0;
+  /** `share` is how much of the whole that step took, in hundredths, timed on a slowed-down Android. After every one the page may breathe, and a slow phone is made to: the bar is never more than one step behind. */
+  const did = async (share: number): Promise<void> => {
+    loader.advance(work, (work.bytes * (sofar += share)) / 100);
+    if (performance.now() - seen > 90) { await new Promise<void>((r) => { requestAnimationFrame(() => r()); setTimeout(r, 100); }); seen = performance.now(); }      // no frames come while she is in another app, but the loading goes on
+    await frame();
+  };
+  document.head.append(Object.assign(document.createElement('style'), { textContent: look }));
   const stage = new Stage(app);
-  const audio = new Sound();
+  const audio = new Sound(); await did(5);
   const [products, room] = await Promise.all([
-    loadProducts(), loadRoom(),
-    loader.fetch(engine.url, wasm).then((b) => instantiateRapier(b)).then(() => loader.finish(physics)),
+    Products.prepare(loader)().then((p) => did(1).then(() => p)),
+    Room.prepare(wall).then((r) => did(8).then(() => r)),
+    loader.fetch(engine.url, loader.task(0)).then((b) => instantiateRapier(b)).then(() => did(3)),
   ]);
   const jobs = audio.jobs();
-  for (let i = 0; i < jobs.length; i++) { jobs[i]!(); loader.advance(sound, (sound.bytes * (i + 1)) / jobs.length); if (i % 6 === 5) await frame(); }
+  for (let i = 0; i < jobs.length; i++) { jobs[i]!(); if (i % 6 === 5) await did(2.3); }
 
-  // Every heavy step below gets a frame to itself, so the bar and Pip keep moving through all of it.
   const fx = new Fx(), rig = new Rig(stage), hud = new Hud(app), pip = new Pip(app), screens = new Screens(app);
+  const her = pip.el.querySelector('img')!; her.src = document.querySelector<HTMLImageElement>('#boot .pip')!.src; await her.decode();      // the picture already on screen, so she can step in on any frame
   const weight = new Weight((p, strength) => products.impact(p, strength));
   stage.scene.add(room.group, products.group, fx.group);
-  await frame(); stage.scene.environment = room.environment(stage.renderer);
-  products.dress(stage.scene.environment); await frame(); await products.shoot(stage.renderer, frame); await frame();
+  await did(8); stage.scene.environment = room.environment(stage.renderer);
+  products.dress(stage.scene.environment); await did(6); await products.shoot(stage.renderer, () => did(0.85));
   hud.thumbs = (k, p) => products.thumb(k, p);
   const inset = new Inset(stage); let box = Inset.rect();
   addEventListener('resize', () => { box = Inset.rect(); });
@@ -68,7 +79,10 @@ export async function start(loader: Loader): Promise<void> {
 
   let sim = fresh();
   let mode: 'title' | 'play' | 'fall' | 'end' = 'title';
-  let acc = 0, last = 0, clock = 0, slowmo = 1, beat = 0, endIn = 0, x = 0, vx = 0, best = readBest(), told = false, still = 0, hello = 0, bob = 0, nod = 0, bonus = 0, big = 0, stirred = -9;      // `big`: until when the milestone's line has the floor
+  let acc = 0, last = 0, clock = 0, pace = 1, endIn = 0, x = 0, vx = 0, best = readBest(), told = false, still = 0, hello = 0, bob = 0, nod = 0, bonus = 0, big = 0, stirred = -9;      // `big`: until when the milestone's line has the floor
+
+  // A warning that is still being held back and since when, how many crosses are lit, when the run ended and the tower went, when it crashed, when anything heavy last hit, how much is hitting now, and what is left of the show.
+  let owed: { strikes: number; x: number } | null = null, owedAt = 0, lit = 0, ended = 0, fell = 0, crashed = 0, knocked = 0, downAt = 0, din = 0, foldAt = -9, folds = -9, stamped = -9, peeks = false, sorry = false, skip = false;
 
   // The thumb is never told to wait. Whatever it does while the last piece is still falling or settling is kept, and given
   // to the next piece the moment there is one: `lift` 1 is a quick tap that may yet become a turn, 2 is let go for good.
@@ -77,7 +91,7 @@ export async function start(loader: Loader): Promise<void> {
   // `ahead` is aim for a piece that is not in the hand yet, `sent` the aim of one that was let go before it even arrived.
   let lift: 0 | 1 | 2 = 0, since = 0, air = 0, dip = 0, tip = 1, from = 0, drawn = 0, tuck = 0, blown = false, coming = false, hand: Held | null = null, grip: Held | null = null;
   const ahead = { x: 0, turns: 0 }, sent = { x: 0, turns: 0 }, none = { x: 0, turns: 0 };
-  let hush = 0, wait = 0, was = 0, before = 0, worst = 0, shown = 0, slid = false, landed: Piece | null = null;
+  let hush = 0, wait = 0, was = 0, before = 0, worst = 0, shown = 0, slid = false, kept = 0, cut = 0, landed: Piece | null = null;      // `kept` is where the piece in the hand was aimed, `cut` where there was room for it
   const aim = {} as Held, turned = new Quaternion();
 
   function fresh(): StackSim { return new StackSim(RAPIER as unknown as Rapier, seed()); }
@@ -99,12 +113,13 @@ export async function start(loader: Loader): Promise<void> {
 
   const input = new Input(app, {
     grab: () => audio.unlock(),
-    at: aimed, aim: point,
-    slide: (dx) => { slid = true; point(aimed() + dx * rig.perPixel * 1.12); return aimed(); },
-    turn: () => {
-      if (lift === 1) { if (blown) audio.caught(); lift = 0; air = 0; blown = false; if (!hand || hand !== sim.held) Object.assign(ahead, sent); }
-      if (mine()) sim.rotateHeld(); else ahead.turns++;
+    at: meant, aim: point,
+    slide: (dx) => { slid = true; point(aimed() + dx * rig.perPixel * 1.12); kept = cut; return aimed(); },
+    turn: (back) => {
+      if (lift === 1) { if (blown) audio.caught(); lift = 0; air = 0; blown = false; if (!hand || hand !== sim.held) Object.assign(ahead, sent); if (back !== undefined) point(back); }
+      if (mine()) { const to = meant(); sim.rotateHeld(); point(to); } else ahead.turns++;
     },
+    unturn: () => { if (mine()) { const to = meant(); sim.rotateHeld(-1); point(to); } else ahead.turns = Math.max(0, ahead.turns - 1); },
     // One can wait at a time. A lift too many is ignored, aim and all.
     lift: () => { buzz(6); if (!mine()) { if (!lift) Object.assign(sent, ahead); Object.assign(ahead, none); } if (!lift) { lift = 1; since = clock; } },
     release: () => { if (lift) lift = 2; },
@@ -112,15 +127,17 @@ export async function start(loader: Loader): Promise<void> {
     ready: (seen) => !!sim.held && !lift && (!seen || hush > SEEN),
   });
   function aimed(): number { return mine() ? hand!.x : ahead.x; }
+  /** The same, or where it was meant to be if a turn left it too long to stand there. The next turn gives that place back, unless the thumb has moved it since. */
+  function meant(): number { return mine() && hand!.x === cut ? kept : aimed(); }
   /** Aims the piece in the hand, or the next one. */
-  function point(to: number): void { if (mine()) sim.moveTo(to); else { const most = sim.reach(sim.next); ahead.x = clamp(to, -most, most); } }
+  function point(to: number): void { if (mine()) { sim.moveTo(to); kept = to; cut = hand!.x; } else { const most = sim.reach(sim.next); ahead.x = clamp(to, -most, most); } }
   /** There is a piece in the hand and it has not been let go of. */
   function mine(): boolean { return !!hand && hand === sim.held && !lift; }
   function forget(): void { input.cancel(); lift = 0; air = 0; drawn = 0; blown = false; Object.assign(ahead, none); }
   /** Runs before each frame's physics: takes up a new piece, and moves on one that has been let go. */
   function hands(dt: number): void {
     if (sim.held !== hand) {
-      hand = sim.held; grip = null; tip = 1;
+      hand = sim.held; grip = null; tip = 1; kept = cut;
       if (hand) { const a = lift ? sent : ahead; for (; a.turns > 0; a.turns--) sim.rotateHeld(); slid = a.x !== 0; if (slid) sim.moveTo(a.x); a.x = 0; grip = Object.assign(Object.create(hand) as Held, { rot: new Quaternion().copy(hand.rot as Quaternion) }); }
     }
     if (!hand || !lift || coming) return;
@@ -157,7 +174,7 @@ export async function start(loader: Loader): Promise<void> {
     hud.next(sim.next.kind, sim.next.pose); hud.strikes(0);
     weight.clear(); forget(); hand = grip = landed = null; hush = shown = 0; wait = 0.2; slid = false; coming = true;
     if (mode === 'title') pip.move();
-    mode = 'play'; rig.cut('play'); acc = 0; slowmo = 1; beat = 0; x = 0; told = false; bonus = 0; input.enabled = true; pip.show(true); pip.mood('idle', 0);
+    mode = 'play'; rig.cut('play'); acc = 0; pace = 1; x = 0; owed = null; lit = ended = fell = crashed = knocked = downAt = din = 0; folds = foldAt = stamped = -9; peeks = sorry = skip = false; told = false; bonus = 0; input.start(); pip.show(true); pip.mood('idle', 0);
     clearTimeout(hello); hello = window.setTimeout(() => { if (mode === 'play') hud.say(pick(copy.OPEN)); }, 900);
   }
   screens.onStart = begin; screens.onAgain = begin; screens.onMute = (m) => audio.setMuted(m);
@@ -183,23 +200,43 @@ export async function start(loader: Loader): Promise<void> {
         break;
       case 'height': hud.height(e.cm); if (!told && best > 0 && e.cm > best) { told = true; hud.say(pick(copy.RECORD)); pip.mood('delighted', 1800); } break;
       case 'alarm': before = -1; if (e.level === 2) { audio.alarm(); buzz([20, 40, 20]); pip.mood('braced', 1600); hud.say(pick(copy.CRITICAL)); } else { buzz(12); pip.mood('nervous', 1600); pip.mutter(pick(copy.NERVOUS)); } break;
-      case 'strike': audio.strike(e.strikes); hud.strikes(e.strikes); fx.strike(e.piece?.pos.x ?? sim.balance.dir, e.strikes); rig.rattle(0.7); buzz([30, 50, 30]); pip.mood('unimpressed', 1800); hud.say(pick(copy.STRIKE[Math.min(2, e.strikes - 1)]!), 2200); break;
+      case 'strike': owed = { strikes: e.strikes, x: e.piece?.pos.x ?? sim.balance.dir }; owedAt = clock; break;
       case 'milestone': big = clock + 2.6; audio.milestone(); audio.altitude(1); fx.milestone(sim.best); rig.lift(); pip.mood('milestone', 2600); hud.say(pick(copy.MILESTONE), 2600); break;
       case 'collapse': rig.rattle(1); break;
-      case 'over': {
-        mode = 'fall'; input.enabled = false; forget(); endIn = e.reason === 'collapse' ? 3.4 : 1.9;
-        rig.cut('fall', e.reason === 'collapse' ? 1 : 0);
-        if (e.reason === 'collapse') { slowmo = 0.1; beat = 0.34; audio.collapse(); fx.collapse(sim.best); buzz([60, 40, 120, 40, 200]); }
-        pip.mood(e.reason === 'collapse' ? 'collapse' : 'unimpressed', 4000); break;
+      case 'over': mode = 'fall'; ended = clock; endIn = 1.9; input.enabled = false; forget(); rig.cut('fall'); pip.mood('unimpressed', 4000); break;
+      // The tower goes. Whatever warning led up to it is swallowed: every cross that is left comes down at once instead, and says why it is over.
+      case 'fall': fell = clock; owed = null; rig.cut('fall', true); rig.rattle(1); audio.fall(); fx.collapse(sim.pieces); buzz([60, 40, 120]); pip.mood('collapse', FALL.peek * 900); break;
+      case 'hit': {
+        const f = e.force; din += f; if (e.piece === sim.last) downAt ||= clock; else if (f > 0.3) knocked = clock;
+        audio.knock(e.piece.kind, f, e.piece === sim.last); fx.knock(e.piece, f); if (f > 0.3) rig.thump(f * 0.5); break;
       }
     }
   }
+  /** The tower starts to fold. A remark about the last warning is old news, and nobody stands about. */
+  function going(): void { pip.mood('braced', 1600); if (clock - stamped < 2.4) hud.say(pick(copy.CRITICAL)); }
+  /** A warning, once it is plain that it is only a warning. */
+  function stamp(): void {
+    const { strikes, x } = owed!; owed = null; lit = strikes; stamped = clock;
+    audio.strike(strikes); hud.strikes(strikes); fx.strike(x, strikes); rig.rattle(0.7); buzz([30, 50, 30]); pip.mood('unimpressed', 1800); hud.say(pick(copy.STRIKE[Math.min(2, strikes - 1)]!), 2200);
+  }
+  /** The fall from the moment it starts to the moment the wall comes down on it. */
+  function ending(dt: number): void {
+    if (!fell) { if ((endIn -= dt) <= 0 || skip) finish(); return; }
+    const t = clock - fell; din *= Math.exp(-dt * 14);
+    while (lit < RULES.strikes && t > (lit + 1) * FALL.cross) hud.strikes(++lit);
+    if (!peeks && t > FALL.peek) { peeks = true; pip.mood('braced', 9000); }                 // she fell off her ledge at the first bang. Two eyes over the edge in time for the second
+    // A slam as the first real weight comes down, and a smaller one if as much again follows it to the floor.
+    if (clock - (crashed || fell) > FALL.crash && (din > clamp(sim.pieces.length * 0.024, 0.7, 1.7) * (crashed ? 1.5 : 1) || (!crashed && t > FALL.late && din > 0.1))) { audio.crash(crashed ? 0.8 : 1); rig.rattle(crashed ? 0.6 : 1); rig.thump(crashed ? 1.2 : 2.2); buzz(crashed ? 60 : [140, 40, 60]); crashed = clock; }
+    // The heap is down and one tampon is still on its way. This is where she has room to say something.
+    if (crashed && !sorry && t > 1.5 && (downAt || clock - knocked > 0.2 || t > 2.1)) { sorry = true; pip.mood('unimpressed', 4000); hud.say(pick(copy.AFTER), 2600); }
+    if ((t > FALL.least && (sim.last ? downAt && clock - downAt > FALL.tail : clock - knocked > FALL.after)) || t > FALL.most || skip) finish();
+  }
   function finish(): void {
-    mode = 'end';
+    mode = 'end'; ended = clock;
     const cm = sim.scoreCm, first = !best, record = cm > best;
     if (record) { best = cm; try { localStorage.setItem(BEST, String(cm)); } catch { /* private mode */ } }
     hud.show(false);
-    screens.end({ cm, best, record, first, pieces: sim.pieces.length, reason: sim.over && sim.strikes >= RULES.strikes ? 'strikes' : 'collapse' }, audio.muted);
+    screens.end({ cm, best, record, first, pieces: sim.pieces.length, reason: fell ? 'collapse' : 'strikes' }, audio.muted);
     pip.mood(record ? 'delighted' : 'unimpressed', record ? 1800 : 3600);         // a full flip would land on the pill
   }
 
@@ -208,19 +245,25 @@ export async function start(loader: Loader): Promise<void> {
     const ms = last ? now - last : 16.7; last = now;
     if (document.documentElement.dataset.turned !== undefined) return;       // sideways: everything waits
     const dt = Math.min(0.05, ms / 1000);
-    clock += dt; if (beat > 0) beat -= dt; else slowmo += (1 - slowmo) * (1 - Math.exp(-dt * 1.5));
+    clock += dt;
+    // Time goes to half speed while the tower is really folding, nearly stops once it has gone and everything hangs in the air, and lets go again.
+    if (mode === 'play' && folding(sim.pieces) > FOLDS) { if (clock - folds > 0.5) { foldAt = clock; going(); } folds = clock; }
+    const slow = fell ? (clock - fell < FALL.pop ? 0.8 : clock - fell < FALL.hang ? FALL.slow : 1) : mode === 'play' && clock - folds < 0.12 && clock - foldAt < LONG ? HALF : 1;
+    pace += (slow - pace) * (1 - Math.exp(-dt * (slow < pace ? 16 : fell ? 8 : 4)));
+    const st = dt * pace, live = mode === 'play' || mode === 'fall' || (mode === 'end' && clock - ended < SHUT);
     let moving = false;
-    if (mode === 'play' || mode === 'fall') {
+    if (live) {
       hush += dt; was = sim.balance.danger;
-      if (mode === 'play') hands(dt);
-      acc += dt * (mode === 'fall' ? slowmo : 1);
+      if (mode === 'play') hands(st);
+      acc += st;
       const h = 1 / sim.P.hz;
       let guard = 0;
       while (acc >= h && guard++ < 8) { sim.step(); acc -= h; }
       if (guard >= 8) acc = 0;                                               // never spiral on a slow frame
       if (hand && air) hand.y = from = sim.canDrop ? from : Math.max(from, hand.y);      // the hand follows the top of the pile. A fall that has begun does not, once that top has been measured
       for (const e of sim.drain()) on(e);
-      if (mode === 'fall' && (endIn -= dt) <= 0) finish();
+      if (owed && ((clock - folds > 0.3 && clock - owedAt > WAIT) || clock - owedAt > STAMP || sim.over)) stamp();
+      if (mode === 'fall') ending(dt);
       worst = Math.max(worst, sim.balance.danger);
       weight.update(sim.pieces, acc / h, dt);
       moving = products.sync(weight.shown, acc / h, dt);
@@ -244,9 +287,9 @@ export async function start(loader: Loader): Promise<void> {
     if (held) { const px = x; x += (held.x - x) * (1 - Math.exp(-dt * 90)); vx += ((x - px) / dt - vx) * Math.min(1, dt * 12); moving = true; }
     let down = 0, slip = 0, tilt = clamp(-vx * 0.035, -0.22, 0.22);
     if (held) (grip!.rot as Quaternion).slerp(turned.copy(held.rot as Quaternion), 1 - Math.exp(-dt * 30));      // the outline turns at once, the piece gets there in a blink
-    const going = !!held && gone(dt);
+    const off = !!held && gone(st);
     if (held && air) {
-      const g = falling(held, ((down = fall(air)) - sunk(dip)) / Math.max(0.1, held.y - sunk(dip) - held.ghostY)), s = sim.pieces.length & 1 ? 1 : -1; down += hoist(held) - g.y; slip = g.x * s; if (!going) tilt += g.turn * s;
+      const g = falling(held, ((down = fall(air)) - sunk(dip)) / Math.max(0.1, held.y - sunk(dip) - held.ghostY)), s = sim.pieces.length & 1 ? 1 : -1; down += hoist(held) - g.y; slip = g.x * s; if (!off) tilt += g.turn * s;
     }
     nod -= dt; bob += ((lift ? 0 : nod > 0 ? -0.14 : Math.sin(clock * 3) * 0.02) - bob) * Math.min(1, dt * 14);
     // The hand follows with a lag, so a fall that has to be exact is aimed that much further ahead.
@@ -257,12 +300,12 @@ export async function start(loader: Loader): Promise<void> {
     const show = held && lift < 2 && (slid ? hush > 0.05 : shown > 0) ? Object.assign(aim, held) : null;
     if (show) show.ghostY = held!.ghostY + Math.max(0, held!.y - tuck - held!.ghostY) * (1 - shown) ** 3;
     products.setGhost(show);
-    if (going) join();
+    if (off) join();
     const b = sim.balance;
     let top = 0;
     if (mode === 'play') top = Math.max(0, b.supportedTop); else if (mode !== 'title') for (const p of sim.pieces) top = Math.max(top, p.pos.y);
     rig.foot = hud.foot; rig.update(dt, top, mode === 'play' ? b.danger : 0, b.dir, mode === 'title' ? undefined : sim.pieces);
-    fx.aim(show, drawn + tuck); room.update(dt, top, clock, top * (1 + (bonus * CM) / Math.max(1, sim.best))); fx.update(mode === 'fall' ? dt * slowmo : dt, top, mode === 'play' ? b.danger : 0);
+    fx.aim(show, drawn + tuck); room.update(dt, top, clock, top * (1 + (bonus * CM) / Math.max(1, sim.best))); fx.update(dt, top, mode === 'play' ? b.danger : 0);
     hud.lean(mode === 'play' ? b.danger : 0, b.dir); hud.update(dt);
     still = moving ? 0 : still + 1;
     if (still < 3) stage.renderer.shadowMap.needsUpdate = true;
@@ -271,20 +314,27 @@ export async function start(loader: Loader): Promise<void> {
     hud.world(yOf, held && held === sim.held ? span(held) : undefined); hud.inset(mode === 'play' ? inset.alpha : 0);
     // Pip stands on the machine on the title and by the verdict at the end. During a run she has a ledge of her own.
     if (mode === 'end') { v.x = screens.spot.x; v.y = screens.spot.y; } else if (mode === 'title') onScreen(PERCH.x, PERCH.y, PERCH.z);
-    pip.update(dt, v.x, v.y, mode === 'play' ? b.danger : 0, b.dir, mode !== 'end' && inset.open);
+    pip.update(dt, v.x, v.y, mode === 'play' ? b.danger : fell && !sorry ? 1 : 0, b.dir, mode !== 'end' && inset.open);
     if (mode === 'play') stage.adapt(ms);
     if (import.meta.env.VITE_LAB) lab.frame(ms);
   }
 
+  app.addEventListener('pointerdown', () => { if (mode === 'fall' && clock - Math.max(ended, fell) > FALL.skip) skip = true; });       // seen enough
   addEventListener('stacked:mode', () => { forget(); last = 0; if (document.documentElement.dataset.turned !== undefined) audio.suspend(); else audio.resume(); });
   document.addEventListener('visibilitychange', () => { last = 0; forget(); if (document.hidden) audio.suspend(); else audio.resume(); });
 
   // Compile every shader while the bar is still up, so the first drop never stutters.
-  await stage.renderer.compileAsync(stage.scene, stage.camera); await frame();
-  await rehearse(frame);
-  rig.cut('title'); rig.snap(); rig.update(0.001, 0, 0, 0); stage.renderer.shadowMap.needsUpdate = true; stage.render(); inset.warm(stage);
-  loader.finish(warm);
+  await stage.renderer.compileAsync(stage.scene, stage.camera); await did(10);
+  await rehearse(() => did(0.55));
+  rig.cut('title'); rig.snap(); rig.update(0.001, 0, 0, 0); stage.renderer.shadowMap.needsUpdate = true;
+  // The first picture sends everything to the GPU, a third of a second on a slow phone, so the room goes up one part at a time.
+  const parts = room.group.children.filter((o) => o.visible && !('isLight' in o));
+  for (const o of parts) o.visible = false;
+  for (const o of parts) { o.visible = true; stage.render(); await did(10 / parts.length); }
+  inset.warm(stage);
+  loader.advance(work, work.bytes);
   hud.show(false);
+  await new Promise((r) => setTimeout(r, 110));                              // long enough to see it full
   screens.title(best, audio.muted); pip.show(true, screens.reveal());
   requestAnimationFrame(tick);
 

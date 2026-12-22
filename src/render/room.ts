@@ -1,18 +1,17 @@
 import * as THREE from 'three';
-import type { Loader } from '../boot/loader';
 import { rng } from '../sim/director';
 import { buildFloor, buildWall } from './room/bathroom';
 import { buildMachine } from './room/machine';
 import { buildMotes, buildSky, buildTiles } from './room/open';
 import { buildEnvironment, cleanShadows, clocks, cloudTexture, FILL, grainTexture, KEY, levelShadows } from './room/shared';
-import wallAvif from '../assets/wall.avif';
-import wallBytes from '../assets/wall.avif?bytes';
-import wallWebp from '../assets/wall.webp';
 
 const HALF_W = 2.5, HALF_H = 4.8, MAP_W = 768, MAP_H = 1536;   // what the shadow map covers, and its texels
 const TEXEL_X = (HALF_W * 2) / MAP_W, TEXEL_Y = (HALF_H * 2) / MAP_H;
 
 const DOWN = 2.8;                      // seconds from the wall letting go to the last of it settled
+
+/** The address of the photo of the wall. When it is lost on the way she plays with the small one from inside the page, and the real one goes up when it lands. */
+export interface Photo { now: string; later?: Promise<string> }
 
 /** The bathroom, the machine you stack on, the light, and the open dark above the wall. */
 export class Room {
@@ -23,16 +22,15 @@ export class Room {
   private mending = false;
   private right = new THREE.Vector3(); private up = new THREE.Vector3();
 
-  static prepare(loader: Loader): () => Promise<Room> {
-    const t = loader.task(wallBytes);
-    return async () => {
-      const load = (u: string) => new THREE.TextureLoader().loadAsync(u);
-      const photo = await load(wallAvif).catch(() => load(wallWebp));
-      photo.colorSpace = THREE.SRGBColorSpace; photo.anisotropy = 4;
-      const room = new Room(photo);
-      loader.finish(t);
-      return room;
+  static async prepare(wall: Photo): Promise<Room> {
+    const photo = new THREE.Texture(), hang = async (url: string): Promise<void> => {
+      const i = new Image(); i.src = url; await i.decode();
+      photo.dispose(); photo.image = i; photo.needsUpdate = true;
     };
+    photo.colorSpace = THREE.SRGBColorSpace; photo.anisotropy = 4;
+    await (wall.later ? hang(wall.now).catch(() => {}) : hang(wall.now));
+    void wall.later?.then(hang).catch(() => {});
+    return new Room(photo);
   }
   private constructor(photo: THREE.Texture) {
     cleanShadows(); levelShadows();

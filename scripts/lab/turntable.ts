@@ -7,12 +7,13 @@ import { SPECS, axisAngle, extents, mul, type Kind } from '../../src/sim/pieces'
 import { BASE } from '../../src/sim/params';
 import { StackSim, type Held, type Piece, type Rapier } from '../../src/sim/world';
 import * as RAPIER from '@dimforge/rapier3d';
-import { chooseEngine, instantiateRapier } from '../../src/sim/rapier-glue';
+import { engine } from '../../src/boot/engine';
+import { instantiateRapier } from '../../src/sim/rapier-glue';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
 document.body.append(renderer.domElement);
-await instantiateRapier(await (await fetch(chooseEngine().url)).arrayBuffer());
+await instantiateRapier(await (await fetch(engine.url)).arrayBuffer());
 const products = await Products.prepare(new Loader(() => {}))();
 products.dress(buildEnvironment(renderer)); void products.shoot(renderer, () => Promise.resolve());
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(20, 1, 0.5, 60), key = new THREE.DirectionalLight(0xffffff, 2.6), rim = new THREE.DirectionalLight(0xc0ff71, 1.3);

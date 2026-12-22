@@ -171,24 +171,30 @@ export function sting(): Float32Array {
   return finish(out, 0.75);
 }
 
-/** The collapse. A held creak, a beat of nothing, the lot, and one last tampon that will not stop. */
-export function collapse(): Float32Array {
-  const rnd = noiseSource(1234), out = buf(3.5);
-  mix(out, creak(91, 1), 0, 0.8);
+/** A slide whistle on its way down. It is longer than any fall, because `crash` is what cuts it off. */
+export function whistle(): Float32Array {
+  const out = buf(2.3), from = 0.2, long = 2.05;
   let ph = 0;
-  for (let i = Math.floor(0.3 * RATE); i < 1.45 * RATE; i++) {
-    const t = i / RATE - 0.3, f = 1250 * Math.pow(0.16, t / 1.15) * (1 + 0.022 * Math.sin(TAU * 7 * t));
+  for (let i = Math.floor(from * RATE); i < (from + long) * RATE && i < out.length; i++) {
+    const t = i / RATE - from, f = 1450 * Math.pow(0.17, t / 1.7) * (1 + 0.022 * Math.sin(TAU * 7 * t));
     ph += f / RATE;
-    out[i]! += (Math.sin(TAU * ph) + 0.18 * Math.sin(TAU * 2 * ph)) * 0.2 * Math.min(1, t * 14) * Math.min(1, (1.15 - t) * 9);
+    out[i]! += (Math.sin(TAU * ph) + 0.18 * Math.sin(TAU * 2 * ph)) * 0.24 * Math.min(1, t * 14) * Math.min(1, (long - t) * 9);
   }
-  for (let k = 0; k < 30; k++) {
-    const u = k / 30, at = 0.42 + 1.25 * Math.pow(u, 0.85) + rnd() * 0.025;
-    if (k % 3 === 0) mix(out, rustle(300 + k, 0.24), at, 0.3 + 0.35 * u); else mix(out, click(500 + k), at, 0.2 + 0.28 * Math.abs(rnd()));
-  }
-  const boom = 1.5;
-  for (let i = Math.floor(boom * RATE); i < out.length; i++) { const t = i / RATE - boom; out[i]! += Math.sin(TAU * (54 * t + 1.6 * (1 - Math.exp(-t * 22)))) * Math.exp(-t * 7) * 1.05; }
-  mix(out, rustle(999, 0.5), boom, 1.1);
-  let at = 2.18, gap = 0.27;
-  for (let k = 0; k < 11 && at < 3.3; k++) { mix(out, click(700 + k), at, 0.62 * Math.pow(0.86, k)); at += gap; gap *= 0.72; }
-  return finish(out, 0.95);
+  return finish(out, 0.5);
+}
+
+/**
+ * The lot coming down on a vending machine. Its body is between 500 and 2000 Hz, because that is all a phone can play loud: a slam of cotton,
+ * the cabinet ringing under it, and everything plastic clattering after. The push underneath is for headphones.
+ */
+export function crash(): Float32Array {
+  const rnd = noiseSource(1234), out = buf(1.5), raw = buf(1.5);
+  for (let i = 0; i < raw.length; i++) { const t = i / RATE; raw[i] = rnd() * Math.min(1, t / 0.0015) * (t < 0.05 ? 1 : 0.8 * Math.exp(-(t - 0.05) * 11) + 0.2 * Math.exp(-(t - 0.05) * 3.4)); }
+  mix(out, filter(raw, 'bp', (t) => 720 + 900 * Math.exp(-t * 14), 0.7), 0, 2.2);
+  mix(out, filter(raw, 'bp', () => 1700, 0.9), 0, 1.1);
+  for (const [f, d, a] of [[548, 0.17, 0.75], [871, 0.13, 0.6], [1393, 0.09, 0.5], [1930, 0.06, 0.32]] as const) mode(out, 0.002, f, d, a);
+  press(out, 8);
+  for (let k = 0; k < 13; k++) mix(out, k % 4 === 3 ? slap(60 + k) : click(500 + k), 0.12 + 0.7 * (k / 13) ** 1.4 + Math.abs(rnd()) * 0.03, (0.6 - 0.035 * k) * (0.7 + 0.3 * Math.abs(rnd())));
+  for (let i = 0; i < out.length; i++) { const t = i / RATE; out[i]! += Math.sin(TAU * (54 * t + 1.6 * (1 - Math.exp(-t * 22)))) * Math.exp(-t * 7) * 0.32 * Math.min(1, t / 0.02); }
+  return finish(out, 0.98);
 }

@@ -19,7 +19,7 @@ const MAX = 400;                      // of each kind. More than anyone will eve
 const LEAN: Record<Kind, number> = { pad: 0.36, tampon: 0, liner: 0.5 };
 interface Batch { mesh: THREE.InstancedMesh; lanes: THREE.InstancedBufferAttribute[] }
 /** What the shaders read for each piece: the attribute's name and how many numbers it holds. */
-const SHEET_LANES: Array<[string, number]> = [['aSoft', 4], ['aLimp', 4], ['aBack', 2], ['aOver', 3]], CORD_LANES: Array<[string, number]> = [['aLay', 16]];
+const SHEET_LANES: Array<[string, number]> = [['aSoft', 4], ['aLimp', 4], ['aBack', 2], ['aOver', 3], ['aRoof', 3]], CORD_LANES: Array<[string, number]> = [['aLay', 16]];
 
 /** Draws every product. One instanced mesh per kind, so fifty pieces cost the same three draw calls as three. */
 export class Products {
@@ -109,10 +109,10 @@ export class Products {
     }
   }
   private write(kind: Kind, i: number, s: Soft, size = 1): void {
-    const b = this.batches[kind], [soft, limp, back, over] = b.lanes;
+    const b = this.batches[kind], [soft, limp, back, over, roof] = b.lanes;
     b.mesh.setMatrixAt(i, this.m.compose(this.p, this.q, this.s.setScalar(size))); b.mesh.instanceMatrix.needsUpdate = true;
     if (kind === 'tampon') { const a = soft!.array, o = i * 16; a[o] = s.sway[0].x; a[o + 1] = s.sway[1].x; a[o + 2] = s.drop.x; for (let k = 0; k < s.trail.length; k++) a[o + 3 + k] = s.trail[k]!.x; }
-    else { soft!.setXYZW(i, s.squash.x, s.load.x, s.bulge.x, s.flutter); limp!.setXYZW(i, s.wings[0].x, s.wings[1].x, s.ends.x, s.phase); back!.setXY(i, s.back[0].x, s.back[1].x); over!.setXYZ(i, s.over[0].x, s.over[1].x, s.over[2].x); }
+    else { soft!.setXYZW(i, s.squash.x, s.load.x, s.bulge.x, s.flutter); limp!.setXYZW(i, s.wings[0].x, s.wings[1].x, s.ends.x, s.phase); back!.setXY(i, s.back[0].x, s.back[1].x); over!.setXYZ(i, s.over[0]!.x, s.over[1]!.x, s.over[2]!.x); roof!.setXYZ(i, s.over[3]!.x, s.over[4]!.x, s.over[5]!.x); }
     for (const lane of b.lanes) lane.needsUpdate = true;
   }
   /**

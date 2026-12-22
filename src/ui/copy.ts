@@ -10,7 +10,8 @@ export const LOADING_LINES = [
   'Lining up\nthe liners.',
   'Two seconds.\nRude.',
 ];
-export const FAILED = 'That did\nnot load.\nTap to\ngo again.';
+/** While the bar stands still because nothing is arriving. */
+export const NO_SIGNAL = ['Signal’s\ngone.\nTypical.', 'Waving\nthe phone\nabout.', 'One bar.\nOne.'];
 export const GATE = { head: 'Get your\nphone out,\ndiva.', line: 'Cute desk.\nWrong screen.' };
 export const START = { head: 'How high\ncan you\nget?', go: 'Stack it' };
 export const HOW: ReadonlyArray<readonly [string, string]> = [['Drag', 'to line it up.'], ['Double tap', 'to turn it.'], ['Let go', 'to drop it.']];
@@ -62,11 +63,24 @@ export const CRITICAL = [
   'Hold me.',
   'Everyone back\naway slowly.',
 ];
+/** From behind her ledge, when it has been going to fall for a while and has not. */
+export const HIDING = [
+  'Is it over?',
+  'I live\nhere now.',
+  'Still up.\nDon’t ask how.',
+  'Tell me\nwhen.',
+  'Who keeps\nadding to it?',
+  'Bold of you\nto carry on.',
+  'Physics is\non a break.',
+  'Nobody tell\nthe floor.',
+];
 export const STRIKE = [
   ['That’s one.', 'One down.\nLiterally.', 'Five second\nrule.', 'The floor\nhas one now.'],
   ['That’s two.\nBe so careful.', 'Two.\nEarrings off.', 'Two gone.\nLast one, diva.'],
   ['That’s three.', 'Three.\nFetch a mop.', 'Three.\nEveryone out.'],
 ];
+/** The heap is down and one last tampon is still on its way. */
+export const AFTER = ['Nobody saw\nthat.', 'Well.\nIt was tall.', 'Not it.', 'I’m telling\nthe cleaner.', 'Clean-up,\ncubicle two.', 'Every\nlast one.'];
 export const MILESTONE = ['Bye,\nbathroom.', 'No more tiles.', 'No walls.\nNo rules.'];
 
 export const STAT = { count: '3 in 5', rest: 'Australian women use\nmakeshift solutions.' };

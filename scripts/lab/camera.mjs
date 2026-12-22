@@ -2,7 +2,7 @@
 //   drag    a piece to full reach, a rest, a lift: is it ever off the screen, does it answer the thumb as well at the edge as in the middle, and does the room ever move for it?
 //   climb   a pad, then an upright tampon with another behind it: the camera's lag and overshoot, and the new piece's crown against the last line of the readout
 //   window  climbs through the height where the base window opens, then loses a storey: when does it open and close, and does it ever blink?
-//   fall    real topples, pads walked out over the edge with real lifts: where the pile is on screen from a second and a half before the verdict, and does the view ever close in again?
+//   fall    real topples, pads walked out over the edge with real lifts: where the pile is on screen from a second and a half before the verdict, is most of the heap on screen once it settles, and does the view ever close in again?
 //   slip    a pad, or an upright tampon, let go over the side of a tower that goes on standing: the view may not climb after it
 //   lean    more pads on a pile that leans 12 degrees or more and holds: does the view keep up with its top, set off only when something lands, and keep the piece in the hand out of the readout?
 //   again   a pad far out, then the next let go soon after it lands: does the world hold still while that one falls?
@@ -33,7 +33,7 @@ const rig = () => {
     W.frame(1000 / 60);
     const s = S.sim, last = s.pieces.at(-1), held = hand.on === W.now, pile = s.pieces.filter((p) => p !== last && p.pos.y > -2).map((p) => px(p.pos.x, p.pos.y, p.pos.z)[1]).sort((a, b) => a - b)[1] ?? 0;      // the second highest, so one pad in the air is not the pile
     log.push({ t: W.now, n: s.pieces.length, held: held ? box(hand.k, hand, hand.q, hand.size) : null, kind: held ? hand.k : null, size: hand.size, last: last ? box(last.kind, last.pos, quat(last.rot)) : null, landed: last ? last.landed : true,
-      base: px(0, 0, 0), top: px(0, s.balance.supportedTop, 0)[1], high: s.pieces.length ? px(0, Math.max(...s.pieces.map((p) => p.pos.y)), 0)[1] : 0, pile, st: s.balance.supportedTop, y: S.rig.look.y, look: S.rig.now.y, seen: S.rig.seen, pan: S.rig.now.x / S.rig.perPixel, w: S.rig.span, open: S.inset.open, a: S.inset.alpha, sill: px(1.45, 0, -0.4)[1], mode: S.mode });
+      base: px(0, 0, 0), top: px(0, s.balance.supportedTop, 0)[1], shown: s.pieces.filter((p) => { const [x, y] = px(p.pos.x, p.pos.y, p.pos.z); return x > 0 && x < innerWidth && y > 0 && y < innerHeight; }).length / Math.max(1, s.pieces.length), pile, st: s.balance.supportedTop, y: S.rig.look.y, look: S.rig.now.y, seen: S.rig.seen, pan: S.rig.now.x / S.rig.perPixel, w: S.rig.span, open: S.inset.open, a: S.inset.alpha, sill: px(1.45, 0, -0.4)[1], mode: S.mode });
   } return log; };
   window.__rig = { S, W, frame, finger, log, box, px, start: async () => { W.on = true; while (!W.q.length) await new Promise((ok) => setTimeout(ok, 10)); }, stop: () => { W.on = false; }, clear: () => { log.length = 0; } };
 };
@@ -54,6 +54,7 @@ const boot = async (device) => {
 const stand = async (page, steps) => {
   // After a run that ended, by its own button: begin() alone leaves the end screen lying under the thumb, and the glass is deaf.
   await page.evaluate(() => { window.__rig.stop(); const go = [...document.querySelectorAll('.cover.end:not(.gone) .go')].at(-1); if (go) go.click(); else window.__stacked.begin(); }); await page.waitForTimeout(60);
+  await page.waitForFunction(() => !document.querySelector('.cover.gone'), null, { polling: 50 });      // its button still takes touches while it slides away
   await plan(page, steps); await page.evaluate(async () => { const { S, frame, start, clear } = window.__rig; await start(); frame(200); for (let i = 0; i < 200 && !S.sim.canDrop; i++) frame(); clear(); });
 };
 /** Puts a piece in the hand, holds it a moment, lets it go, and returns every frame since. */
@@ -103,8 +104,8 @@ for (const device of devices) {
     const log = await page.evaluate((way) => { const { S, frame, finger, clear, log } = window.__rig, s = S.sim; clear(); for (let i = 1; i < 30 && S.mode === 'play'; i++) { for (let k = 0; k < 300 && !s.canDrop && S.mode === 'play'; k++) frame(); if (S.mode !== 'play') break; Object.assign(s.held, { kind: 'pad', pose: 0 }); s.held.rot = s.orient(s.held); s.moveTo(way * Math.min(1.95, i * 0.35)); frame(23); finger('pointerdown'); frame(16); finger('pointerup'); frame(40); } for (let k = 0; k < 300 && S.mode !== 'end'; k++) frame(); return [...log]; }, way);
     const at = log.findIndex((l) => l.mode === 'fall'), end = log.findIndex((l) => l.mode === 'end'), fall = log.slice(at, end < 0 ? undefined : end), name = `fall ${n} pieces ${way > 0 ? 'right' : 'left '}`;
     if (at < 0) { const more = log.at(-1).n - n; if (more > 20) console.log('-  ', device.padEnd(8), `${name}: it held ${more} more pads, so it does not count`); else say(false, device.padEnd(8), `${name}: only ${more} pads were let go. ${await page.evaluate(() => { const { S, under } = window.__rig, s = S.sim; return `Under the thumb: ${under?.tagName}.${under?.className} in ${under?.closest('.cover')?.className}. ${S.mode}, can drop ${s.canDrop}, held ${!!s.held}, active ${!!s.active}, ${s.strikes} strikes, asleep ${s.asleep}`; })}`); continue; }
-    const shut = fall.slice(1).reduce((m, l, i) => Math.max(m, fall[i].w - l.w), 0), good = (l) => l.high > H * 0.2 && l.high < H * 0.67, when = fall.findIndex((l, i) => fall.slice(i).every(good)), near = log.slice(Math.max(0, at - 90), at + 90), low = Math.max(...near.map((l) => l.pile)) / H, peak = Math.max(...near.slice(1).map((l, i) => Math.abs(l.y - near[i].y))) * 60;
-    say(shut < 0.002 && when >= 0 && when < 40 && low < 0.75, device.padEnd(8), name, `pile never lower than ${f1(low * 100)}% down the screen, ${f1((log[0].pile / H) * 100)}% at rest and ${f1((log[at].pile / H) * 100)}% at the verdict; heap framed for good ${Math.round(when * 16.7)} ms after that, view ${fall.filter((_, i) => i % 30 === 0).map((l) => l.w.toFixed(2)).join(' ')}, camera up to ${f1(peak)} units/s`);
+    const shut = fall.slice(1).reduce((m, l, i) => Math.max(m, fall[i].w - l.w), 0), least = Math.min(...fall.map((l) => l.shown)), rest = fall.at(-1).shown, near = log.slice(Math.max(0, at - 90), at + 90), low = Math.max(...near.map((l) => l.pile)) / H, peak = Math.max(...near.slice(1).map((l, i) => Math.abs(l.y - near[i].y))) * 60;
+    say(shut < 0.002 && rest > 2 / 3 && low < 0.75, device.padEnd(8), name, `pile never lower than ${f1(low * 100)}% down the screen, ${f1((log[0].pile / H) * 100)}% at rest and ${f1((log[at].pile / H) * 100)}% at the verdict; ${Math.round(rest * 100)}% of the pieces are on screen once it settles, ${Math.round(least * 100)}% at the fewest, view ${fall.filter((_, i) => i % 30 === 0).map((l) => l.w.toFixed(2)).join(' ')}, camera up to ${f1(peak)} units/s`);
   }
   if (want('slip')) for (const n of [12, 28]) for (const [kind, x] of [['pad', 1.1], ['pad', -1.2], ['pad', 1.35], ['pad', -1.5], ['tampon', 0.85], ['tampon', -0.95], ['tampon', 1.05]]) {
     await stand(page, tables(n)); const { log } = await drop(page, kind, kind === 'tampon' ? 1 : 0, x, 170), a = log[0], z = log.at(-1), rise = Math.max(...log.map((l) => l.look)) - a.look, name = `slip ${n} pieces, ${kind} at ${Math.round(x * 100) / 10} cm`;
