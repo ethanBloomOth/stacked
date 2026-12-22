@@ -70,8 +70,8 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
   await did(8); stage.scene.environment = room.environment(stage.renderer);
   products.dress(stage.scene.environment); await did(6); await products.shoot(stage.renderer, () => did(0.85));
   hud.thumbs = (k, p) => products.thumb(k, p);
-  const inset = new Inset(stage); let box = Inset.rect(), home = box.left;
-  addEventListener('resize', () => { box = Inset.rect(); home = box.left; });
+  const inset = new Inset(stage); let box = Inset.rect();
+  addEventListener('resize', () => { box = Inset.rect(); });
   hud.voice = pip; screens.onIdle = (line) => pip.say(line);
   const v = rig.look.clone(), onScreen = (x: number, y: number, z: number): void => { v.set(x, y, z).project(stage.camera); v.x = ((v.x + 1) / 2) * stage.width; v.y = ((1 - v.y) / 2) * stage.height; };
   // Bonus centimetres slide the ruler down the stack, so its top always reads as the score.
@@ -328,9 +328,8 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
     if (still < 3) stage.renderer.shadowMap.needsUpdate = true;
     bonus += (sim.bonusCm - bonus) * Math.min(1, dt * 5);
     // Once a run is over the base window is off the side of the screen in a tenth of a second, and it is not seen again until it has shut.
-    if (mode !== 'play') box.left = Math.max(-2 * box.width, box.left - dt * 1100); else if (!inset.alpha) box.left = home;
-    stage.render(); inset.render(stage, box, top, dt, sim.pieces);
-    hud.world(yOf, held && held === sim.held ? span(held) : undefined); hud.inset(box.left === home ? inset.alpha : 0);
+    stage.render(); inset.render(stage, box, dt, sim.pieces, mode !== 'play');
+    hud.world(yOf, held && held === sim.held ? span(held) : undefined); hud.inset(inset.alpha);
     // Pip stands on the machine on the title and by the verdict at the end. During a run she has a ledge of her own.
     if (mode === 'end') { v.x = screens.spot.x; v.y = screens.spot.y; } else if (mode === 'title') onScreen(PERCH.x, PERCH.y, PERCH.z);
     pip.update(dt, v.x, v.y, mode === 'play' ? b.danger : fell && !sorry ? 1 : 0, b.dir, mode !== 'end' && inset.open);

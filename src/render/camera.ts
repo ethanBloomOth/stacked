@@ -66,7 +66,7 @@ export class Rig {
   private top = new Spring(); private wide = new Spring(4.4); private kick = new Spring(); private swell = new Spring(); private sink = new Spring();
   /** In a fall, how high the pile is about to reach, judged by its middle, so one tampon thrown clear of it does not count. It only ever goes down. The light and the sky go by this too. */
   crest = 0;
-  private standing = false; private kept: number[] = []; private age: number[] = [];
+  private standing = false; private kept: number[] = []; private age: number[] = []; private trip = false;
   private tension = 0; private roll = 0; private shake = 0; private shiver = 0;
   private drop = 0; private mid = 0;
 
@@ -183,7 +183,7 @@ export class Rig {
   private follow(dt: number, top: number, pieces?: readonly Piece[]): void {
     let rest = top, second = 0, first: Piece | null = null, next: Piece | null = null;
     if (pieces) {
-      rest = 0;
+      rest = 0; this.trip = false;
       for (const p of pieces) if (p.landed && !p.lost) {
         if (!first || p.pos.y > first.pos.y) { next = first; first = p; } else if (!next || p.pos.y > next.pos.y) next = p;
         if (this.rests(p, dt) && p.top > rest) rest = p.top;
@@ -191,7 +191,10 @@ export class Rig {
       if (next) second = next.pos.y;
     }
     const was = this.seen, to = rest > was ? rest : Math.min(was, Math.max(rest, second)), g = PHYS.gravity * dt, least = was + (this.drop + g) * dt, going = next && sinking(next) > FALLS;
-    this.seen = to > was ? to : going ? Math.max(to, least) : was + (to - was) * ease(dt, 3.5);
+    // A tampon that stood for an instant and is now going over never made the pile any higher, so the view gives up on it there and then.
+    const fooled = this.trip && !going && to < was;
+    if (fooled) this.top.v *= 1 - ease(dt, 14);
+    this.seen = to > was || fooled ? to : going ? Math.max(to, least) : was + (to - was) * ease(dt, 3.5);
     this.drop += going && to < least ? g : ((going ? Math.min(0, (to - was) / dt) : 0) - this.drop) * ease(dt, 30);
   }
   /**
@@ -205,7 +208,7 @@ export class Rig {
     const kept = this.kept[p.id] = Math.max(0, Math.min(2 * HOLD, (before ?? 0) + (p.supported && spin + Math.abs(down) < (lie > STEEP && !(before! >= HOLD) ? PAUSE : STILL) ? dt : -2 * dt)));
     if (before === undefined || down > FALLS) return false;            // on the frame it lands nobody knows yet how it is turning
     if (kept >= HOLD || !p.supported) return kept >= HOLD;
-    if (round && up > 0.9) return Math.abs(2 * (q.w * q.z - q.x * q.y) + p.spin * TIP) < LEANS * Math.min(1, age / SURE) ** 2;
+    if (round && up > 0.9) { const ok = Math.abs(2 * (q.w * q.z - q.x * q.y) + p.spin * TIP) < LEANS * Math.min(1, age / SURE) ** 2; this.trip ||= !ok && age < 0.8; return ok; }
     return (round && !p.pose ? 0 : spin) + 3 * lie < 0.6;
   }
   /**
