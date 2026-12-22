@@ -50,7 +50,7 @@ for (const [width, height, deviceScaleFactor] of SIZES) {
     slack['headline to Pip'] = pip; slack['to machine'] = machine;
     if (pip < 8 || machine < 8) out.push(`headline: ${pip.toFixed(1)} px from Pip, ${machine.toFixed(1)} px from the machine`);
     document.querySelectorAll('.how p').forEach((p, i) => check('how', p, how[i].join(' '), document.querySelector('.title .sound').getBoundingClientRect().left - 8));
-    const talk = (where, l) => { s.pip.say(l, 9000); const card = document.querySelector('.say'); for (const a of card.getAnimations()) a.cancel(); check(where, card, l, card.getBoundingClientRect().right - parseFloat(getComputedStyle(card).paddingRight) + 1); s.pip.update(1 / 60, s.pip.ax, s.pip.ay, 0, 0); return card.getBoundingClientRect(); };
+    const talk = (where, l) => { s.pip.hush = 0; s.pip.say(l, 9000); const card = document.querySelector('.say'); for (const a of card.getAnimations()) a.cancel(); check(where, card, l, card.getBoundingClientRect().right - parseFloat(getComputedStyle(card).paddingRight) + 1); s.pip.update(1 / 60, s.pip.ax, s.pip.ay, 0, 0); return card.getBoundingClientRect(); };
     for (const l of perch) { const b = talk('perch', l); if (b.left < 14 || b.right > innerWidth - 14) out.push(`perch: ${l} runs off the side`); }
     s.hud.show(true); for (let i = 0; i < 90; i++) s.pip.update(1 / 60, 0, 0, 0, 0);
     s.hud.show(true); s.hud.height(188); s.hud.strikes(3); for (let i = 0; i < 200; i++) s.hud.update(1 / 60);

@@ -115,7 +115,7 @@ export const END = {
   go: 'Go again',
   share: 'Share it',
 };
-export const SHARE = { line: 'Your turn, diva.', unit: 'cm of free stuff, stacked', text: (cm: number) => `${cm} cm. Your turn, diva.` };
+export const SHARE = { line: 'Your turn, diva.', unit: 'cm of free stuff, stacked', text: (cm: number) => `${cm} cm. Your turn, diva.`, saved: 'Saved it' };
 export const SOUND = { on: 'Sound on', off: 'Sound off' };
 
 /** Praise wears out. Every third upright tampon and every second streak gets a remark. The rest get the jump and nothing else. */
