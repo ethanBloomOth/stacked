@@ -2,10 +2,10 @@
 import { R } from './rapier';
 import { StackSim, type SimEvent } from '../../src/sim/world';
 import { play, type Skill } from './bots';
-const skill = (process.argv[2] ?? 'first') as Skill, from = Number(process.argv[3] ?? 1), n = Number(process.argv[4] ?? 10), json = process.argv[5] === 'json';
+const skill = (process.argv[2] ?? 'first') as Skill, from = Number(process.argv[3] ?? 1), n = Number(process.argv[4] ?? 10), json = process.argv[5] === 'json', phys = JSON.parse(process.env.PHYS ?? '{}');
 const out = [];
 for (let s = from; s < from + n; s++) {
-  const sim = new StackSim(R, s * 7717), log: Array<{ t: number; e: SimEvent }> = [];
+  const sim = new StackSim(R, s * 7717, phys), log: Array<{ t: number; e: SimEvent }> = [];
   play(sim, skill, s, () => { for (const e of sim.drain()) log.push({ t: sim.time, e }); });
   for (const e of sim.drain()) log.push({ t: sim.time, e });
   const over = log.find((l) => l.e.type === 'over'), ot = over?.t ?? sim.time;

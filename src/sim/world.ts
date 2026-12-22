@@ -48,11 +48,11 @@ export class StackSim {
   private active: Piece | null = null;
   private quiet = 0;
   private settleQuiet = 0;
-  private level = 0;
+  private level = 0; private calm = 0; private rang = [0, -99, -99];
   private lastWarn: number[] = [];
   private lastStrike = -99;
   private peakDanger = 0;
-  private below = 0;
+  private below = 0; private deep = 0; private fallAt = 0;
   private ref = 0;                   // height that a collapse is measured from
   private passedWall = false;
   private order = 0;
@@ -218,8 +218,9 @@ export class StackSim {
 
   private measure(): void {
     const t = this.balance.supportedTop;
+    this.ref = Math.max(this.ref, t);                 // rebuilding after a slump counts as height you can lose again
     if (t > this.best + 0.002) {
-      this.best = t; this.ref = Math.max(this.ref, t);
+      this.best = t;
       this.events.push({ type: 'height', cm: this.scoreCm, top: t });
       if (!this.passedWall && t / CM >= RULES.wallTopCm) { this.passedWall = true; this.events.push({ type: 'milestone' }); }
     }
@@ -293,25 +294,32 @@ export class StackSim {
   private isWing(p: Piece, c: RAPIER.Collider): boolean { const i = p.colliders.indexOf(c); return i >= 0 && !!p.spec.parts[i]!.wing; }
 
   private watchAlarm(): void {
-    const d = this.balance.danger;
+    const d = this.balance.danger, dt = 4 / this.P.hz;
     if (this.level < 1 && d > RULES.alarmOn) this.raise(1);
     if (this.level < 2 && d > RULES.criticalOn) this.raise(2);
-    if (this.level === 2 && d < RULES.criticalOff) this.level = 1;
-    if (this.level === 1 && d < RULES.alarmOff) this.level = 0;
+    this.calm = d < (this.level === 2 ? RULES.criticalOff : RULES.alarmOff) ? this.calm + dt : 0;
+    if (this.level && this.calm > RULES.alarmHold) { this.level--; this.calm = 0; }
   }
-  private raise(level: 1 | 2): void { this.level = level; this.lastWarn.push(this.time); this.events.push({ type: 'alarm', level }); }
+  private raise(level: 1 | 2): void {
+    this.level = level;
+    if (this.time - this.rang[level]! < RULES.alarmGap) return;    // still the same scare
+    this.rang[level] = this.time; this.lastWarn.push(this.time);
+    this.events.push({ type: 'alarm', level });
+  }
 
   private watchCollapse(top: number): void {
-    if (this.ref < 0.3) return;
-    const drop = Math.max(RULES.collapseDropCm * CM, this.ref * RULES.collapseDropFraction);
-    this.below = top < this.ref - drop ? this.below + 4 / this.P.hz : 0;
-    if (this.below < 0.28) return;
-    this.below = 0;
-    const told = this.strikes + this.lastWarn.filter((t) => this.time - t < RULES.warnMemory).length;
-    this.events.push({ type: 'collapse' });
-    this.ref = top;
-    // Never lose without being told twice. A collapse that beat the warnings costs a strike, not the run.
-    if (told >= 2) this.finish('collapse'); else this.strike(null);
+    const fell = this.ref - top, slump = Math.max(RULES.slumpCm * CM, this.ref * RULES.slumpFraction), total = Math.max(RULES.collapseCm * CM, this.ref * RULES.collapseFraction);
+    if (fell < slump) { this.below = this.deep = 0; return; }
+    const dt = 4 / this.P.hz;
+    if (!this.below) this.fallAt = this.time;
+    this.below += dt; this.deep = fell > total ? this.deep + dt : 0;
+    if (this.deep > 0.12) {
+      // Never lose without being told twice, in time to do something about it. Otherwise it costs a warning, not the run.
+      const seen = this.lastWarn.filter((t) => this.time - t < RULES.warnMemory), early = this.strikes > 0 || seen.some((t) => this.fallAt - t > RULES.noticeSec);
+      this.events.push({ type: 'collapse' });
+      this.ref = top; this.below = this.deep = 0;
+      if (early && this.strikes + seen.length >= 2) this.finish('collapse'); else this.strike(null);
+    } else if (this.below > 0.5) { this.ref = top; this.below = this.deep = 0; this.strike(null); }
   }
 
   private lose(p: Piece): void {

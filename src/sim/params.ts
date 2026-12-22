@@ -20,18 +20,21 @@ export const PHYS = {
 export const FRICTION = { pad: 0.8, wing: 1.15, tampon: 0.35, liner: 0.75, machine: 0.85 };
 export const BASE = { halfWidth: 1.5, halfDepth: 0.95, height: 5.0 };
 export const RULES = {
-  hover: 1.05,                       // clear air between stack top and the held piece
+  hover: 0.85,                       // clear air between stack top and the held piece
   reach: 1.95,
   strikes: 3,
   streakLength: 5,
   streakBonusCm: 1,
   heroBonusCm: 2,
   heroPieces: 3,
-  collapseDropCm: 7,                 // top falls this far below its best and stays there: that is a collapse
-  collapseDropFraction: 0.16,
+  slumpCm: 7, slumpFraction: 0.12,   // the top falls this far below its best and stays there: a storey went, that is a warning
+  collapseCm: 16, collapseFraction: 0.38, // this far is a collapse, and ends the run
+  noticeSec: 1.2,                    // the first of the two warnings must be at least this old when the fall starts
   thetaRef: 9,                       // degrees of spare tilt that count as completely safe
   alarmOn: 0.62, alarmOff: 0.48,     // first warning
   criticalOn: 0.84, criticalOff: 0.7,// second warning
+  alarmHold: 0.7,                    // seconds the stack must be calm before an alarm clears
+  alarmGap: 5,                       // and the least time before the same alarm may ring again
   warnMemory: 12,                    // seconds a lean warning counts towards "told twice"
   wallTopCm: 42,                     // where the bathroom wall ends
 };

@@ -3,7 +3,7 @@ import type { StackSim } from '../../src/sim/world';
 import { rotate } from '../../src/sim/pieces';
 export type Skill = 'first' | 'learning' | 'expert';
 export const rngOf = (seed: number) => { let r = (seed * 48271) % 2147483647 || 1; const u = () => (r = (r * 48271) % 2147483647) / 2147483647; return { u, g: () => Math.sqrt(-2 * Math.log(u() + 1e-9)) * Math.cos(6.2832 * u()) }; };
-const NOISE: Record<Skill, number> = { first: 0.2, learning: 0.1, expert: 0.04 };   // aiming error, world units (1 = 10 cm)
+const NOISE: Record<Skill, number> = { first: 0.14, learning: 0.08, expert: 0.035 };   // aiming error, world units (1 = 10 cm)
 const THINK: Record<Skill, number> = { first: 0.9, learning: 0.7, expert: 0.6 };    // seconds between seeing and dropping
 
 export interface Choice { x: number; pose: number }
@@ -15,18 +15,23 @@ export function choose(sim: StackSim, skill: Skill, rnd: { u(): number; g(): num
   const cx = deck ? deck.pos.x : 0;
   const m = live.reduce((s, p) => s + p.spec.mass, 0) || 1, com = live.reduce((s, p) => s + p.spec.mass * p.pos.x, 0) / m;
   const err = rnd.g() * NOISE[skill];
-  if (h.kind === 'tampon') {
-    if (skill === 'first') { const q = rnd.u(); return { x: cx + err * 1.3, pose: q < 0.45 ? h.pose : q < 0.72 ? 1 : 2 }; }
-    const pairComing = sim.next.kind === 'tampon', stands = skill === 'expert' ? 1 : 0.6;
-    if (up.length === 1) { const s = up[0]!.pos.x > cx ? -1 : 1; return { x: cx + s * 0.5 + err, pose: 1 }; }
-    if (up.length >= 2) return { x: up.reduce((s, p) => s + p.pos.x, 0) / up.length + err, pose: 1 };
-    if (pairComing && rnd.u() < stands) return { x: cx + (com > cx ? -0.5 : 0.5) + err, pose: 1 };
-    return { x: cx - (com - cx) * 0.5 + err, pose: 2 };
+  const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+  if (skill === 'first') {
+    // Aims at the middle of whatever is on top, turns things over mostly to see what happens.
+    if (h.kind === 'tampon') { const q = rnd.u(); return { x: cx + err, pose: q < 0.5 ? h.pose : q < 0.75 ? 1 : 2 }; }
+    if (up.length) return { x: up.reduce((s, p) => s + p.pos.x, 0) / up.length + err, pose: h.pose };
+    return { x: cx * 0.8 + err, pose: h.pose };
   }
-  if (up.length >= 2) return { x: up.reduce((s, p) => s + p.pos.x, 0) / up.length + err * 0.8, pose: 0 };
-  if (up.length === 1) return { x: up[0]!.pos.x + err * 0.5, pose: 0 };
-  if (skill === 'first') return { x: cx * 0.8 + err, pose: rnd.u() < 0.2 ? 1 - h.pose : h.pose };
-  return { x: Math.max(-0.5, Math.min(0.5, cx * 0.6 - com * 0.5)) + err, pose: h.kind === 'pad' ? 0 : h.pose };
+  const tilt = deck ? Math.abs(Math.asin(clamp(rotate(deck.rot, [1, 0, 0])[1], -1, 1))) * 57.3 : 0;
+  if (h.kind === 'tampon') {
+    const level = tilt < (skill === 'expert' ? 2.5 : 5), on = (x: number) => clamp(x, cx - 0.6, cx + 0.6);
+    if (up.length === 1) return { x: on(up[0]!.pos.x + (up[0]!.pos.x > 0 ? -0.95 : 0.95)) + err, pose: 1 };
+    if (up.length >= 2) return { x: up.reduce((s, p) => s + p.pos.x, 0) / up.length + err, pose: 1 };
+    if (level && sim.next.kind === 'tampon' && (skill === 'expert' || rnd.u() < 0.7)) return { x: on(com > 0 ? -0.47 : 0.47) + err, pose: 1 };
+    return { x: clamp(-com * 0.6, cx - 0.4, cx + 0.4) + err, pose: 2 };
+  }
+  if (up.length) return { x: up.reduce((s, p) => s + p.pos.x, 0) / up.length + err, pose: 0 };
+  return { x: clamp(-com * 0.8, cx - 0.35, cx + 0.35) + err, pose: h.kind === 'pad' ? 0 : h.pose };
 }
 /** Plays one whole run and returns when it ends (or at the cap). */
 export function play(sim: StackSim, skill: Skill, seed: number, onTick?: () => void, maxPieces = 160): void {
