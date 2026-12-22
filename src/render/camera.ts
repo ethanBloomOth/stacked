@@ -34,7 +34,7 @@ const NEAR = 1.06, WIDE = 3.5;           // at that angle the nearest corner is 
 const TALL = BASE.height * NEAR, SIGHT = 9.35; // its height on screen, and how far above its foot the wall still covers the frame
 const YAW = 0.37, PIP = 76, REACH = 28;  // its angle, and the CSS px Pip needs above the crown and to either side of her feet
 /** Where Pip stands on the title machine, in the room's own units. */
-export const PERCH = new THREE.Vector3(BASE.halfWidth - 0.05, 0, -0.4);
+export const PERCH = new THREE.Vector3(BASE.halfWidth - 0.11, -0.015, BASE.halfDepth - 0.03);
 const BESIDE = PERCH.x * Math.cos(YAW) - PERCH.z * Math.sin(YAW) + 0.1;   // how far right of the machine's middle that looks. Near things are drawn bigger
 
 /** Follows the stack top: a little late, a little past, then still. Sways only when the stack really does. */

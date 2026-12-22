@@ -253,7 +253,7 @@ export function outlineMaterial(): THREE.ShaderMaterial {
         float ring = i == 0 ? 0.0 : i <= ${RING} ? 1.0 : 2.0, a = float(i) * ${f((Math.PI * 2) / RING)};
         vec2 off = vec2(cos(a), sin(a)) * uPixel * (ring == 1.0 ? 1.4 : ring == 2.0 ? 2.2 : 0.0);
         gl_Position = vec4(p.xy / p.w + off, -1.0 + ring * 1e-4, 1.0);
-        vInk = ring == 0.0 ? vec4(0.5271, 1.0, 0.1651, 0.13) : ring == 1.0 ? vec4(0.5271, 1.0, 0.1651, 1.0) : vec4(0.0075, 0.0018, 0.0027, 0.62);
+        vInk = ring == 0.0 ? vec4(0.5271, 1.0, 0.1651, 0.0) : ring == 1.0 ? vec4(0.5271, 1.0, 0.1651, 1.0) : vec4(0.0075, 0.0018, 0.0027, 0.62);
       }`,
     fragmentShader: 'flat varying vec4 vInk; void main() { gl_FragColor = linearToOutputTexel(vInk); }',
   });

@@ -10,14 +10,15 @@ for (const [n, deep] of [[20, 0.5], [50, 1]] as const) for (const [name, make] o
   const a = build(make(n), awake), pass = a.stands && a.dyn && a.joints === 0 && a.strikes === 0 && a.driftMm < 0.5 && a.overlapMm < deep;
   say(`${name}${n}`, pass, `${a.topCm} cm, moved ${a.driftMm} mm in ${a.holdSec} s, overlap ${a.overlapMm} mm, ${a.dyn ? 'all dynamic' : 'NOT ALL DYNAMIC'}, ${a.joints} joints`);
 }
-for (const doze of [false, true]) {
+for (const pace of ['settled', 'doze', 'rush'] as const) {
   const fell: number[] = []; let deep = 0, drift = 0;
   for (let seed = 1; seed <= 40; seed++) {
-    const a = build(aimed(plans.tables!(20), seed, 0.05), doze ? {} : awake, 1, doze);
+    const a = build(aimed(plans.tables!(20), seed, 0.05), pace === 'doze' ? {} : awake, 1, pace);
     if (!a.stands) fell.push(seed);
     deep = Math.max(deep, a.overlapMm); drift = Math.max(drift, a.driftMm);
   }
-  say(`aimed ${doze ? 'dozing' : 'awake'}`, !fell.length && deep < 0.5 && drift < 0.5, `${40 - fell.length} of 40 column tables stand, aim off by up to 5 mm and 3 degrees, overlap ${deep} mm, moved ${drift} mm${fell.length ? `, fell: seeds ${fell.join(' ')}` : ''}`);
+  // Dropping flat out, every third of a second, is allowed to cost the odd tower. It is not allowed to cost many.
+  say(`aimed, ${pace}`, pace === 'rush' ? fell.length <= 2 : !fell.length && deep < 0.5 && drift < 0.5, `${40 - fell.length} of 40 column tables stand, aim off by up to 5 mm and 3 degrees, overlap ${deep} mm, moved ${drift} mm${fell.length ? `, fell: seeds ${fell.join(' ')}` : ''}`);
 }
 const once = build(plans.tables!(20)).hash;
 say('repeatable', [1, 2, 3].every(() => build(plans.tables!(20)).hash === once), 'same drops, same result, bit for bit');

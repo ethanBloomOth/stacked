@@ -145,6 +145,7 @@ export class Products {
   impact(p: Piece, strength: number): void {
     const s = this.softs.get(p.id);
     if (s) { s.squash.v += 14 * strength; s.flutter = Math.max(s.flutter, 0.02 * strength); }
+    if (s && p.kind === 'tampon') s.sway[0].v += 2.6 * strength * (p.id & 1 ? 1 : -1);      // the string whips
     for (const [id, o] of this.softs) {
       const q = this.places.get(id);
       if (id === p.id || !q) continue;

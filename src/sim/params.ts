@@ -27,6 +27,7 @@ export const BASE = { halfWidth: 1.5, halfDepth: 0.95, height: 5.0 };
 export const RULES = {
   hover: 0.85,                       // clear air between stack top and the held piece
   reach: 1.95,
+  again: 0.08,                       // seconds after a contact before the next piece may be let go. The last one is still judged in its own time
   strikes: 3,
   streakLength: 5,
   streakBonusCm: 1,

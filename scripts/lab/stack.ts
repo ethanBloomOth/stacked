@@ -21,15 +21,15 @@ export function overlap(sim: StackSim): { mm: number; who: string } {
   all.forEach((a, i) => { look(a, base, 'the machine'); for (const b of all.slice(i + 1)) if (b.id !== a.id) look(a, b.c, b.name); });
   return { mm, who };
 }
-/** doze: wait for the stack to fall asleep before every drop, the way it does for a player who takes her time. */
-export function build(plan: Step[], phys: Partial<typeof PHYS> = {}, holdSec = 6, doze = false) {
+/** pace: 'settled' waits for each verdict, 'doze' lets the stack fall asleep before every drop, 'rush' drops the instant the game allows it. */
+export function build(plan: Step[], phys: Partial<typeof PHYS> = {}, holdSec = 6, pace: 'settled' | 'doze' | 'rush' = 'settled') {
   const sim = new StackSim(R, 7, phys);
   const hash = createHash('sha256');
   let worstStep = 0, stepMs = 0, steps = 0;
   const run = (sec: number) => { for (let i = 0; i < sec * sim.P.hz; i++) { const t = performance.now(); sim.step(); const d = performance.now() - t; stepMs += d; steps++; if (steps > 200) worstStep = Math.max(worstStep, d); } };
   for (const [kind, x, pose, yaw = 0] of plan) {
     let guard = 0;
-    while (!(sim.canDrop && (!doze || sim.asleep || !sim.pieces.length)) && !sim.over && guard++ < 4 * sim.P.hz) run(1 / sim.P.hz);
+    while (!(sim.canDrop && (pace === 'rush' || (pace === 'settled' ? sim.settled : sim.asleep || !sim.pieces.length))) && !sim.over && guard++ < 4 * sim.P.hz) run(1 / sim.P.hz);
     if (sim.over || !sim.held) break;
     Object.assign(sim.held, { kind, pose, yaw });
     sim.held.rot = (sim as unknown as { orient(d: unknown): never }).orient(sim.held);

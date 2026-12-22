@@ -90,8 +90,6 @@ button{position:relative;pointer-events:auto;touch-action:manipulation}
 .stagepip img{position:absolute;left:0;top:0;transform-origin:54% 85%;will-change:transform}
 .stagepip canvas{position:absolute;left:0;top:0;will-change:transform}
 .shadow{position:absolute;left:0;top:0;width:60px;height:12px;margin:-6px 0 0 -30px;background:radial-gradient(closest-side,rgba(0,0,0,.62),transparent)}
-.ledge{position:absolute;left:0;bottom:calc(var(--sb) + 95px);width:172px;height:1px;background:linear-gradient(90deg,var(--muted),var(--hair) 70%,transparent);transform:scaleX(0);transform-origin:0 0;transition:transform .3s var(--weight)}
-.on-ledge .ledge{transform:none}
 .sayer{position:absolute;left:0;top:0;width:100%;height:0;will-change:transform}
 .say{position:absolute;max-width:220px;width:max-content;background:var(--card);box-shadow:inset 0 0 0 1px var(--hair);color:var(--ink);font-size:16px;line-height:1.18;letter-spacing:-.005em;padding:9px 13px 10px;border-radius:6px;opacity:0;white-space:pre-line}
 .say.on{opacity:1}
@@ -110,7 +108,7 @@ button{position:relative;pointer-events:auto;touch-action:manipulation}
 @media (max-height:700px){.go{height:66px;font-size:27px}}
 
 .title{justify-content:space-between;pointer-events:none}
-.title::before{content:'';position:absolute;inset:0;background:linear-gradient(to bottom,rgba(21,6,9,.78),rgba(21,6,9,0) 38%),linear-gradient(to top,rgba(21,6,9,.94) 12%,rgba(21,6,9,.7) 26%,rgba(21,6,9,0) 46%);transition:opacity .3s}
+.title::before{content:'';position:absolute;inset:0;background:linear-gradient(to bottom,rgba(21,6,9,.78),rgba(21,6,9,0) 38%),linear-gradient(to top,rgba(21,6,9,.8) calc(var(--sb) + 60px),rgba(21,6,9,.5) calc(var(--sb) + 112px),rgba(21,6,9,.34) calc(var(--sb) + 165px),rgba(21,6,9,0) calc(var(--sb) + 200px));transition:opacity .3s}
 .title>*{position:relative}
 .title .head{font-size:min(17vw,11vh)}
 .title .pill{display:inline-block;font-size:24px;line-height:1;margin-top:18px}

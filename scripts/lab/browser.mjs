@@ -27,7 +27,7 @@ export const plan = (page, steps) => page.evaluate((steps) => {
   const s = window.__stacked; if (s.mode !== 'play') document.querySelector('.cover .go').click();
   for (const [kind, x, pose] of steps) {
     const sim = s.sim; let g = 0;
-    while (!sim.canDrop && !sim.over && g++ < 600) sim.step();
+    while (!(sim.canDrop && sim.settled) && !sim.over && g++ < 600) sim.step();
     if (sim.over || !sim.held) break;
     Object.assign(sim.held, { kind, pose }); sim.held.rot = sim.orient(sim.held); sim.moveTo(x); sim.drop();
   }

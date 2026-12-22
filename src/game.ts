@@ -6,7 +6,7 @@ import { BASE, CM, RULES } from './sim/params';
 import { SPECS } from './sim/pieces';
 import type { Loader } from './boot/loader';
 import { Stage } from './render/stage';
-import { Rig } from './render/camera';
+import { PERCH, Rig } from './render/camera';
 import { Products } from './render/products';
 import { Room } from './render/room';
 import { Fx, HOP, Weight, falling, sure } from './render/fx';
@@ -122,6 +122,7 @@ export async function start(loader: Loader): Promise<void> {
     sim.free(); sim = fresh(); products.clear(); fx.reset(); room.reset(); hud.reset(); hud.record(best); hud.show(true);
     hud.next(sim.next.kind, sim.next.pose); hud.strikes(0);
     weight.clear(); forget(); hand = grip = landed = null; hush = shown = 0; wait = 0.2; slid = false;
+    if (mode === 'title') pip.move();
     mode = 'play'; rig.cut('play'); acc = 0; slowmo = 1; beat = 0; x = 0; told = false; bonus = 0; input.enabled = true; pip.show(true); pip.mood('idle', 0);
     clearTimeout(hello); hello = window.setTimeout(() => { if (mode === 'play') hud.say(pick(copy.OPEN)); }, 900);
   }
@@ -225,8 +226,8 @@ export async function start(loader: Loader): Promise<void> {
     stage.render(); inset.render(stage, box, top, dt);
     hud.world(yOf); hud.inset(mode === 'play' ? inset.alpha : 0);
     // Pip stands on the machine's front corner until it sinks out of reach, and by the verdict once it is over.
-    if (mode === 'end') { v.x = screens.spot.x; v.y = screens.spot.y; } else onScreen(BASE.halfWidth - 0.05, 0, -0.4);
-    pip.update(dt, v.x, v.y, mode === 'play' ? b.danger : 0, b.dir);
+    if (mode === 'end') { v.x = screens.spot.x; v.y = screens.spot.y; } else if (mode === 'title') onScreen(PERCH.x, PERCH.y, PERCH.z); else onScreen(BASE.halfWidth - 0.05, 0, -0.4);
+    pip.update(dt, v.x, v.y, mode === 'play' ? b.danger : 0, b.dir, mode !== 'end' && inset.open);
     if (mode === 'play') stage.adapt(ms);
     if (import.meta.env.VITE_LAB) lab.frame(ms);
   }
