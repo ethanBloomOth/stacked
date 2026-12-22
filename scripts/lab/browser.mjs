@@ -5,6 +5,7 @@ export const DEVICES = {
   pro: { viewport: { width: 393, height: 852 }, deviceScaleFactor: 3 },
   android: { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.625 },
   wide: { viewport: { width: 480, height: 640 }, deviceScaleFactor: 2 },
+  big: { viewport: { width: 527, height: 1040 }, deviceScaleFactor: 2.55 },      // the biggest Android, with everything on it set to its smallest
   land: { viewport: { width: 852, height: 393 }, deviceScaleFactor: 3 },
 };
 export async function open({ device = 'pro', url = process.env.URL ?? 'http://localhost:4173', engine = 'chromium', throttle = 1, video = null, wait = true } = {}) {
