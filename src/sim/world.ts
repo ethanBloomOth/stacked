@@ -2,6 +2,7 @@ import type RAPIER from '@dimforge/rapier3d';
 import { BASE, CM, FRICTION, PHYS, RULES } from './params';
 import { SPECS, axisAngle, extents, mul, partsOf, rotate, type Kind, type Part, type Quat, type Spec } from './pieces';
 import { Director, rng, type Deal } from './director';
+import { IN_PLANE, toEngine, toGame, turnToEngine, turnToGame } from './frame';
 
 export type Rapier = typeof RAPIER;
 export type Vec = { x: number; y: number; z: number };
@@ -10,7 +11,7 @@ export interface Piece {
   pos: Vec; rot: Quat; prevPos: Vec; prevRot: Quat;
   landed: boolean; lost: boolean; loose: boolean; supported: boolean; droppedAt: number; landedAt: number; order: number;
   top: number; hero: boolean; interlocked: boolean;
-  restX: number; restY: number; restTurn: number;
+  restX: number; restY: number; restTurn: number; spin: number;
 }
 export interface Held extends Deal { x: number; y: number; rot: Quat; ghostY: number; ghostOn: boolean }
 export type SimEvent =
@@ -68,7 +69,7 @@ export class StackSim {
     this.R = R;
     const P = { ...PHYS, ...phys };
     this.P = P;
-    const w = (this.world = new R.World({ x: 0, y: P.gravity, z: 0 }));
+    const w = (this.world = new R.World(toEngine(0, P.gravity, 0)));
     w.timestep = 1 / P.hz;
     const ip = w.integrationParameters;
     ip.numSolverIterations = P.solverIterations;
@@ -78,7 +79,7 @@ export class StackSim {
     ip.normalizedAllowedLinearError = P.allowedError / P.lengthUnit;
     ip.normalizedPredictionDistance = P.prediction / P.lengthUnit;
     ip.maxCcdSubsteps = P.ccdSubsteps;
-    const base = w.createRigidBody(R.RigidBodyDesc.fixed());
+    const base = w.createRigidBody(R.RigidBodyDesc.fixed().setRotation(turnToEngine({ x: 0, y: 0, z: 0, w: 1 })));
     const top = w.createCollider(R.ColliderDesc.cuboid(BASE.halfWidth, BASE.height / 2, BASE.halfDepth).setTranslation(0, -BASE.height / 2, 0).setFriction(FRICTION.machine).setRestitution(0).setContactSkin(P.skin), base);
     this.owner.set(top.handle, BASE_ID);
     const floor = w.createCollider(R.ColliderDesc.cuboid(30, 0.5, 30).setTranslation(0, -BASE.height - 0.5, 0).setFriction(0.9), base);
@@ -146,7 +147,7 @@ export class StackSim {
     const parts = partsOf(spec, h.pose), shapes = this.shapesOf(parts);
     parts.forEach((p, i) => {
       const o = rotate(h.rot, p.pos);
-      const hit = this.world.castShape({ x: h.x + o[0], y: h.y + o[1], z: o[2] }, mul(h.rot, p.rot), { x: 0, y: -1, z: 0 }, shapes[i]!, 0, h.y + BASE.height + 2, true, undefined, undefined, undefined, undefined,
+      const hit = this.world.castShape(toEngine(h.x + o[0], h.y + o[1], o[2]), turnToEngine(mul(h.rot, p.rot)), toEngine(0, -1, 0), shapes[i]!, 0, h.y + BASE.height + 2, true, undefined, undefined, undefined, undefined,
         (c) => { const id = this.owner.get(c.handle); return id !== undefined && (id < 0 || !this.pieces[id]!.lost); });
       if (hit) toi = Math.min(toi, hit.time_of_impact);
     });
@@ -162,19 +163,20 @@ export class StackSim {
     this.place();
     this.events.push({ type: 'rotate', kind: h.kind });
   }
-  drop(): boolean {
+  /** Lets go. `down` is how fast it is already falling, for a fall that began in the hand. */
+  drop(down = 0.8): boolean {
     const h = this.held;
     if (!h || !this.canDrop) return false;
-    const { R, P } = this, spec = SPECS[h.kind], id = this.pieces.length;
-    const body = this.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(h.x, h.y, 0).setRotation(h.rot).setLinvel(0, -0.8, 0)
-      .enabledTranslations(true, true, false).setCcdEnabled(true).setSoftCcdPrediction(h.kind === 'tampon' ? 0 : P.softCcd).setCanSleep(false).setLinearDamping(P.linearDamping).setAngularDamping(P.angularDamping));
+    const { R, P } = this, spec = SPECS[h.kind], id = this.pieces.length, at = toEngine(h.x, h.y, 0), v = toEngine(0, -down, 0);
+    const body = this.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(at.x, at.y, at.z).setRotation(turnToEngine(h.rot)).setLinvel(v.x, v.y, v.z)
+      .enabledTranslations(...IN_PLANE).setCcdEnabled(true).setSoftCcdPrediction(h.kind === 'tampon' ? 0 : P.softCcd).setCanSleep(false).setLinearDamping(P.linearDamping).setAngularDamping(P.angularDamping));
     const colliders = this.solid(body, spec, partsOf(spec, h.pose), id);
     // Wake the stack now, not at the touch. The engine finds contacts before it wakes what was hit, so a sleeping stack
     // takes its first tick of the blow with nothing holding it up. The fall gives its contacts time to load again.
     this.asleep = false;
     for (const p of this.pieces) p.body.wakeUp();
     const pos = { x: h.x, y: h.y, z: 0 };
-    const piece: Piece = { id, kind: h.kind, spec, pose: h.pose, body, colliders, pos, rot: h.rot, prevPos: pos, prevRot: h.rot, landed: false, lost: false, loose: false, supported: false, droppedAt: this.tick, landedAt: 0, order: ++this.order, top: h.y, hero: false, interlocked: false, restX: 0, restY: 0, restTurn: 0 };
+    const piece: Piece = { id, kind: h.kind, spec, pose: h.pose, body, colliders, pos, rot: h.rot, prevPos: pos, prevRot: h.rot, landed: false, lost: false, loose: false, supported: false, droppedAt: this.tick, landedAt: 0, order: ++this.order, top: h.y, hero: false, interlocked: false, restX: 0, restY: 0, restTurn: 0, spin: 0 };
     this.pieces.push(piece);
     this.active = piece;
     this.held = null;
@@ -185,16 +187,16 @@ export class StackSim {
   // ---- one fixed tick ------------------------------------------------------------------------------------------
   step(): void {
     this.tick++;
-    const a = this.active, fall = a ? Math.abs(a.body.linvel().y) : 0;
+    const a = this.active, fall = a ? Math.abs(toGame(a.body.linvel()).y) : 0;
     if (this.asleep && !a) return;
     this.world.step();
     let fastest = 0, spin = 0;
     for (const p of this.pieces) {
       p.prevPos = p.pos; p.prevRot = p.rot;
       if (p.body.isSleeping()) continue;
-      p.pos = p.body.translation(); p.rot = p.body.rotation();
+      p.pos = toGame(p.body.translation()); p.rot = turnToGame(p.body.rotation());
       if (p === a) { if (p.pos.y < -0.7) this.lose(p); continue; }
-      const v = p.body.linvel(), w = p.body.angvel();
+      const v = p.body.linvel(), w = p.body.angvel(); p.spin = toGame(w).z;
       fastest = Math.max(fastest, Math.hypot(v.x, v.y, v.z)); spin = Math.max(spin, Math.hypot(w.x, w.y, w.z));
       if (!p.lost && p.pos.y < -0.7) this.lose(p);
     }
@@ -220,7 +222,7 @@ export class StackSim {
       this.world.contactPairsWith(c, (o) => {
         const id = this.owner.get(o.handle);
         if (id === undefined || id === FLOOR || id === a.id) return;
-        this.world.contactPair(c, o, (m) => { if (m.numSolverContacts() > 0) { const q = m.solverContactPoint(0); on = id; if (q) { hx = q.x; hy = q.y; } } });
+        this.world.contactPair(c, o, (m) => { if (m.numSolverContacts() > 0) { const s = m.solverContactPoint(0); on = id; if (s) { const q = toGame(s); hx = q.x; hy = q.y; } } });
       });
     }
     if (on !== null) {
@@ -251,6 +253,7 @@ export class StackSim {
       if (p.kind !== 'tampon' || p.hero || p.lost || !p.supported || this.order - p.order < RULES.heroPieces) continue;
       if (Math.abs(rotate(p.rot, [0, 1, 0])[1]) > 0.985) { p.hero = true; this.bonusCm += RULES.heroBonusCm; this.events.push({ type: 'bonus', reason: 'hero', cm: RULES.heroBonusCm, piece: p }); }
     }
+    this.passWall();
     if (peak > RULES.alarmOn) this.director.relief = true;
   }
 
@@ -260,9 +263,11 @@ export class StackSim {
     if (t > this.best + 0.002) {
       this.best = t;
       this.events.push({ type: 'height', cm: this.scoreCm, top: t });
-      if (!this.passedWall && t / CM >= RULES.wallTopCm) { this.passedWall = true; this.events.push({ type: 'milestone' }); }
     }
+    this.passWall();
   }
+  /** The wall goes when the number the player reads gets there, bonuses and all. */
+  private passWall(): void { if (!this.passedWall && this.scoreCm >= RULES.wallTopCm) { this.passedWall = true; this.events.push({ type: 'milestone' }); } }
 
   // ---- balance -------------------------------------------------------------------------------------------------
   /**
@@ -283,12 +288,12 @@ export class StackSim {
         this.world.contactPair(c, o, (m, flipped) => {
           const k = m.numSolverContacts();
           if (!k) return;
-          const ny = m.normal().y * (flipped ? -1 : 1);
+          const ny = toGame(m.normal()).y * (flipped ? -1 : 1);
           if (Math.abs(ny) < 0.35) return;
           const lower = ny > 0 ? i : j, upper = ny > 0 ? j : i;
           if (upper < 0) return;
           if (lower < 0) roots.push(upper); else up[lower]!.push(upper);
-          for (let q = 0; q < k; q++) { const s = m.solverContactPoint(q); if (s) rests[upper]!.push([lower, s.x, s.y]); }
+          for (let q = 0; q < k; q++) { const s = m.solverContactPoint(q); if (s) { const at = toGame(s); rests[upper]!.push([lower, at.x, at.y]); } }
           const u = P[upper]!;
           if (lower >= 0 && !u.interlocked && u.kind === 'pad' && P[lower]!.kind === 'pad' && this.isWing(u, upper === i ? c : o)) { u.interlocked = true; this.events.push({ type: 'interlock', piece: u }); }
         });

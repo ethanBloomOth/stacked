@@ -59,7 +59,7 @@ export async function start(loader: Loader): Promise<void> {
 
   let sim = fresh();
   let mode: 'title' | 'play' | 'fall' | 'end' = 'title';
-  let acc = 0, last = 0, clock = 0, slowmo = 1, beat = 0, endIn = 0, x = 0, vx = 0, best = readBest(), told = false, still = 0, hello = 0, bob = 0, bonus = 0;
+  let acc = 0, last = 0, clock = 0, slowmo = 1, beat = 0, endIn = 0, x = 0, vx = 0, best = readBest(), told = false, still = 0, hello = 0, bob = 0, bonus = 0, big = 0;      // `big`: until when the milestone's line has the floor
 
   // The thumb is never told to wait. Whatever it does while the last piece is still falling or settling is kept, and given
   // to the next piece the moment there is one: `lift` 1 is a quick tap that may yet become a turn, 2 is let go for good.
@@ -108,9 +108,9 @@ export async function start(loader: Loader): Promise<void> {
   function join(): void {
     const h = 1 / sim.P.hz, t = air + h - acc, y = hand!.y, then = y - fall(t - h);
     weight.hold(y, y - hand!.ghostY);
-    hand!.y = y - fall(t); sim.drop();
+    hand!.y = y - fall(t); sim.drop(PUSH - sim.P.gravity * t);
     const p = sim.pieces.at(-1)!;
-    p.prevPos = { x: p.pos.x, y: then, z: 0 }; p.body.setLinvel({ x: 0, y: sim.P.gravity * t - PUSH, z: 0 }, true);
+    p.prevPos = { x: p.pos.x, y: then, z: 0 };
     lift = 0; air = 0; drawn = 0; blown = false;
     weight.update(sim.pieces, acc / h, 0); products.sync(weight.shown, acc / h, 0);
   }
@@ -143,12 +143,13 @@ export async function start(loader: Loader): Promise<void> {
         if (landed === e.piece) { if (e.clean) cheer(e.piece, e.streak); landed = null; }
         if (e.clean && e.streak === 5) pip.mood('delighted', 1400); break;
       case 'bonus':
-        if (e.reason === 'hero') { audio.hero(); hud.say(pick(copy.HERO)); } else { audio.five(); hud.say(pick(copy.STREAK)); }
+        if (e.reason === 'hero') audio.hero(); else audio.five();
+        if (clock > big) hud.say(pick(e.reason === 'hero' ? copy.HERO : copy.STREAK));
         fx.bonus(e.piece); hud.height(sim.scoreCm); hud.bonus(e.cm); pip.mood('delighted', 1800); break;
       case 'height': hud.height(e.cm); if (!told && best > 0 && e.cm > best) { told = true; hud.say(pick(copy.RECORD)); pip.mood('delighted', 1800); } break;
       case 'alarm': if (e.level === 2) { audio.alarm(); buzz([20, 40, 20]); pip.mood('braced', 1600); hud.say(pick(copy.CRITICAL)); } else { buzz(12); pip.mood('nervous', 1600); pip.mutter(pick(copy.NERVOUS)); } break;
       case 'strike': audio.strike(e.strikes); hud.strikes(e.strikes); fx.strike(e.piece?.pos.x ?? sim.balance.dir); rig.rattle(0.7); buzz([30, 50, 30]); pip.mood('unimpressed', 1800); hud.say(pick(copy.STRIKE[Math.min(2, e.strikes - 1)]!), 2200); break;
-      case 'milestone': audio.milestone(); audio.altitude(1); fx.milestone(sim.best); rig.lift(); pip.mood('milestone', 2600); hud.say(pick(copy.MILESTONE), 2600); break;
+      case 'milestone': big = clock + 2.6; audio.milestone(); audio.altitude(1); fx.milestone(sim.best); rig.lift(); pip.mood('milestone', 2600); hud.say(pick(copy.MILESTONE), 2600); break;
       case 'collapse': rig.rattle(1); break;
       case 'over': {
         mode = 'fall'; input.enabled = false; forget(); endIn = e.reason === 'collapse' ? 3.4 : 1.9;
@@ -160,10 +161,10 @@ export async function start(loader: Loader): Promise<void> {
   }
   function finish(): void {
     mode = 'end';
-    const cm = sim.scoreCm, record = cm > best;
+    const cm = sim.scoreCm, first = !best, record = cm > best;
     if (record) { best = cm; try { localStorage.setItem(BEST, String(cm)); } catch { /* private mode */ } }
     hud.show(false);
-    screens.end({ cm, best, record, pieces: sim.pieces.length, reason: sim.over && sim.strikes >= RULES.strikes ? 'strikes' : 'collapse' }, audio.muted);
+    screens.end({ cm, best, record, first, pieces: sim.pieces.length, reason: sim.over && sim.strikes >= RULES.strikes ? 'strikes' : 'collapse' }, audio.muted);
     pip.mood(record ? 'milestone' : 'unimpressed', record ? 2600 : 3600);
   }
 

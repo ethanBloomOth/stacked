@@ -5,7 +5,7 @@ import { hang } from './type';
 import { draw, send } from './share';
 import { reduced } from './motion';
 
-export interface Result { cm: number; best: number; record: boolean; pieces: number; reason: 'collapse' | 'strikes' }
+export interface Result { cm: number; best: number; record: boolean; first: boolean; pieces: number; reason: 'collapse' | 'strikes' }
 
 /** Start and end screens. Both leave by transform and take themselves out of the page. */
 export class Screens {
@@ -40,7 +40,7 @@ export class Screens {
   }
 
   end(r: Result, muted: boolean): void {
-    const pool = r.record ? END.record : r.cm < 30 ? END.low : r.cm < 80 ? END.mid : END.high, line = deal(pool);
+    const pool = r.record && !r.first ? END.record : r.cm < 30 ? END.low : r.cm < 80 ? END.mid : END.high, line = deal(pool);
     const el = this.mount('end', `
       <div class="wall"></div>
       <span class="plate"><img src="${logo}" alt="On The House" width="264" height="115"></span>
