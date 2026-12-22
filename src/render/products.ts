@@ -32,7 +32,7 @@ export class Products {
   private places = new Map<number, Piece>();
   private used: Record<Kind, number> = { pad: 0, tampon: 0, liner: 0 };
   private hand: Record<Kind, Soft> = { pad: new Soft('pad'), tampon: new Soft('tampon'), liner: new Soft('liner') };
-  private holding: Held | null = null; private age = 0; private tilt = 0; private at = new THREE.Vector3();
+  private holding: Held | null = null; private age = 0; private tilt = 0; private lean = 0; private at = new THREE.Vector3();
   private turn = 0; private dt = 0;
   private pieces: Piece[] = []; private solid = { id: -1, kind: 'tampon' as Kind, pos: this.at, rot: { x: 0, y: 0, z: 0, w: 1 } as Quat, lost: false };      // the held tampon, as its string sees it
   private thumbs = new Map<string, string>();
@@ -84,7 +84,7 @@ export class Products {
         if (this.used[p.kind] >= MAX) continue;
         this.slot.set(p.id, (i = this.used[p.kind]++)); this.softs.set(p.id, (s = new Soft(p.kind))); this.places.set(p.id, p);
         s.phase = turnOf(p.id);
-        if (this.holding?.kind === p.kind) { s.take(this.hand[p.kind]); s.slip.x = this.at.x - p.pos.x; s.slip.y = this.at.y - p.pos.y; s.slip.tilt = this.tilt; s.slip.lean = LEAN[p.kind]; }
+        if (this.holding?.kind === p.kind) { s.take(this.hand[p.kind]); s.slip.x = this.at.x - p.pos.x; s.slip.y = this.at.y - p.pos.y; s.slip.tilt = this.tilt; s.slip.lean = this.lean; }
       }
       const a = p.prevPos, b = p.pos, still = Math.abs(a.x - b.x) + Math.abs(a.y - b.y) + Math.abs(a.z - b.z) < 1e-6;
       this.p.set(a.x + (b.x - a.x) * alpha, a.y + (b.y - a.y) * alpha, a.z + (b.z - a.z) * alpha);
@@ -118,18 +118,19 @@ export class Products {
   /**
    * The piece in the player's hand: drawn past the live count so it never collides with a real slot. A new one drops into
    * the hand from just above and grows to size, and it follows the stack's height instead of snapping to it.
+   * `tip` is how much of its tilt towards the player is left: 1 in the hand, fading as it falls, so it lands flat.
    */
-  setHeld(h: Held | null, x: number, bob: number, tilt: number): void {
+  setHeld(h: Held | null, x: number, bob: number, tilt: number, tip = 1): void {
     if (!h || this.used[h.kind] >= MAX) { this.holding = null; return; }
     const s = this.hand[h.kind], y = h.y + bob + hoist(h), dt = this.dt;
     if (this.holding !== h) { this.holding = h; this.age = 0; s.take(new Soft(h.kind)); s.phase = turnOf(uTime.value * 7); this.at.y = y + 0.3; }
-    this.age += dt; this.tilt = tilt;
+    this.age += dt; this.tilt = tilt; this.lean = LEAN[h.kind] * tip;
     this.at.set(x, this.at.y + (y - this.at.y) * (1 - Math.exp(-dt * 20)), 0);
     // A quick tap falls most of the way in the hand, so the string has to feel for the pile there too.
     if (h.kind === 'tampon') { if (this.at.y - h.ghostY < 0.8) { this.solid.rot = h.rot; feel(s, this.solid, this.pieces, this.softs); } else s.hang(); }
     s.step(x, this.at.y, dt);
     s.flutter = Math.max(s.flutter, 0.0025);
-    this.q.set(h.rot.x, h.rot.y, h.rot.z, h.rot.w).premultiply(this.q2.setFromAxisAngle(this.X, LEAN[h.kind])).premultiply(this.q2.setFromAxisAngle(this.Z, tilt));
+    this.q.set(h.rot.x, h.rot.y, h.rot.z, h.rot.w).premultiply(this.q2.setFromAxisAngle(this.X, this.lean)).premultiply(this.q2.setFromAxisAngle(this.Z, tilt));
     this.p.copy(this.at);
     // It stays out of sight for its first two frames, while the stack's new height is still being measured.
     const t = Math.min(1, Math.max(0, this.age - 0.034) / 0.2), size = t < 1 ? 1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2 : 1;

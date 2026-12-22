@@ -91,8 +91,9 @@ export class Sound {
     else if (kind === 'liner') this.play('slap', 0.5 * v, r);
     else { this.play('click', 0.85 * v, r); this.play('thud', 0.3 * v, 1.5 * r); this.play('click', 0.16 * v, 1.12 * r, undefined, hop); }
   }
-  /** Well under the landing it belongs to. The first five climb; after that a run hums in the middle and only every fifth goes up. */
+  /** Well under the landing it belongs to. A nod is the first note, half as loud. The first five climb; after that a run hums in the middle and only every fifth goes up. */
   clean(streak: number): void {
+    if (!streak) { this.play('chime', 0.075, 1, 0); return; }
     const at = (streak - 1) % 5, verse = Math.floor((streak - 1) / 5);
     const note = !verse ? at : at === 4 ? HIGH : VERSES[(verse - 1) % VERSES.length]![at]!;
     this.play('chime', verse && at < 4 ? 0.11 : 0.15, 1, note);
