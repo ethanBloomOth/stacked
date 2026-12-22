@@ -44,11 +44,12 @@ export async function start(loader: Loader): Promise<void> {
   const jobs = audio.jobs();
   for (let i = 0; i < jobs.length; i++) { jobs[i]!(); loader.advance(sound, (sound.bytes * (i + 1)) / jobs.length); if (i % 6 === 5) await frame(); }
 
+  // Every heavy step below gets a frame to itself, so the bar and Pip keep moving through all of it.
   const fx = new Fx(), rig = new Rig(stage), hud = new Hud(app), pip = new Pip(app), screens = new Screens(app);
   const weight = new Weight((p, strength) => products.impact(p, strength));
   stage.scene.add(room.group, products.group, fx.group);
-  stage.scene.environment = room.environment(stage.renderer);
-  products.dress(stage.scene.environment); products.shoot(stage.renderer);
+  await frame(); stage.scene.environment = room.environment(stage.renderer);
+  products.dress(stage.scene.environment); await frame(); await products.shoot(stage.renderer, frame); await frame();
   hud.thumbs = (k, p) => products.thumb(k, p);
   const inset = new Inset(stage); let box = Inset.rect();
   addEventListener('resize', () => { box = Inset.rect(); });
@@ -239,7 +240,7 @@ export async function start(loader: Loader): Promise<void> {
   document.addEventListener('visibilitychange', () => { last = 0; forget(); if (document.hidden) audio.suspend(); else audio.resume(); });
 
   // Compile every shader while the bar is still up, so the first drop never stutters.
-  await stage.renderer.compileAsync(stage.scene, stage.camera);
+  await stage.renderer.compileAsync(stage.scene, stage.camera); await frame();
   rig.cut('title'); rig.snap(); rig.update(0.001, 0, 0, 0); stage.renderer.shadowMap.needsUpdate = true; stage.render(); inset.warm(stage);
   loader.finish(warm);
   hud.show(false);
