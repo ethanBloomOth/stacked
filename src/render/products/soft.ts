@@ -20,6 +20,7 @@ class Spring {
 
 const LIMP = 0.15;             // how far a wing tip hangs when nothing is under it, in world units
 const WIDE = 1.5;              // wider than any sheet, so a cover that wide leaves no edge bare
+const BRISK = 0.5;            // moving faster than this, a sheet no longer seals what it lies on
 const DROP = 0.66;                    // enough clear air for the whole string to hang
 /** Past its touchdown the string is a chain of short links, each dipping by its own angle, so it can follow any ground. */
 export const CORD = { length: 0.68, r: 0.0125, link: 0.064, links: 11 };
@@ -40,6 +41,11 @@ export class Soft {
   readonly back = [new Spring(60, 16, 0, 1), new Spring(60, 16, 0, 1)] as const;
   /** How much of its width has a sheet lying right on top, from this z to that one: first where that starts at the -x end, the middle and the +x end, then where it stops. */
   readonly over = Array.from({ length: 6 }, () => new Spring(90, 18, -WIDE, WIDE));
+  /** From where to where along its length that sheet lies, as a share of half the length. The other way round, two sheets leave the stretch between bare. */
+  readonly along = [new Spring(90, 18, -WIDE, WIDE), new Spring(90, 18, -WIDE, WIDE)] as const;
+  /** How well it is covered: 1 while the sheets on top lie still, nothing once anything slides. */
+  sealed = 0; seal = false; speed = 0;
+  readonly lids: Soft[] = [];
   flutter = 0;
   phase = 0;
   /** How far the picture was from the truth when the hand let go. It fades, so letting go never makes a piece jump. */
@@ -84,7 +90,12 @@ export class Soft {
     this.ends.step(dt); this.squash.step(dt); this.bulge.step(dt); this.load.step(dt);
     let calm = true;
     for (const s of this.back) { s.step(dt); calm &&= s.calm; }
-    for (const s of this.over) { s.step(dt); calm &&= s.calm; }
+    // A new cover is measured before it shades anything, so its shade never slides in from the side.
+    for (const s of this.over) { if (this.sealed) s.step(dt); else s.rest(); calm &&= s.calm; }
+    for (const s of this.along) { if (this.sealed) s.step(dt); else s.rest(); calm &&= s.calm; }
+    this.speed = speed;
+    const shut = this.seal && speed < BRISK && this.lids.every((l) => l.speed < BRISK) ? 1 : 0, still = Math.abs(this.sealed - shut) < 0.004;
+    this.sealed = still ? shut : shut + (this.sealed - shut) * Math.exp(-dt * (shut ? 14 : 34)); calm &&= still;
     this.flutter = Math.max(this.flutter * Math.exp(-dt * 4.5), Math.min(0.014, speed * 0.0045));
     return slipping || !(calm && this.flutter < 4e-4 && this.squash.calm && this.bulge.calm && this.load.calm && this.ends.calm && this.wings[0].calm && this.wings[1].calm);
   }
@@ -92,7 +103,7 @@ export class Soft {
 
 /** What the probe needs to know about a piece. Matches the simulation's Piece. */
 interface Solid { id: number; kind: Kind; pos: { x: number; y: number; z: number }; rot: Quat; lost: boolean }
-const gap = { below: 0, above: 0, roof: false, onto: -1, film: false };
+const gap = { below: 0, above: 0, roof: false, onto: -1, under: -1, film: false };
 const near: Solid[] = [];             // what the piece being looked at could touch. Filled once, then probed many times.
 
 const FLAT = {
@@ -141,7 +152,7 @@ function probe(x: number, y: number, z: number, softs: ReadonlyMap<number, Soft>
       lo = (uy > 0 ? bottom - ly : ly - top) * Math.abs(uy); hi = (uy > 0 ? top - ly : ly - bottom) * Math.abs(uy);
     }
     // Which of two wings is on top goes by the pads they belong to, not by how low either happens to hang just now.
-    if ((lo + hi) / 2 < sag) { if (-hi < gap.below) { gap.below = Math.max(0, -hi); gap.onto = p.id; gap.film = thin; } } else if (!thin && lo < gap.above) { gap.above = Math.max(0, lo); gap.roof = p.kind !== 'tampon'; }
+    if ((lo + hi) / 2 < sag) { if (-hi < gap.below) { gap.below = Math.max(0, -hi); gap.onto = p.id; gap.film = thin; } } else if (!thin && lo < gap.above) { gap.above = Math.max(0, lo); gap.roof = p.kind !== 'tampon'; gap.under = p.id; }
   }
   return gap;
 }
@@ -163,16 +174,27 @@ export function feel(s: Soft, p: Solid, all: readonly Solid[], softs: ReadonlyMa
   if (p.kind === 'tampon') { lay(s, x, y, z, -2 * (a * b - w * c), 2 * (a * a + c * c) - 1, -2 * (b * c + w * a), softs); return; }
   s.load.to = probe(x, y + 0.04, z, softs).above < 0.06 ? 1 - Math.exp(-0.5 - above * 0.2) : 0;
   const xx = 1 - 2 * (b * b + c * c), xy = 2 * (a * b + w * c), xz = 2 * (a * c - w * b), zx = 2 * (a * c + w * b), zy = 2 * (b * c - w * a), zz = 1 - 2 * (a * a + b * b);
+  const { half, waist } = FLAT[p.kind], side = waist - 0.1;
+  const roofed = (u: number, v: number): boolean => {
+    const g = probe(x + xx * u + zx * v, y + xy * u + zy * v + 0.03, z + xz * u + zz * v, softs);
+    if (!g.roof || g.above >= 0.08) return false;
+    const lid = softs.get(g.under);
+    if (lid && !s.lids.includes(lid)) s.lids.push(lid);
+    return true;
+  };
+  s.lids.length = 0;
+  let kept = -1;
   for (let i = 0; i < 3; i++) {
     // Asked along both sides and down the middle, because what lies on top may be off to one side.
-    const { half, waist } = FLAT[p.kind], u = (i - 1) * 0.7 * half, side = waist - 0.1;
     let from = WIDE, to = -WIDE;
-    for (let k = -1; k < 2; k++) {
-      const v = k * side, g = probe(x + xx * u + zx * v, y + xy * u + zy * v + 0.03, z + xz * u + zz * v, softs);
-      if (g.roof && g.above < 0.08) { from = Math.min(from, k < 0 ? -WIDE : (k - 0.5) * side); to = k > 0 ? WIDE : (k + 0.5) * side; }
-    }
-    s.over[i]!.to = from < to ? from : 0; s.over[i + 3]!.to = from < to ? to : 0;
+    for (let k = -1; k < 2; k++) if (roofed((i - 1) * 0.7 * half, k * side)) { from = Math.min(from, k < 0 ? -WIDE : (k - 0.5) * side); to = k > 0 ? WIDE : (k + 0.5) * side; }
+    if (from > to) continue;
+    // Where a sheet stops is asked further down. Until there it is as wide as at the nearest place it was met.
+    for (let j = kept + 1; j < 3; j++) { s.over[j]!.to = from; s.over[j + 3]!.to = to; }
+    kept = i;
   }
+  s.seal = kept >= 0;
+  if (s.seal) reach(s, (u) => roofed(u * half, 0) || roofed(u * half, side) || roofed(u * half, -side));
   if (p.kind !== 'pad') return;
   // A wing hangs until any part of it would touch, and lifts a little off whatever it lies on. One that something stands on stays flat and carries it.
   for (let i = 0; i < 2; i++) {
@@ -187,6 +209,22 @@ export function feel(s: Soft, p: Solid, all: readonly Solid[], softs: ReadonlyMa
     if (pinned) most = 0;
     wing.to = -most; wing.lo = Math.min(wing.x, -most); s.back[i as 0 | 1].to = backed / (ROWS.length * ACROSS.length);
   }
+}
+const STEPS = 9, FAR = 0.84;          // how many places along a sheet are asked for a cover, out to where its end starts to round off
+/** Finds where along a sheet its cover starts and stops, to a few millimetres. */
+function reach(s: Soft, roofed: (u: number) => boolean): void {
+  const at = (n: number): number => (n / (STEPS - 1)) * 2 * FAR - FAR;
+  const edge = (yes: number, no: number): number => { for (let i = 0; i < 3; i++) { const mid = (yes + no) / 2; if (roofed(mid)) yes = mid; else no = mid; } return yes; };
+  let first = -1, last = -1, open = -1, shut = -1;                       // the first and last place covered, and the bare stretch between them
+  for (let n = 0; n < STEPS; n++) {
+    if (!roofed(at(n))) { if (first >= 0 && open < 0) open = n; continue; }
+    if (first < 0) first = n; else if (open > 0 && shut < 0) shut = n;
+    last = n;
+  }
+  if (first < 0) { s.seal = false; return; }
+  const [from, to] = s.along;
+  if (shut > 0 && first === 0 && last === STEPS - 1) { to.to = edge(at(open - 1), at(open)); from.to = edge(at(shut), at(shut - 1)); }
+  else { from.to = first ? edge(at(first), at(first - 1)) : -WIDE; to.to = last < STEPS - 1 ? edge(at(last), at(last + 1)) : WIDE; }
 }
 /** Ways the string may lie, most wanted first: which way it sets off, as an angle from the viewer round to +x, and how tightly it curls. */
 const LANES = [[0.5, 0], [0.1, 0], [-0.35, 0], [0.9, 0], [-0.8, 0], [1.35, -1.2], [-1.35, 1.2], [0.9, 2.2]] as const;
