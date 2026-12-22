@@ -161,10 +161,10 @@ export async function start(loader: Loader): Promise<void> {
   }
   function finish(): void {
     mode = 'end';
-    const cm = sim.scoreCm, record = cm > best;
+    const cm = sim.scoreCm, first = !best, record = cm > best;
     if (record) { best = cm; try { localStorage.setItem(BEST, String(cm)); } catch { /* private mode */ } }
     hud.show(false);
-    screens.end({ cm, best, record, pieces: sim.pieces.length, reason: sim.over && sim.strikes >= RULES.strikes ? 'strikes' : 'collapse' }, audio.muted);
+    screens.end({ cm, best, record, first, pieces: sim.pieces.length, reason: sim.over && sim.strikes >= RULES.strikes ? 'strikes' : 'collapse' }, audio.muted);
     pip.mood(record ? 'milestone' : 'unimpressed', record ? 2600 : 3600);
   }
 
