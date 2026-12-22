@@ -44,6 +44,9 @@ function finish(x: Float32Array, peak: number): Float32Array {
   return x;
 }
 
+/** Leans on a sound until its peaks round over: more body for the same peak, and low notes a small speaker can still suggest. */
+const press = (x: Float32Array, drive: number): Float32Array => { let m = 1e-6; for (const v of x) m = Math.max(m, Math.abs(v)); for (let i = 0; i < x.length; i++) x[i] = Math.tanh((x[i]! / m) * drive); return x; };
+
 /** Cotton landing on cotton: a low padded thump under a cluster of tiny fibre crackles. */
 export function rustle(seed: number, sec = 0.34): Float32Array {
   const rnd = noiseSource(seed), out = buf(sec), raw = buf(sec);
@@ -57,6 +60,35 @@ export function rustle(seed: number, sec = 0.34): Float32Array {
   mix(out, filter(raw, 'lp', () => 620, 0.8), 0, 1.5);
   for (let i = 0; i < out.length; i++) { const t = i / RATE; out[i]! += Math.sin(TAU * (92 * t + 2.2 * (1 - Math.exp(-t * 40)))) * Math.exp(-t * 30) * 0.62; }
   return finish(out, 0.8);
+}
+
+/**
+ * A pad landing. The weight sits at 200 to 500 Hz, where a phone's speaker can still move air, with a low push under it
+ * for headphones and a breath of crushed fibre on top. It is over in a fifth of a second.
+ */
+export function thud(seed: number): Float32Array {
+  const rnd = noiseSource(seed), out = buf(0.28), raw = buf(0.28), d = 1 + rnd() * 0.05;
+  for (let i = 0; i < raw.length; i++) { const t = i / RATE; raw[i] = rnd() * Math.min(1, t / 0.004) * (Math.exp(-t * 26) + 0.1 * Math.exp(-Math.abs(t - 0.08) * 40)); }
+  mix(out, filter(raw, 'bp', (t) => 330 + 300 * Math.exp(-t * 30), 0.9), 0, 2);
+  mix(out, filter(raw, 'bp', (t) => 1100 - 2000 * t, 0.8), 0, 0.42);
+  let ph = 0;
+  for (let i = 0; i < out.length; i++) { const t = i / RATE; ph += ((112 + 130 * Math.exp(-t * 40)) * d) / RATE; out[i]! += Math.sin(TAU * ph) * Math.min(1, t / 0.005) * Math.exp(-t * 25) * 0.4; }
+  mode(out, 0.002, 318 * d, 0.034, 0.3); mode(out, 0.002, 476 * d, 0.026, 0.2);
+  press(out, 1.5);
+  let g = 0;
+  for (let i = 0; i < raw.length; i++) { if (rnd() > 0.988) g = 0.4 + 0.6 * Math.abs(rnd()); g *= 0.99; raw[i]! *= g; }
+  mix(out, filter(raw, 'bp', () => 3000, 0.8), 0, 0.22);
+  return finish(out, 0.86);
+}
+
+/** A liner landing: thin and flat. One dry papery slap, then the far end catching up. */
+export function slap(seed: number): Float32Array {
+  const rnd = noiseSource(seed), out = buf(0.17), raw = buf(0.17), late = 0.044 + rnd() * 0.006;
+  for (let i = 0; i < raw.length; i++) { const t = i / RATE, u = t - late; raw[i] = rnd() * (Math.min(1, t / 0.0012) * Math.exp(-t * 78) + (u > 0 ? 0.34 * Math.min(1, u / 0.002) * Math.exp(-u * 90) : 0)); }
+  mix(out, filter(raw, 'bp', (t) => 1300 + 900 * Math.exp(-t * 60), 0.75), 0, 1);
+  mix(out, filter(raw, 'bp', () => 520, 1.1), 0, 1);
+  press(out, 1.8);
+  return finish(out, 0.7);
 }
 
 /** Hollow applicator tube tapped on something: short, dry, two clear tube modes. */
@@ -106,11 +138,12 @@ export function creak(seed: number, tension: number): Float32Array {
   return finish(out, 0.75);
 }
 
-/** Settle chime: a struck glass-and-wood bar. */
+/** A clean landing: a felt mallet on a wooden bar. Soft at the front, so it reads as the tail of the landing and not a second hit. */
 export function chime(freq: number, sparkle: number): Float32Array {
-  const out = buf(1.1);
-  mode(out, 0, freq, 0.26, 1); mode(out, 0, freq * 2.003, 0.15, 0.34); mode(out, 0, freq * 3.93, 0.06, 0.3); mode(out, 0, freq * 0.5, 0.2, 0.22);
-  if (sparkle > 0) { mode(out, 0.055, freq * 1.5, 0.24, 0.4 * sparkle); mode(out, 0.11, freq * 2, 0.24, 0.34 * sparkle); }
+  const out = buf(0.75);
+  mode(out, 0, freq, 0.15, 1); mode(out, 0, freq * 2.003, 0.08, 0.2); mode(out, 0, freq * 3.93, 0.03, 0.1); mode(out, 0, freq * 0.5, 0.13, 0.26);
+  if (sparkle > 0) { mode(out, 0.055, freq * 1.5, 0.2, 0.4 * sparkle); mode(out, 0.11, freq * 2, 0.2, 0.34 * sparkle); }
+  for (let i = 0, n = 0.006 * RATE; i < n; i++) out[i]! *= i / n;
   return finish(out, 0.62);
 }
 

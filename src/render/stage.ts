@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CANVAS } from './palette';
+import { comparesDepth } from './shadowcheck';
 
 /** Owns the canvas, the renderer and resolution. Everything else hangs off `scene`. */
 export class Stage {
@@ -16,7 +17,8 @@ export class Stage {
     r.outputColorSpace = THREE.SRGBColorSpace;
     r.toneMapping = THREE.NoToneMapping;       // brand hexes must land exactly
     r.shadowMap.enabled = true;
-    r.shadowMap.type = THREE.PCFShadowMap;
+    r.shadowMap.type = comparesDepth(r.getContext() as WebGL2RenderingContext) ? THREE.PCFShadowMap : THREE.BasicShadowMap;
+    r.resetState();
     r.shadowMap.autoUpdate = false;
     r.domElement.className = 'gl';
     host.appendChild(r.domElement);

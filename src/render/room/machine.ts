@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { BASE } from '../../sim/params';
-import { clocks, FLOOR_Y, GLSL, SCREEN } from './shared';
+import { clocks, FLOOR_Y, GLSL, grainTexture, SCREEN } from './shared';
 
 type Finish = { color: number; rough: number; glow?: number };
-const STEEL: Finish = { color: 0x434448, rough: 0.5 };
+const STEEL: Finish = { color: 0x3d3b40, rough: 0.5 };
 const GAP: Finish = { color: 0x0a080a, rough: 0.9 };
 const GLOSS: Finish = { color: 0x111012, rough: 0.16 };
 const LIP: Finish = { color: 0xffffff, rough: 0.2, glow: 1 };
@@ -105,12 +105,14 @@ export function buildMachine(cloud: THREE.Texture): THREE.Group {
         vec3 flat_ = normalize(vNormalW), size = abs(flat_);
         bool onFront = size.z > 0.6, onSide = !onFront && size.x > 0.6;
         vec4 coat = texture2D(uCloud, (onFront ? vAt.xy : onSide ? vAt.zy : vAt.xz) * 1.6);
-        vec2 bump = (coat.ba - 0.5) * 0.24 * smoothstep(0.3, 0.5, vSurface.x);
+        vec2 bump = (coat.ba - 0.5) * (onSide ? 0.5 : 0.24) * smoothstep(0.3, 0.5, vSurface.x);
         normal = normalize((viewMatrix * vec4(flat_ + (onFront ? vec3(bump, 0.0) : onSide ? vec3(0.0, bump.yx) : vec3(bump.x, 0.0, bump.y)), 0.0)).xyz);
         diffuseColor.rgb *= mix(0.34, 1.0, smoothstep(-5.2, -0.6, vAt.y));
         `)
-      // The rim light rakes in from behind, so it dies away across the side instead of painting it flat.
-      .replace('#include <opaque_fragment>', `outgoingLight *= mix(1.0, 0.16 + 1.25 * pow(smoothstep(1.0, -1.0, vAt.z), 4.0), smoothstep(0.95, 1.0, vNormalW.x));
+      // The side turns away from the light: plain charcoal that dims towards the back, then one thin lime edge.
+      .replace('#include <opaque_fragment>', `float side = smoothstep(0.9, 1.0, vNormalW.x);
+        outgoingLight *= mix(1.0, mix(1.0, 1.6, smoothstep(-0.95, 0.7, vAt.z)), side);
+        outgoingLight += side * LIME * 0.30 * pow(smoothstep(-0.80, -0.93, vAt.z), 2.0) * smoothstep(-5.0, -3.6, vAt.y);
         #include <opaque_fragment>`)
       .replace('#include <emissivemap_fragment>', `
         float off = sdBox(vAt.xy - vec2(${SCREEN.x.toFixed(3)}, ${SCREEN.y.toFixed(3)}), vec2(${SCREEN.halfW}, ${SCREEN.halfH}), 0.03), front = smoothstep(0.82, 0.86, vAt.z);
@@ -126,21 +128,23 @@ export function buildMachine(cloud: THREE.Texture): THREE.Group {
   body.receiveShadow = true;
 
   const glass = new THREE.Mesh(new THREE.PlaneGeometry(HOLE.halfW * 2, HOLE.halfH * 2), new THREE.ShaderMaterial({
-    uniforms: clocks,
+    uniforms: { ...clocks, uGrain: { value: grainTexture() } },
     vertexShader: 'varying vec3 vW; void main() { vW = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }',
-    fragmentShader: `${GLSL} varying vec3 vW;
+    fragmentShader: `${GLSL} uniform sampler2D uGrain; varying vec3 vW;
     void main() {
       vec2 p = vW.xy - vec2(${SCREEN.x.toFixed(3)}, ${SCREEN.y.toFixed(3)}), half_ = vec2(${SCREEN.halfW}, ${SCREEN.halfH});
       float d = sdBox(p, half_, ${SCREEN.radius}), aa = fwidth(d), on = 1.0 - smoothstep(-aa, aa, d);
-      vec3 pic = screenColour(p / (half_ * 2.0) + 0.5, 1.0);
+      // Grain is a picture too, a speck to a pixel and a half, so it slides with the glass and never crawls.
+      float grain = (texture2D(uGrain, p * 1.3, -0.5).r - 0.5) * 1.25;
+      vec3 pic = screenColour(p / (half_ * 2.0) + 0.5, grain);
       pic *= 0.86 + 0.14 * smoothstep(0.0, 0.5, -d);
       vec3 c = mix(vec3(0.0022, 0.0016, 0.0019) + pic * 0.02 * exp(-max(d, 0.0) * 22.0), pic, on);
       // A tall window of light sliding over the glass as the camera moves.
       vec3 v = normalize(vW - cameraPosition), r = reflect(v, vec3(0.0, 0.0, 1.0));
       vec2 h = vW.xy + r.xy / r.z * 9.0 - vec2(-3.9, uTop + 0.2);
-      float s = 1.0 - smoothstep(-0.5, 0.5, sdBox(vec2(h.x + h.y * 0.34, h.y), vec2(0.62, 4.0), 0.2));
-      float t2 = 1.0 - smoothstep(-0.35, 0.35, sdBox(vec2(h.x + h.y * 0.34 - 1.35, h.y), vec2(0.18, 4.0), 0.1));
-      c += (s * 0.034 + t2 * 0.018) * vec3(1.0, 0.93, 0.97);
+      float s = 1.0 - smoothstep(-0.12, 0.12, sdBox(vec2(h.x + h.y * 0.34, h.y), vec2(0.62, 4.0), 0.2));
+      float t2 = 1.0 - smoothstep(-0.08, 0.08, sdBox(vec2(h.x + h.y * 0.34 - 1.2, h.y), vec2(0.18, 4.0), 0.1));
+      c += (s + t2) * 0.014 * vec3(1.0, 0.90, 0.96);
       // The recess shades the glass along its top and left edges.
       vec2 e = vec2(vW.x + ${HOLE.halfW}, ${(HOLE.y + HOLE.halfH).toFixed(3)} - vW.y);
       c *= 0.55 + 0.45 * smoothstep(0.0, 0.09, min(e.x, e.y));

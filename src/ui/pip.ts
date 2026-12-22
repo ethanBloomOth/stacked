@@ -52,7 +52,7 @@ export class Pip {
   /** The most device pixels she has ever been drawn at. Has to stay at or under 300. */
   peak = 0;
   private img = new Image(300, 300);
-  private shadow = document.createElement('div'); private shelf = document.createElement('div');
+  private shadow = document.createElement('div');
   private air = document.createElement('canvas'); private ink = this.air.getContext('2d')!; private dirty = false;
   private strokes: Stroke[] = Array.from({ length: STROKES }, () => ({ x: 0, y: 0, vx: 0, vy: 0, angle: 0, length: 0, width: 0, life: 0, ttl: 0, red: false }));
   private cursor = 0; private beat = 0;
@@ -69,9 +69,9 @@ export class Pip {
   constructor(host: HTMLElement) {
     this.el.className = 'stagepip off';
     this.img.src = src; this.img.alt = '';
-    this.shadow.className = 'shadow'; this.shelf.className = 'ledge'; this.sayer.className = 'sayer'; this.card.className = 'say';
+    this.shadow.className = 'shadow'; this.sayer.className = 'sayer'; this.card.className = 'say';
     this.sayer.append(this.card);
-    this.el.append(this.shelf, this.shadow, this.sayer, this.air, this.img);
+    this.el.append(this.shadow, this.sayer, this.air, this.img);
     host.appendChild(this.el);
     this.fit();
     addEventListener('resize', () => this.fit());
@@ -116,13 +116,15 @@ export class Pip {
     if (on) { this.ax = -1; this.hx = from?.x ?? -1; this.hy = from?.y ?? this.H + 90; this.start('idle'); this.left = 0; } else this.shush();
   }
 
+  /** Her spot is about to move a short way: she hops there from wherever she is standing, instead of sliding. */
+  move(): void { if (this.on) { this.ax = -1; this.hx = this.x; this.hy = this.y; } }
+
   /** Her spot on the machine (or wherever she is put) in screen px, and how far she leans with the stack. */
-  update(dt: number, x: number, y: number, lean: number, dir: number): void {
+  update(dt: number, x: number, y: number, lean: number, dir: number, ledge: boolean): void {
     if (!this.on) return;
-    // She rides the machine down the screen. Once it sinks past the ledge she steps off, beside the little view of the base.
-    const shelf = this.H - this.safe - 96, ledge = y > shelf - (this.ledge ? 80 : 12);
-    if (ledge !== this.ledge) { this.ledge = ledge; this.el.classList.toggle('on-ledge', ledge); }
-    if (ledge) { x = 14 + 88 + 8 * this.unit; y = shelf; }
+    // She rides the machine down the screen. As it sinks out of sight the little view of the base opens, and she hops up onto its frame.
+    this.ledge = ledge;
+    if (ledge) { x = 14 + 88 / 2; y = this.H - this.safe - 96 - 112; }
     if (this.ax < 0) { this.x = x; this.y = y; this.leap(this.hx < 0 ? x : this.hx, this.hy, x, y); }
     else if (Math.hypot(x - this.ax, y - this.ay) > 60) this.leap(this.x, this.y, x, y);
     this.ax = x; this.ay = y;
@@ -162,7 +164,7 @@ export class Pip {
     const lift = Math.max(0, Math.min(1, (ground - this.y) / 70));
     this.shadow.style.opacity = (1 - lift * 0.85).toFixed(2);
     this.shadow.style.transform = `translate(${this.x.toFixed(1)}px,${ground.toFixed(1)}px) scale(${(u * sx * (1 - lift * 0.45)).toFixed(3)})`;
-    if (this.hush > 0) this.place(x, y);
+    if (this.hush > 0) this.place(x, ledge ? y + 112 : y);
     this.energy(dt, this.x, this.y - this.size * 0.36);
   }
 

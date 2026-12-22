@@ -1,14 +1,15 @@
 import * as RAPIER from '@dimforge/rapier3d';
+import { Quaternion } from 'three';
 import { chooseEngine, instantiateRapier } from './sim/rapier-glue';
-import { StackSim, type Rapier, type SimEvent } from './sim/world';
+import { StackSim, type Held, type Piece, type Rapier, type SimEvent } from './sim/world';
 import { BASE, CM, RULES } from './sim/params';
 import { SPECS } from './sim/pieces';
 import type { Loader } from './boot/loader';
 import { Stage } from './render/stage';
-import { Rig } from './render/camera';
+import { PERCH, Rig } from './render/camera';
 import { Products } from './render/products';
 import { Room } from './render/room';
-import { Fx } from './render/fx';
+import { Fx, HOP, Weight, falling, sure } from './render/fx';
 import { Inset } from './render/inset';
 import { Sound } from './audio/engine';
 import { Input } from './input';
@@ -20,6 +21,11 @@ import './ui/app.css';
 
 const BEST = 'stacked.best';
 const readBest = (): number => { try { return Number(localStorage.getItem(BEST)) || 0; } catch { return 0; } };
+const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
+const PUSH = 0.8;                     // the speed the simulation lets go with
+const BEAT = 0.07;                    // seconds after a contact that belong to the contact alone
+const AFTER = 0.13;                   // seconds a clean landing's ring has to itself before the next outline sets off towards it
+const HUSH = 0.1;                     // a quick tap falls this long in silence, so a tap that turns out to be a turn never says it dropped
 const buzz = (p: number | number[]): void => { try { navigator.vibrate?.(p); } catch { /* not on this phone */ } };
 
 export async function start(loader: Loader): Promise<void> {
@@ -39,6 +45,7 @@ export async function start(loader: Loader): Promise<void> {
   for (let i = 0; i < jobs.length; i++) { jobs[i]!(); loader.advance(sound, (sound.bytes * (i + 1)) / jobs.length); if (i % 6 === 5) await frame(); }
 
   const fx = new Fx(), rig = new Rig(stage), hud = new Hud(app), pip = new Pip(app), screens = new Screens(app);
+  const weight = new Weight((p, strength) => products.impact(p, strength));
   stage.scene.add(room.group, products.group, fx.group);
   stage.scene.environment = room.environment(stage.renderer);
   products.dress(stage.scene.environment); products.shoot(stage.renderer);
@@ -47,27 +54,76 @@ export async function start(loader: Loader): Promise<void> {
   addEventListener('resize', () => { box = Inset.rect(); });
   hud.voice = pip; screens.onIdle = (line) => pip.say(line);
   const v = rig.look.clone(), onScreen = (x: number, y: number, z: number): void => { v.set(x, y, z).project(stage.camera); v.x = ((v.x + 1) / 2) * stage.width; v.y = ((1 - v.y) / 2) * stage.height; };
-  const yOf = (cm: number): number => { onScreen(0, cm * CM, 0); return v.y; };
+  // Bonus centimetres slide the ruler down the stack, so its top always reads as the score.
+  const yOf = (cm: number): number => { onScreen(0, (cm - bonus) * CM, 0); return v.y; };
 
   let sim = fresh();
   let mode: 'title' | 'play' | 'fall' | 'end' = 'title';
-  let acc = 0, last = 0, clock = 0, slowmo = 1, beat = 0, endIn = 0, x = 0, vx = 0, best = readBest(), told = false, still = 0, hello = 0;
+  let acc = 0, last = 0, clock = 0, slowmo = 1, beat = 0, endIn = 0, x = 0, vx = 0, best = readBest(), told = false, still = 0, hello = 0, bob = 0, bonus = 0;
+
+  // The thumb is never told to wait. Whatever it does while the last piece is still falling or settling is kept, and given
+  // to the next piece the moment there is one: `lift` 1 is a quick tap that may yet become a turn, 2 is let go for good.
+  // Every fall begins in the hand, `air` seconds of it so far, so it moves on the very next frame. `grip` is the hand's piece as it is drawn, turning.
+  // `ahead` is aim for a piece that is not in the hand yet, `sent` the aim of one that was let go before it even arrived.
+  let lift: 0 | 1 | 2 = 0, air = 0, drawn = 0, blown = false, hand: Held | null = null, grip: Held | null = null;
+  const ahead = { x: 0, turns: 0 }, sent = { x: 0, turns: 0 }, none = { x: 0, turns: 0 };
+  let hush = 0, wait = 0, worst = 0, shown = 0, slid = false, landed: Piece | null = null;
+  const aim = {} as Held, turned = new Quaternion();
 
   function fresh(): StackSim { return new StackSim(RAPIER as unknown as Rapier, seed()); }
   function seed(): number { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0]!; }
 
   const input = new Input(app, {
     grab: () => audio.unlock(),
-    slide: (dx) => { if (sim.held) sim.moveTo(sim.held.x + dx * rig.perPixel * 1.12); },
-    turn: () => { sim.rotateHeld(); },
-    release: () => { sim.drop(); },
+    slide: (dx) => { const d = dx * rig.perPixel * 1.12; slid = true; if (mine()) sim.moveTo(hand!.x + d); else ahead.x = clamp(ahead.x + d, -RULES.reach, RULES.reach); },
+    turn: () => {
+      if (lift === 1) { if (blown) audio.caught(); lift = 0; air = 0; blown = false; if (!hand || hand !== sim.held) Object.assign(ahead, sent); }
+      if (mine()) sim.rotateHeld(); else ahead.turns++;
+    },
+    // One can wait at a time. A lift too many is ignored, aim and all.
+    lift: () => { buzz(6); if (!mine()) { if (!lift) Object.assign(sent, ahead); Object.assign(ahead, none); } lift ||= 1; },
+    release: () => { if (lift) lift = 2; },
   });
+  /** There is a piece in the hand and it has not been let go of. */
+  function mine(): boolean { return !!hand && hand === sim.held && !lift; }
+  function forget(): void { input.cancel(); lift = 0; air = 0; drawn = 0; blown = false; Object.assign(ahead, none); }
+  /** Runs before each frame's physics: takes up a new piece, and moves on one that has been let go. */
+  function hands(dt: number): void {
+    if (sim.held !== hand) {
+      hand = sim.held; grip = null;
+      if (hand) { const a = lift ? sent : ahead; for (; a.turns > 0; a.turns--) sim.rotateHeld(); slid = a.x !== 0; if (slid) sim.moveTo(a.x); a.x = 0; grip = Object.assign(Object.create(hand) as Held, { rot: new Quaternion().copy(hand.rot as Quaternion) }); }
+    }
+    if (!hand || !lift || !sim.canDrop) return;
+    air += dt;
+    if (!blown && (lift === 2 || air > HUSH)) { blown = true; audio.whoosh(hand.kind, air); }
+  }
+  /** How far a piece has fallen, `t` seconds after it was let go. */
+  function fall(t: number): number { return hand ? Math.min(PUSH * t - (sim.P.gravity / 2) * t * t, Math.max(0, hand.y - hand.ghostY - 0.03)) : 0; }
+  /** Nothing can call it back any more: it was let go for good, or it is about to touch. */
+  function gone(dt: number): boolean { return !!hand && air > 0 && ((lift === 2 && turned.angleTo(grip!.rot as Quaternion) < 0.02) || fall(air + dt) > hand.y - hand.ghostY - 0.1); }
+  /**
+   * The simulation takes it over where the fall has got to and as fast as it is going, just as if it had been there since
+   * the lift. Pieces are drawn between their last two ticks, so it joins with both, and the eye sees one unbroken fall.
+   */
+  function join(): void {
+    const h = 1 / sim.P.hz, t = air + h - acc, y = hand!.y, then = y - fall(t - h);
+    weight.hold(y, y - hand!.ghostY);
+    hand!.y = y - fall(t); sim.drop();
+    const p = sim.pieces.at(-1)!;
+    p.prevPos = { x: p.pos.x, y: then, z: 0 }; p.body.setLinvel({ x: 0, y: sim.P.gravity * t - PUSH, z: 0 }, true);
+    lift = 0; air = 0; drawn = 0; blown = false;
+    weight.update(sim.pieces, acc / h, 0); products.sync(weight.shown, acc / h, 0);
+  }
+  /** A clean landing is called as soon as it is as good as certain, while the cotton is still down. A doubtful one waits for the verdict. */
+  function cheer(p: Piece, streak: number): void { landed = null; wait = Math.max(wait, hush + AFTER); audio.clean(streak); fx.clean(p, streak); }
 
   function begin(): void {
     audio.unlock(); audio.altitude(0);
     sim.free(); sim = fresh(); products.clear(); fx.reset(); room.reset(); hud.reset(); hud.record(best); hud.show(true);
     hud.next(sim.next.kind, sim.next.pose); hud.strikes(0);
-    mode = 'play'; rig.cut('play'); acc = 0; slowmo = 1; beat = 0; x = 0; told = false; input.enabled = true; pip.show(true); pip.mood('idle', 0);
+    weight.clear(); forget(); hand = grip = landed = null; hush = shown = 0; wait = 0.2; slid = false;
+    if (mode === 'title') pip.move();
+    mode = 'play'; rig.cut('play'); acc = 0; slowmo = 1; beat = 0; x = 0; told = false; bonus = 0; input.enabled = true; pip.show(true); pip.mood('idle', 0);
     clearTimeout(hello); hello = window.setTimeout(() => { if (mode === 'play') hud.say(pick(copy.OPEN)); }, 900);
   }
   screens.onStart = begin; screens.onAgain = begin; screens.onMute = (m) => audio.setMuted(m);
@@ -75,16 +131,19 @@ export async function start(loader: Loader): Promise<void> {
   function on(e: SimEvent): void {
     switch (e.type) {
       case 'rotate': audio.tap(); break;
-      case 'drop': audio.whoosh(); buzz(6); pip.mood('watching', 900); break;
+      case 'drop': pip.mood('watching', 900); break;
       case 'land': {
-        audio.land(e.piece.kind, e.impact); products.impact(e.piece, e.impact); fx.land(e.x, e.y, e.piece, e.impact);
-        rig.thump(e.impact * e.piece.spec.mass); buzz(e.piece.kind === 'pad' ? 14 : 8);
+        const k = e.piece.kind;
+        audio.land(k, e.impact, HOP); weight.land(e.piece, e.impact); fx.land(e.x, e.y, e.piece, e.impact);
+        rig.thump(e.impact * e.piece.spec.mass); buzz(k === 'pad' ? 16 : k === 'liner' ? 5 : [7, HOP * 1000 - 7, 4]);
+        landed = e.piece; hush = worst = shown = 0; wait = 0.2; slid = false;
         hud.next(sim.next.kind, sim.next.pose); break;
       }
-      case 'interlock': fx.interlock(e.piece); break;
-      case 'settle': if (e.clean) { audio.clean(e.streak); fx.clean(e.piece, e.streak); if (e.streak === 5) pip.mood('delighted', 1400); } break;
+      case 'settle':
+        if (landed === e.piece) { if (e.clean) cheer(e.piece, e.streak); landed = null; }
+        if (e.clean && e.streak === 5) pip.mood('delighted', 1400); break;
       case 'bonus':
-        if (e.reason === 'hero') { audio.hero(); hud.say(pick(copy.HERO)); } else hud.say(pick(copy.STREAK));
+        if (e.reason === 'hero') { audio.hero(); hud.say(pick(copy.HERO)); } else { audio.five(); hud.say(pick(copy.STREAK)); }
         fx.bonus(e.piece); hud.height(sim.scoreCm); hud.bonus(e.cm); pip.mood('delighted', 1800); break;
       case 'height': hud.height(e.cm); if (!told && best > 0 && e.cm > best) { told = true; hud.say(pick(copy.RECORD)); pip.mood('delighted', 1800); } break;
       case 'alarm': if (e.level === 2) { audio.alarm(); buzz([20, 40, 20]); pip.mood('braced', 1600); hud.say(pick(copy.CRITICAL)); } else { buzz(12); pip.mood('nervous', 1600); pip.mutter(pick(copy.NERVOUS)); } break;
@@ -92,7 +151,7 @@ export async function start(loader: Loader): Promise<void> {
       case 'milestone': audio.milestone(); audio.altitude(1); fx.milestone(sim.best); rig.lift(); pip.mood('milestone', 2600); hud.say(pick(copy.MILESTONE), 2600); break;
       case 'collapse': rig.rattle(1); break;
       case 'over': {
-        mode = 'fall'; input.enabled = false; input.cancel(); endIn = e.reason === 'collapse' ? 3.4 : 1.9;
+        mode = 'fall'; input.enabled = false; forget(); endIn = e.reason === 'collapse' ? 3.4 : 1.9;
         rig.cut('fall', e.reason === 'collapse' ? 1 : 0);
         if (e.reason === 'collapse') { slowmo = 0.1; beat = 0.34; audio.collapse(); fx.collapse(sim.best); buzz([60, 40, 120, 40, 200]); }
         pip.mood(e.reason === 'collapse' ? 'collapse' : 'unimpressed', 4000); break;
@@ -116,43 +175,65 @@ export async function start(loader: Loader): Promise<void> {
     clock += dt; if (beat > 0) beat -= dt; else slowmo += (1 - slowmo) * (1 - Math.exp(-dt * 1.5));
     let moving = false;
     if (mode === 'play' || mode === 'fall') {
-      acc += dt * (mode === 'fall' ? slowmo : 1);
+      hush += dt;
+      if (mode === 'play') hands(dt);
+      // A thumb that has already let go hurries the last piece's settling along. Same ticks, same physics, less waiting.
+      acc += dt * (mode === 'fall' ? slowmo : lift && sim.held && !sim.canDrop ? 2 : 1);
       const h = 1 / sim.P.hz;
       let guard = 0;
       while (acc >= h && guard++ < 8) { sim.step(); acc -= h; }
       if (guard >= 8) acc = 0;                                               // never spiral on a slow frame
       for (const e of sim.drain()) on(e);
       if (mode === 'fall' && (endIn -= dt) <= 0) finish();
-      moving = products.sync(sim.pieces, acc / h, dt);
+      worst = Math.max(worst, sim.balance.danger);
+      if (mode === 'play' && landed && sim.tick - landed.landedAt > BEAT * sim.P.hz && sure(landed, worst, Math.max(sim.balance.raw, sim.balance.danger))) cheer(landed, sim.streak + 1);
+      weight.update(sim.pieces, acc / h, dt);
+      moving = products.sync(weight.shown, acc / h, dt);
       let roll = 0;
       if (!sim.asleep) for (const p of sim.pieces) if (p.kind === 'tampon' && p.supported && p.pose === 0) roll = Math.max(roll, Math.abs(p.body.linvel().x));
       audio.roll(Math.min(1, roll / 1.6));
       audio.creak(mode === 'play' ? sim.balance.danger : 0);
     }
-    const held = mode === 'play' ? sim.held : null;
+    // The contact has the stage to itself for a beat. Then the next piece, then its outline, which travels down from it to where it will land.
+    const held = mode === 'play' && hand === sim.held && (hush > BEAT || slid || lift) ? hand : null;
     if (held) { const px = x; x += (held.x - x) * Math.min(1, dt * 30); vx += ((x - px) / dt - vx) * Math.min(1, dt * 12); moving = true; }
-    products.setHeld(held, x, Math.sin(clock * 3) * 0.02, Math.max(-0.22, Math.min(0.22, -vx * 0.035)));
-    products.setGhost(held);
+    let down = 0, slip = 0, tilt = clamp(-vx * 0.035, -0.22, 0.22);
+    if (held) (grip!.rot as Quaternion).slerp(turned.copy(held.rot as Quaternion), 1 - Math.exp(-dt * 30));      // the outline turns at once, the piece gets there in a blink
+    const going = !!held && gone(dt);
+    if (held && lift) {
+      if (air) { const g = falling(held.kind, (down = fall(air)) / Math.max(0.1, held.y - held.ghostY)), s = sim.pieces.length & 1 ? 1 : -1; down -= g.y; slip = g.x * s; if (!going) tilt += g.turn * s; }
+      else down = 0.05;                                      // heard, and leaning on the edge of going
+    }
+    bob += ((lift ? 0 : Math.sin(clock * 3) * 0.02) - bob) * Math.min(1, dt * 14);
+    // The hand follows with a lag, so a fall that has to be exact is aimed that much further ahead.
+    const follow = Math.max(1e-3, 1 - Math.exp(-dt * 20)), lead = air ? drawn + (down - drawn) / follow : down; drawn = air ? down : drawn + (down - drawn) * follow;
+    products.setHeld(held && grip, x + slip, bob - lead, tilt);
+    if (slid) shown = 1; else if (shown || (hush > wait && (!landed || hush > 0.3))) shown = Math.min(1, shown + dt / 0.13);      // held back while a reward may still be coming, so two lime shapes never cross
+    const show = held && !lift && (slid ? hush > 0.05 : shown > 0) ? Object.assign(aim, held) : null;
+    if (show) show.ghostY = held!.ghostY + (held!.y - held!.ghostY) * (1 - shown) ** 3;
+    products.setGhost(show);
+    if (going) join();
     const b = sim.balance;
     let top = 0;
     if (mode === 'play') top = Math.max(0, b.supportedTop); else if (mode !== 'title') for (const p of sim.pieces) top = Math.max(top, p.pos.y);
     rig.hand = held ? held.x + Math.sign(held.x) * SPECS[held.kind].reach : 0;
     rig.update(dt, top, mode === 'play' ? b.danger : 0, b.dir);
-    fx.aim(held, x); room.update(dt, top, clock); fx.update(mode === 'fall' ? dt * slowmo : dt, top, mode === 'play' ? b.danger : 0);
+    fx.aim(show, x); room.update(dt, top, clock); fx.update(mode === 'fall' ? dt * slowmo : dt, top, mode === 'play' ? b.danger : 0);
     hud.lean(mode === 'play' ? b.danger : 0, b.dir); hud.update(dt);
     still = moving ? 0 : still + 1;
     if (still < 3) stage.renderer.shadowMap.needsUpdate = true;
+    bonus += (sim.bonusCm - bonus) * Math.min(1, dt * 5);
     stage.render(); inset.render(stage, box, top, dt);
     hud.world(yOf); hud.inset(mode === 'play' ? inset.alpha : 0);
     // Pip stands on the machine's front corner until it sinks out of reach, and by the verdict once it is over.
-    if (mode === 'end') { v.x = screens.spot.x; v.y = screens.spot.y; } else onScreen(BASE.halfWidth - 0.05, 0, -0.4);
-    pip.update(dt, v.x, v.y, mode === 'play' ? b.danger : 0, b.dir);
+    if (mode === 'end') { v.x = screens.spot.x; v.y = screens.spot.y; } else if (mode === 'title') onScreen(PERCH.x, PERCH.y, PERCH.z); else onScreen(BASE.halfWidth - 0.05, 0, -0.4);
+    pip.update(dt, v.x, v.y, mode === 'play' ? b.danger : 0, b.dir, mode !== 'end' && inset.open);
     if (mode === 'play') stage.adapt(ms);
     if (import.meta.env.VITE_LAB) lab.frame(ms);
   }
 
-  addEventListener('stacked:mode', () => { input.cancel(); last = 0; if (document.documentElement.dataset.turned !== undefined) audio.suspend(); else audio.resume(); });
-  document.addEventListener('visibilitychange', () => { last = 0; input.cancel(); if (document.hidden) audio.suspend(); else audio.resume(); });
+  addEventListener('stacked:mode', () => { forget(); last = 0; if (document.documentElement.dataset.turned !== undefined) audio.suspend(); else audio.resume(); });
+  document.addEventListener('visibilitychange', () => { last = 0; forget(); if (document.hidden) audio.suspend(); else audio.resume(); });
 
   // Compile every shader while the bar is still up, so the first drop never stutters.
   await stage.renderer.compileAsync(stage.scene, stage.camera);

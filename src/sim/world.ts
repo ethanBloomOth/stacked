@@ -48,13 +48,14 @@ export class StackSim {
   asleep = false;
   private R: Rapier;
   private owner = new Map<number, number>();
-  private active: Piece | null = null;
+  private active: Piece | null = null;                                  // in the air
+  private judging: Array<{ piece: Piece; peak: number }> = [];          // landed, verdict to come
+  private landedAt = -99;
   private quiet = 0;
   private settleQuiet = 0;
   private level = 0; private calm = 0; private rang = [0, -99, -99];
   private lastWarn: number[] = [];
   private lastStrike = -99;
-  private peakDanger = 0;
   private below = 0; private deep = 0; private fallAt = 0;
   private ref = 0;                   // height that a collapse is measured from
   private passedWall = false;
@@ -73,8 +74,9 @@ export class StackSim {
     ip.numSolverIterations = P.solverIterations;
     ip.numInternalPgsIterations = P.pgsIterations;
     ip.contact_natural_frequency = P.contactHz;
-    ip.normalizedAllowedLinearError = P.allowedError;
-    ip.normalizedPredictionDistance = P.prediction;
+    ip.lengthUnit = P.lengthUnit;
+    ip.normalizedAllowedLinearError = P.allowedError / P.lengthUnit;
+    ip.normalizedPredictionDistance = P.prediction / P.lengthUnit;
     ip.maxCcdSubsteps = P.ccdSubsteps;
     const base = w.createRigidBody(R.RigidBodyDesc.fixed());
     const top = w.createCollider(R.ColliderDesc.cuboid(BASE.halfWidth, BASE.height / 2, BASE.halfDepth).setTranslation(0, -BASE.height / 2, 0).setFriction(FRICTION.machine).setRestitution(0).setContactSkin(P.skin), base);
@@ -98,7 +100,9 @@ export class StackSim {
   get time(): number { return this.tick / this.P.hz; }
   get heightCm(): number { return this.best / CM; }
   get scoreCm(): number { return Math.round(this.best / CM + this.bonusCm); }
-  get canDrop(): boolean { return !!this.held && !this.over && !this.active; }
+  get canDrop(): boolean { return !!this.held && !this.over && !this.active && this.tick - this.landedAt >= RULES.again * this.P.hz; }
+  /** Every landed piece has had its verdict. Play never waits for this. */
+  get settled(): boolean { return !this.active && !this.judging.length; }
 
   // ---- the held piece ------------------------------------------------------------------------------------------
   private takeNext(): void {
@@ -165,12 +169,15 @@ export class StackSim {
     const body = this.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(h.x, h.y, 0).setRotation(h.rot).setLinvel(0, -0.8, 0)
       .enabledTranslations(true, true, false).setCcdEnabled(true).setSoftCcdPrediction(h.kind === 'tampon' ? 0 : P.softCcd).setCanSleep(false).setLinearDamping(P.linearDamping).setAngularDamping(P.angularDamping));
     const colliders = this.solid(body, spec, partsOf(spec, h.pose), id);
+    // Wake the stack now, not at the touch. The engine finds contacts before it wakes what was hit, so a sleeping stack
+    // takes its first tick of the blow with nothing holding it up. The fall gives its contacts time to load again.
+    this.asleep = false;
+    for (const p of this.pieces) p.body.wakeUp();
     const pos = { x: h.x, y: h.y, z: 0 };
     const piece: Piece = { id, kind: h.kind, spec, pose: h.pose, body, colliders, pos, rot: h.rot, prevPos: pos, prevRot: h.rot, landed: false, lost: false, loose: false, supported: false, droppedAt: this.tick, landedAt: 0, order: ++this.order, top: h.y, hero: false, interlocked: false, restX: 0, restY: 0, restTurn: 0 };
     this.pieces.push(piece);
     this.active = piece;
     this.held = null;
-    this.peakDanger = 0;
     this.events.push({ type: 'drop', kind: h.kind });
     return true;
   }
@@ -178,7 +185,7 @@ export class StackSim {
   // ---- one fixed tick ------------------------------------------------------------------------------------------
   step(): void {
     this.tick++;
-    const a = this.active, fall = a && !a.landed ? Math.abs(a.body.linvel().y) : 0;
+    const a = this.active, fall = a ? Math.abs(a.body.linvel().y) : 0;
     if (this.asleep && !a) return;
     this.world.step();
     let fastest = 0, spin = 0;
@@ -186,19 +193,20 @@ export class StackSim {
       p.prevPos = p.pos; p.prevRot = p.rot;
       if (p.body.isSleeping()) continue;
       p.pos = p.body.translation(); p.rot = p.body.rotation();
-      if (p === a && !p.landed) { if (p.pos.y < -0.7) this.lose(p); continue; }
+      if (p === a) { if (p.pos.y < -0.7) this.lose(p); continue; }
       const v = p.body.linvel(), w = p.body.angvel();
       fastest = Math.max(fastest, Math.hypot(v.x, v.y, v.z)); spin = Math.max(spin, Math.hypot(w.x, w.y, w.z));
       if (!p.lost && p.pos.y < -0.7) this.lose(p);
     }
-    if (a && !a.landed) this.watchLanding(a, fall);
+    if (a) this.watchLanding(a, fall);
     const { P } = this;
     this.settleQuiet = fastest < 0.22 && spin < 0.3 ? this.settleQuiet + 1 : 0;
     this.asleep = false;
     if (this.tick % 4 === 0) this.analyse();
-    if (a?.landed && !this.over) this.watchSettle(a);
-    if (this.settleQuiet > 0.3 * P.hz && !this.over && !this.active) this.measure();
-    if (this.active || fastest > 0.2) this.quiet = 0;
+    if (!this.over) this.judge();
+    const busy = !!this.active || this.judging.length > 0;
+    if (this.settleQuiet > 0.3 * P.hz && !this.over && !busy) this.measure();
+    if (busy || fastest > 0.2) this.quiet = 0;
     else if (++this.quiet === 1) for (const p of this.pieces) { p.restX = p.pos.x; p.restY = p.pos.y; p.restTurn = turnOf(p); }
     else if (this.quiet > P.sleepAfter * P.hz) {
       this.quiet = 0; this.analyse();
@@ -216,20 +224,26 @@ export class StackSim {
       });
     }
     if (on !== null) {
-      a.landed = true; a.landedAt = this.tick;
+      a.landed = true; a.landedAt = this.landedAt = this.tick;
+      this.active = null; this.judging.push({ piece: a, peak: 0 });
       this.events.push({ type: 'land', piece: a, impact: Math.min(1, speed / 7), x: hx, y: hy });
       if (!this.over && !this.held) this.takeNext();
     }
   }
 
-  private watchSettle(a: Piece): void {
-    this.peakDanger = Math.max(this.peakDanger, this.balance.danger);
-    const since = (this.tick - a.landedAt) / this.P.hz;
-    if (!((this.settleQuiet > 0.12 * this.P.hz && since > 0.22) || since > 1.5)) return;
-    this.active = null;
+  /** Gives every landed piece its verdict in its own time, in the order they landed, while the next one may already be on its way. */
+  private judge(): void {
+    for (const j of this.judging) j.peak = Math.max(j.peak, this.balance.danger);
+    while (this.judging.length) {
+      const { piece, peak } = this.judging[0]!, since = (this.tick - piece.landedAt) / this.P.hz;
+      if (!piece.lost && !((this.settleQuiet > 0.12 * this.P.hz && since > 0.22) || since > 1.5)) return;
+      this.judging.shift(); this.settle(piece, peak);
+    }
+  }
+  private settle(a: Piece, peak: number): void {
     if (a.lost) { this.streak = 0; return; }
     if (this.settleQuiet > 0.12 * this.P.hz) this.measure();        // however fast she stacks, a piece that has settled counts
-    const clean = this.peakDanger < RULES.alarmOn && a.supported;
+    const clean = peak < RULES.alarmOn && a.supported;
     this.streak = clean ? this.streak + 1 : 0;
     this.events.push({ type: 'settle', piece: a, clean, streak: this.streak });
     if (clean && this.streak % RULES.streakLength === 0) { this.bonusCm += RULES.streakBonusCm; this.events.push({ type: 'bonus', reason: 'streak', cm: RULES.streakBonusCm, piece: a }); }
@@ -237,7 +251,7 @@ export class StackSim {
       if (p.kind !== 'tampon' || p.hero || p.lost || !p.supported || this.order - p.order < RULES.heroPieces) continue;
       if (Math.abs(rotate(p.rot, [0, 1, 0])[1]) > 0.985) { p.hero = true; this.bonusCm += RULES.heroBonusCm; this.events.push({ type: 'bonus', reason: 'hero', cm: RULES.heroBonusCm, piece: p }); }
     }
-    if (this.peakDanger > RULES.alarmOn) this.director.relief = true;
+    if (peak > RULES.alarmOn) this.director.relief = true;
   }
 
   private measure(): void {
