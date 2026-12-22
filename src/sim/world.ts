@@ -1,0 +1,340 @@
+import type RAPIER from '@dimforge/rapier3d';
+import { BASE, CM, FRICTION, PHYS, RULES } from './params';
+import { SPECS, axisAngle, extents, mul, rotate, type Kind, type Quat, type Spec } from './pieces';
+import { Director, rng, type Deal } from './director';
+
+export type Rapier = typeof RAPIER;
+export type Vec = { x: number; y: number; z: number };
+export interface Piece {
+  id: number; kind: Kind; spec: Spec; pose: number; body: RAPIER.RigidBody; colliders: RAPIER.Collider[];
+  pos: Vec; rot: Quat; prevPos: Vec; prevRot: Quat;
+  landed: boolean; lost: boolean; supported: boolean; droppedAt: number; landedAt: number; order: number;
+  top: number; hero: boolean; interlocked: boolean;
+}
+export interface Held extends Deal { x: number; y: number; rot: Quat; ghostY: number; ghostOn: boolean }
+export type SimEvent =
+  | { type: 'drop' | 'rotate'; kind: Kind }
+  | { type: 'land'; piece: Piece; impact: number; x: number; y: number }
+  | { type: 'interlock'; piece: Piece }
+  | { type: 'settle'; piece: Piece; clean: boolean; streak: number }
+  | { type: 'bonus'; reason: 'streak' | 'hero'; cm: number; piece: Piece }
+  | { type: 'height'; cm: number; top: number }
+  | { type: 'alarm'; level: 1 | 2 }
+  | { type: 'strike'; strikes: number; piece: Piece | null }
+  | { type: 'milestone' }
+  | { type: 'collapse' }
+  | { type: 'over'; reason: 'collapse' | 'strikes' };
+export interface Balance { danger: number; raw: number; dir: number; comX: number; left: number; right: number; spare: number; supportedTop: number }
+
+const FLOOR = -2, BASE_ID = -1;
+
+export class StackSim {
+  readonly world: RAPIER.World;
+  readonly pieces: Piece[] = [];
+  readonly director: Director;
+  events: SimEvent[] = [];
+  held: Held | null = null;
+  next: Deal;
+  tick = 0;
+  over = false;
+  strikes = 0;
+  streak = 0;
+  bonusCm = 0;
+  best = 0;                          // best settled stack top, world units above the machine
+  balance: Balance = { danger: 0, raw: 0, dir: 0, comX: 0, left: -BASE.halfWidth, right: BASE.halfWidth, spare: 90, supportedTop: 0 };
+  asleep = false;
+  private R: Rapier;
+  private owner = new Map<number, number>();
+  private active: Piece | null = null;
+  private quiet = 0;
+  private settleQuiet = 0;
+  private level = 0;
+  private lastWarn: number[] = [];
+  private lastStrike = -99;
+  private peakDanger = 0;
+  private below = 0;
+  private ref = 0;                   // height that a collapse is measured from
+  private passedWall = false;
+  private order = 0;
+  private heldAt = 0;
+  private coms = new Map<Kind, [number, number, number]>();
+  private shapes: Record<Kind, RAPIER.Shape[]>;
+
+  constructor(R: Rapier, seed: number, phys: Partial<typeof PHYS> = {}) {
+    this.R = R;
+    const P = { ...PHYS, ...phys };
+    this.P = P;
+    const w = (this.world = new R.World({ x: 0, y: P.gravity, z: 0 }));
+    w.timestep = 1 / P.hz;
+    const ip = w.integrationParameters;
+    ip.numSolverIterations = P.solverIterations;
+    ip.numInternalPgsIterations = P.pgsIterations;
+    ip.contact_natural_frequency = P.contactHz;
+    ip.normalizedAllowedLinearError = P.allowedError;
+    ip.normalizedPredictionDistance = P.prediction;
+    ip.maxCcdSubsteps = P.ccdSubsteps;
+    const base = w.createRigidBody(R.RigidBodyDesc.fixed());
+    const top = w.createCollider(R.ColliderDesc.cuboid(BASE.halfWidth, BASE.height / 2, BASE.halfDepth).setTranslation(0, -BASE.height / 2, 0).setFriction(FRICTION.machine).setRestitution(0).setContactSkin(P.skin), base);
+    this.owner.set(top.handle, BASE_ID);
+    const floor = w.createCollider(R.ColliderDesc.cuboid(30, 0.5, 30).setTranslation(0, -BASE.height - 0.5, 0).setFriction(0.9), base);
+    this.owner.set(floor.handle, FLOOR);
+    const wall = w.createCollider(R.ColliderDesc.cuboid(30, 30, 0.5).setTranslation(0, 0, -BASE.halfDepth - 0.9).setFriction(0.4), base);
+    this.owner.set(wall.handle, FLOOR);
+    for (const k of Object.keys(SPECS) as Kind[]) {
+      const c: [number, number, number] = [0, 0, 0];
+      for (const p of SPECS[k].parts) for (let i = 0; i < 3; i++) c[i]! += p.pos[i]! * p.share;
+      this.coms.set(k, c);
+    }
+    this.shapes = Object.fromEntries((Object.keys(SPECS) as Kind[]).map((k) => [k, SPECS[k].parts.map((p) =>
+      p.shape === 'box' ? new R.Cuboid(...p.half) : p.shape === 'cyl' ? new R.Cylinder(p.half[1], p.half[0]) : new R.Cone(p.half[1], p.half[0]))])) as unknown as Record<Kind, RAPIER.Shape[]>;
+    this.director = new Director(rng(seed));
+    this.next = this.director.deal(0);
+    w.step();
+    this.takeNext();
+  }
+  readonly P: typeof PHYS;
+
+  get time(): number { return this.tick / this.P.hz; }
+  get heightCm(): number { return this.best / CM; }
+  get scoreCm(): number { return Math.round(this.best / CM + this.bonusCm); }
+  get canDrop(): boolean { return !!this.held && !this.over && !this.active; }
+
+  // ---- the held piece ------------------------------------------------------------------------------------------
+  private takeNext(): void {
+    const d = this.next;
+    this.next = this.director.deal(this.heightCm);
+    this.held = { ...d, x: 0, y: 0, rot: this.orient(d), ghostY: 0, ghostOn: false };
+    this.heldAt = this.tick;
+    this.place();
+  }
+  private orient(d: Deal): Quat { return mul(axisAngle('y', d.yaw), SPECS[d.kind].poses[d.pose]!); }
+  private place(): void {
+    const h = this.held;
+    if (!h) return;
+    const spec = SPECS[h.kind], e = extents(spec, h.rot);
+    h.y = Math.max(this.balance.supportedTop, 0) + RULES.hover - e.lo;
+    let toi = Infinity;
+    spec.parts.forEach((p, i) => {
+      const o = rotate(h.rot, p.pos);
+      const hit = this.world.castShape({ x: h.x + o[0], y: h.y + o[1], z: o[2] }, mul(h.rot, p.rot), { x: 0, y: -1, z: 0 }, this.shapes[h.kind][i]!, 0, h.y + BASE.height + 2, true, undefined, undefined, undefined, undefined,
+        (c) => { const id = this.owner.get(c.handle); return id !== undefined && (id < 0 || !this.pieces[id]!.lost); });
+      if (hit) toi = Math.min(toi, hit.time_of_impact);
+    });
+    h.ghostY = h.y - (Number.isFinite(toi) ? toi : h.y + BASE.height);
+    h.ghostOn = h.ghostY + e.lo > -0.3;
+  }
+  moveTo(x: number): void { if (this.held) { this.held.x = Math.max(-RULES.reach, Math.min(RULES.reach, x)); this.place(); } }
+  rotateHeld(): void {
+    const h = this.held;
+    if (!h || this.over) return;
+    h.pose = (h.pose + 1) % SPECS[h.kind].poses.length;
+    h.rot = this.orient(h);
+    this.place();
+    this.events.push({ type: 'rotate', kind: h.kind });
+  }
+  drop(): boolean {
+    const h = this.held;
+    if (!h || !this.canDrop) return false;
+    const { R, P } = this, spec = SPECS[h.kind], id = this.pieces.length;
+    const body = this.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(h.x, h.y, 0).setRotation(h.rot).setLinvel(0, -0.8, 0)
+      .enabledTranslations(true, true, false).enabledRotations(false, false, true).setCcdEnabled(true).setSoftCcdPrediction(P.softCcd).setCanSleep(false).setLinearDamping(P.linearDamping).setAngularDamping(P.angularDamping));
+    const colliders = spec.parts.map((p) => {
+      const d = p.shape === 'box' ? R.ColliderDesc.cuboid(...p.half) : p.shape === 'cyl' ? R.ColliderDesc.cylinder(p.half[1], p.half[0]) : R.ColliderDesc.cone(p.half[1], p.half[0]);
+      const c = this.world.createCollider(d.setTranslation(...p.pos).setRotation(p.rot).setMass(spec.mass * p.share).setFriction(p.friction).setRestitution(0)
+        .setFrictionCombineRule(p.wing ? R.CoefficientCombineRule.Max : R.CoefficientCombineRule.Average).setRestitutionCombineRule(R.CoefficientCombineRule.Min).setContactSkin(P.skin), body);
+      this.owner.set(c.handle, id);
+      return c;
+    });
+    const pos = { x: h.x, y: h.y, z: 0 };
+    const piece: Piece = { id, kind: h.kind, spec, pose: h.pose, body, colliders, pos, rot: h.rot, prevPos: pos, prevRot: h.rot, landed: false, lost: false, supported: false, droppedAt: this.tick, landedAt: 0, order: ++this.order, top: h.y, hero: false, interlocked: false };
+    this.pieces.push(piece);
+    this.active = piece;
+    this.held = null;
+    this.peakDanger = 0;
+    this.events.push({ type: 'drop', kind: h.kind });
+    return true;
+  }
+
+  // ---- one fixed tick ------------------------------------------------------------------------------------------
+  step(): void {
+    this.tick++;
+    const a = this.active, fall = a && !a.landed ? Math.abs(a.body.linvel().y) : 0;
+    if (this.asleep && !a) return;
+    this.world.step();
+    let fastest = 0, spin = 0;
+    for (const p of this.pieces) {
+      p.prevPos = p.pos; p.prevRot = p.rot;
+      if (p.body.isSleeping()) continue;
+      p.pos = p.body.translation(); p.rot = p.body.rotation();
+      if (p === a && !p.landed) { if (p.pos.y < -0.7) this.lose(p); continue; }
+      const v = p.body.linvel(), w = p.body.angvel();
+      fastest = Math.max(fastest, Math.hypot(v.x, v.y, v.z)); spin = Math.max(spin, Math.hypot(w.x, w.y, w.z));
+      if (!p.lost && p.pos.y < -0.7) this.lose(p);
+    }
+    if (a && !a.landed) this.watchLanding(a, fall);
+    // The engine may only put the stack to sleep once all of it is truly still.
+    const { P } = this;
+    this.quiet = fastest < P.sleepLinear && spin < P.sleepAngular && (!a || a.landed) ? this.quiet + 1 : 0;
+    this.settleQuiet = fastest < 0.22 && spin < 0.3 ? this.settleQuiet + 1 : 0;
+    this.asleep = false;
+    if (this.tick % 4 === 0) this.analyse();
+    if (a?.landed && !this.over) this.watchSettle(a);
+    if (this.settleQuiet > 0.3 * P.hz && !this.over && !this.active) this.measure();
+    if (this.quiet > P.sleepAfter * P.hz && !this.active) { this.analyse(); for (const p of this.pieces) p.body.sleep(); this.asleep = true; }
+  }
+
+  private watchLanding(a: Piece, speed: number): void {
+    let on: number | null = null, hx = a.pos.x, hy = a.pos.y;
+    for (const c of a.colliders) {
+      this.world.contactPairsWith(c, (o) => {
+        const id = this.owner.get(o.handle);
+        if (id === undefined || id === FLOOR || id === a.id) return;
+        this.world.contactPair(c, o, (m) => { if (m.numSolverContacts() > 0) { const q = m.solverContactPoint(0); on = id; if (q) { hx = q.x; hy = q.y; } } });
+      });
+    }
+    if (on !== null) {
+      a.landed = true; a.landedAt = this.tick;
+      this.events.push({ type: 'land', piece: a, impact: Math.min(1, speed / 7), x: hx, y: hy });
+      if (!this.over && !this.held) this.takeNext();
+    }
+  }
+
+  private watchSettle(a: Piece): void {
+    this.peakDanger = Math.max(this.peakDanger, this.balance.danger);
+    const since = (this.tick - a.landedAt) / this.P.hz;
+    if (!((this.settleQuiet > 0.12 * this.P.hz && since > 0.22) || since > 1.5)) return;
+    this.active = null;
+    if (a.lost) { this.streak = 0; return; }
+    const clean = this.peakDanger < RULES.alarmOn && a.supported;
+    this.streak = clean ? this.streak + 1 : 0;
+    this.events.push({ type: 'settle', piece: a, clean, streak: this.streak });
+    if (clean && this.streak % RULES.streakLength === 0) { this.bonusCm += RULES.streakBonusCm; this.events.push({ type: 'bonus', reason: 'streak', cm: RULES.streakBonusCm, piece: a }); }
+    for (const p of this.pieces) {
+      if (p.kind !== 'tampon' || p.hero || p.lost || !p.supported || this.order - p.order < RULES.heroPieces) continue;
+      if (Math.abs(rotate(p.rot, [0, 1, 0])[1]) > 0.985) { p.hero = true; this.bonusCm += RULES.heroBonusCm; this.events.push({ type: 'bonus', reason: 'hero', cm: RULES.heroBonusCm, piece: p }); }
+    }
+    if (this.peakDanger > RULES.alarmOn) this.director.relief = true;
+  }
+
+  private measure(): void {
+    const t = this.balance.supportedTop;
+    if (t > this.best + 0.002) {
+      this.best = t; this.ref = Math.max(this.ref, t);
+      this.events.push({ type: 'height', cm: this.scoreCm, top: t });
+      if (!this.passedWall && t / CM >= RULES.wallTopCm) { this.passedWall = true; this.events.push({ type: 'milestone' }); }
+    }
+  }
+
+  // ---- balance -------------------------------------------------------------------------------------------------
+  /**
+   * For every piece, take everything that depends on it and ask: is the (velocity-extrapolated) centre of mass of that
+   * whole group still over the contacts holding it up, and how many degrees of tilt are left before it is not?
+   * This reads the real contacts and the real velocities. It adds no force and hides nothing.
+   */
+  private analyse(): void {
+    const P = this.pieces, n = P.length, up: number[][] = P.map(() => []), rests: Array<Array<[number, number, number]>> = P.map(() => []);
+    const roots: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const p = P[i]!;
+      p.supported = false;
+      if (p.lost || !p.landed) continue;
+      for (const c of p.colliders) this.world.contactPairsWith(c, (o) => {
+        const j = this.owner.get(o.handle);
+        if (j === undefined || j === FLOOR || j === i || (j >= 0 && (j < i || P[j]!.lost || !P[j]!.landed))) return;
+        this.world.contactPair(c, o, (m, flipped) => {
+          const k = m.numSolverContacts();
+          if (!k) return;
+          const ny = m.normal().y * (flipped ? -1 : 1);
+          if (Math.abs(ny) < 0.35) return;
+          const lower = ny > 0 ? i : j, upper = ny > 0 ? j : i;
+          if (upper < 0) return;
+          if (lower < 0) roots.push(upper); else up[lower]!.push(upper);
+          for (let q = 0; q < k; q++) { const s = m.solverContactPoint(q); if (s) rests[upper]!.push([lower, s.x, s.y]); }
+          if (upper === i && lower >= 0 && !p.interlocked && p.kind === 'pad' && P[lower]!.kind === 'pad' && this.isWing(p, c)) { p.interlocked = true; this.events.push({ type: 'interlock', piece: p }); }
+        });
+      });
+    }
+    const stack = [...roots];
+    let top = 0;
+    while (stack.length) {
+      const i = stack.pop()!, p = P[i]!;
+      if (p.supported) continue;
+      p.supported = true;
+      p.top = p.pos.y + extents(p.spec, p.rot).hi;
+      top = Math.max(top, p.top);
+      stack.push(...up[i]!);
+    }
+    const com = P.map((p) => { const c = rotate(p.rot, this.coms.get(p.kind)!); return [p.pos.x + c[0], p.pos.y + c[1]] as const; });
+    const vel = P.map((p) => (p.body.isSleeping() ? 0 : p.body.linvel().x));
+    const total = P.reduce((s, p) => s + (p.supported ? p.spec.mass : 0), 0) || 1;
+    const seen = new Int32Array(n).fill(-1);
+    let worst = 0, dir = 0, spare = 90, cx = 0, cl = -BASE.halfWidth, cr = BASE.halfWidth;
+    for (let i = 0; i < n; i++) {
+      if (!P[i]!.supported) continue;
+      let m = 0, mx = 0, my = 0, mv = 0, l = Infinity, r = -Infinity, ys = 0, yn = 0;
+      const todo = [i], members: number[] = [];
+      while (todo.length) { const k = todo.pop()!; if (seen[k] === i) continue; seen[k] = i; members.push(k); for (const u of up[k]!) if (seen[u] !== i) todo.push(u); }
+      for (const k of members) {
+        const w = P[k]!.spec.mass; m += w; mx += w * com[k]![0]; my += w * com[k]![1]; mv += w * vel[k]!;
+        for (const [low, x, y] of rests[k]!) if (low < 0 || seen[low] !== i) { l = Math.min(l, x); r = Math.max(r, x); ys += y; yn++; }
+      }
+      if (!yn) continue;
+      const h = Math.max(0.5, my / m - ys / yn), x = mx / m + (mv / m) / Math.sqrt(-this.P.gravity / h);
+      const d = Math.min(x - l, r - x), theta = (Math.atan2(d, h) * 180) / Math.PI;
+      // Losing one loose piece off the top is a nuisance. Losing half the stack is the run. Weight the reading to match.
+      const weight = 0.72 + 0.28 * Math.min(1, (m / total) * 2.5), danger = weight * Math.max(0, Math.min(1, 1 - theta / RULES.thetaRef));
+      if (danger > worst || (worst === 0 && theta < spare)) { worst = Math.max(worst, danger); spare = theta; dir = Math.sign(x - (l + r) / 2); cx = x; cl = l; cr = r; }
+    }
+    const b = this.balance, rate = worst > b.danger ? 0.4 : 0.07;
+    this.balance = { raw: worst, danger: b.danger + (worst - b.danger) * rate, dir: dir || b.dir, comX: cx, left: cl, right: cr, spare, supportedTop: top };
+    if (!this.over) { this.watchAlarm(); this.watchCollapse(top); }
+    if (this.held && this.tick - this.heldAt > 1) this.place();
+  }
+  private isWing(p: Piece, c: RAPIER.Collider): boolean { const i = p.colliders.indexOf(c); return i >= 0 && !!p.spec.parts[i]!.wing; }
+
+  private watchAlarm(): void {
+    const d = this.balance.danger;
+    if (this.level < 1 && d > RULES.alarmOn) this.raise(1);
+    if (this.level < 2 && d > RULES.criticalOn) this.raise(2);
+    if (this.level === 2 && d < RULES.criticalOff) this.level = 1;
+    if (this.level === 1 && d < RULES.alarmOff) this.level = 0;
+  }
+  private raise(level: 1 | 2): void { this.level = level; this.lastWarn.push(this.time); this.events.push({ type: 'alarm', level }); }
+
+  private watchCollapse(top: number): void {
+    if (this.ref < 0.3) return;
+    const drop = Math.max(RULES.collapseDropCm * CM, this.ref * RULES.collapseDropFraction);
+    this.below = top < this.ref - drop ? this.below + 4 / this.P.hz : 0;
+    if (this.below < 0.28) return;
+    this.below = 0;
+    const told = this.strikes + this.lastWarn.filter((t) => this.time - t < RULES.warnMemory).length;
+    this.events.push({ type: 'collapse' });
+    this.ref = top;
+    // Never lose without being told twice. A collapse that beat the warnings costs a strike, not the run.
+    if (told >= 2) this.finish('collapse'); else this.strike(null);
+  }
+
+  private lose(p: Piece): void {
+    p.lost = true;
+    p.body.setEnabledTranslations(true, true, true, true);
+    p.body.setEnabledRotations(true, true, true, true);
+    if (p === this.active) this.active = null;
+    if (!this.over) { if (!this.held) this.takeNext(); this.strike(p); }
+  }
+  private strike(p: Piece | null): void {
+    if (this.time - this.lastStrike < 2.2) return;   // several pieces going over together are one mistake
+    this.lastStrike = this.time;
+    this.strikes++; this.streak = 0; this.director.relief = true;
+    this.events.push({ type: 'strike', strikes: this.strikes, piece: p });
+    if (this.strikes >= RULES.strikes) this.finish('strikes');
+  }
+  private finish(reason: 'collapse' | 'strikes'): void {
+    if (this.over) return;
+    this.over = true; this.held = null;
+    this.events.push({ type: 'over', reason });
+    if (reason === 'collapse') for (const p of this.pieces) { p.body.setEnabledTranslations(true, true, true, true); p.body.setEnabledRotations(true, true, true, true); }
+  }
+
+  drain(): SimEvent[] { const e = this.events; this.events = []; return e; }
+  free(): void { this.world.free(); }
+}

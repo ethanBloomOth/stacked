@@ -1,0 +1,11 @@
+node_modules
+dist
+.wrangler
+.DS_Store
+*.local
+.env*
+# Licensed typeface: the full source TTF stays off the public repo. Only the woff2 subset ships.
+brand-src/Helvetica_Roman.ttf
+shots
+test-results
+asset-manifest.json

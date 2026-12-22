@@ -1,0 +1,97 @@
+import { CM, FRICTION } from './params';
+
+export type Kind = 'pad' | 'tampon' | 'liner';
+export type Quat = { x: number; y: number; z: number; w: number };
+export interface Part {
+  shape: 'box' | 'cyl' | 'cone';
+  half: [number, number, number];    // box half extents; cyl/cone use [radius, halfHeight, 0] along local Y
+  pos: [number, number, number];
+  rot: Quat;
+  friction: number;
+  share: number;                     // fraction of the piece's mass
+  wing?: boolean;
+}
+export interface Spec { kind: Kind; mass: number; parts: Part[]; poses: Quat[]; poseNames: string[]; reach: number }
+
+const I: Quat = { x: 0, y: 0, z: 0, w: 1 };
+export const axisAngle = (ax: 'x' | 'y' | 'z', deg: number): Quat => {
+  const h = (deg * Math.PI) / 360, s = Math.sin(h);
+  return { x: ax === 'x' ? s : 0, y: ax === 'y' ? s : 0, z: ax === 'z' ? s : 0, w: Math.cos(h) };
+};
+export const mul = (a: Quat, b: Quat): Quat => ({
+  x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+  y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+  z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+  w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+});
+export const rotate = (q: Quat, v: readonly [number, number, number]): [number, number, number] => {
+  const [x, y, z] = v, tx = 2 * (q.y * z - q.z * y), ty = 2 * (q.z * x - q.x * z), tz = 2 * (q.x * y - q.y * x);
+  return [x + q.w * tx + q.y * tz - q.z * ty, y + q.w * ty + q.z * tx - q.x * tz, z + q.w * tz + q.x * ty - q.y * tx];
+};
+
+/** Real measurements in centimetres. The visible models and the colliders are both built from these. */
+export const DIM = {
+  pad: { length: 24, core: 15, width: 6.5, span: 18, centre: 0.75, end: 0.42, rise: 0.4, wingLength: 7.4, wingThick: 0.26, wingDroop: 0.5 },
+  tampon: { barrel: 7, radius: 0.65, tip: 1.15, plunger: 2.5, plungerRadius: 0.5 },
+  liner: { length: 15, core: 9, width: 5.4, centre: 0.3, end: 0.24, rise: 0.14 },
+};
+
+/**
+ * A flat absorbent core with two ends that curve gently down and thin out, the way a real one sits.
+ * One box for the core means no joints under a column's foot. Local origin is the underside of the core.
+ */
+function sheet(length: number, core: number, width: number, centre: number, end: number, rise: number, friction: number, share: number): Part[] {
+  const L = length * CM, c = core * CM, w = (width * CM) / 2, h = rise * CM, tc = centre * CM, te = ((centre + 2 * end) / 3) * CM;
+  const run = (L - c) / 2, slope = Math.atan2(h, run), len = run / Math.cos(slope) + 0.02;
+  const parts: Part[] = [{ shape: 'box', half: [c / 2, tc / 2, w], pos: [0, tc / 2, 0], rot: I, friction, share: share * 0.64 }];
+  for (const s of [-1, 1]) {
+    // Hinge the end box on the core's top edge, just below it, so the top surface runs on without a lip.
+    const x = s * (c / 2 - 0.01), top = tc - 0.004, dx = (len / 2) * Math.cos(slope) - (te / 2) * Math.sin(slope), dy = (len / 2) * Math.sin(slope) + (te / 2) * Math.cos(slope);
+    parts.push({ shape: 'box', half: [len / 2, te / 2, w * 0.96], pos: [x + s * dx, top - dy, 0], rot: axisAngle('z', (-s * slope * 180) / Math.PI), friction, share: share * 0.18 });
+  }
+  return parts;
+}
+
+export function pad(d = DIM.pad): Spec {
+  const parts = sheet(d.length, d.core, d.width, d.centre, d.end, d.rise, FRICTION.pad, 0.9);
+  const reach = ((d.span - d.width) / 2) * CM, droop = Math.asin((d.wingDroop * CM) / reach), t = d.wingThick * CM;
+  for (const s of [-1, 1]) {
+    const zc = s * ((d.width * CM) / 2 + (reach / 2) * Math.cos(droop) - 0.01);
+    parts.push({ shape: 'box', half: [(d.wingLength * CM) / 2, t / 2, reach / 2], pos: [0, t / 2 - (reach / 2) * Math.sin(droop) + 0.004, zc], rot: axisAngle('x', (s * droop * 180) / Math.PI), friction: FRICTION.wing, share: 0.05, wing: true });
+  }
+  return { kind: 'pad', mass: 1, parts, poses: [I, axisAngle('y', 90)], poseNames: ['long', 'wings'], reach: 1.2 };
+}
+
+export function tampon(d = DIM.tampon): Spec {
+  const r = d.radius * CM, total = d.barrel + d.plunger, bottom = (-total / 2) * CM;
+  const plug = (d.plunger * CM) / 2, body = ((d.barrel - d.tip) * CM) / 2, tip = (d.tip * CM) / 2;
+  const f = FRICTION.tampon, parts: Part[] = [
+    // A box, not a cylinder: the plunger is narrower than the barrel so it never rolls, and a box foot gives four steady corners.
+    { shape: 'box', half: [d.plungerRadius * CM, plug, d.plungerRadius * CM], pos: [0, bottom + plug, 0], rot: I, friction: f, share: 0.2 },
+    { shape: 'cyl', half: [r, body, 0], pos: [0, bottom + plug * 2 + body, 0], rot: I, friction: f, share: 0.7 },
+    { shape: 'cone', half: [r * 0.97, tip, 0], pos: [0, bottom + plug * 2 + body * 2 + tip, 0], rot: I, friction: f, share: 0.1 },
+  ];
+  // Each step is one 90 degree turn: pointing at you (rolls), upright (hero), lying across (bridge).
+  return { kind: 'tampon', mass: 0.55, parts, poses: [axisAngle('x', 90), I, axisAngle('z', 90)], poseNames: ['roller', 'upright', 'bridge'], reach: 0.5 };
+}
+
+export function liner(d = DIM.liner): Spec {
+  return { kind: 'liner', mass: 0.2, parts: sheet(d.length, d.core, d.width, d.centre, d.end, d.rise, FRICTION.liner, 1), poses: [I, axisAngle('y', 90)], poseNames: ['long', 'across'], reach: 0.75 };
+}
+
+export const SPECS: Record<Kind, Spec> = { pad: pad(), tampon: tampon(), liner: liner() };
+
+/** Lowest and highest point of a piece in a given orientation, relative to its origin. */
+export function extents(spec: Spec, q: Quat): { lo: number; hi: number; left: number; right: number } {
+  let lo = Infinity, hi = -Infinity, left = Infinity, right = -Infinity;
+  for (const p of spec.parts) {
+    const c = rotate(q, p.pos), r = mul(q, p.rot);
+    const h: [number, number, number] = p.shape === 'box' ? p.half : [p.half[0], p.half[1], p.half[0]];
+    const ax = rotate(r, [1, 0, 0]), ay = rotate(r, [0, 1, 0]), az = rotate(r, [0, 0, 1]);
+    const round = p.shape !== 'box';
+    const ext = (i: 0 | 1) => (round ? Math.abs(ay[i]) * h[1] + h[0] * Math.sqrt(Math.max(0, 1 - ay[i] * ay[i])) : Math.abs(ax[i]) * h[0] + Math.abs(ay[i]) * h[1] + Math.abs(az[i]) * h[2]);
+    const ex = ext(0), ey = ext(1);
+    lo = Math.min(lo, c[1] - ey); hi = Math.max(hi, c[1] + ey); left = Math.min(left, c[0] - ex); right = Math.max(right, c[0] + ex);
+  }
+  return { lo, hi, left, right };
+}
