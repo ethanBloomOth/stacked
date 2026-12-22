@@ -7,7 +7,7 @@ export function rng(seed: number): () => number {
 export interface Deal { kind: Kind; pose: number; yaw: number }
 
 /** The piece mix is the difficulty curve: pads first, tampons more and more often with height, liners as relief. */
-export const MIX = { openers: 3, tamponBase: 0.17, tamponMax: 0.42, tamponFullAt: 110, liner: 0.08, linerRelief: 0.4, maxTamponRun: 3, pairChance: 0.82 };
+export const MIX = { openers: 5, tamponBase: 0.17, tamponMax: 0.42, tamponFullAt: 110, liner: 0.04, linerRelief: 0.25, maxTamponRun: 3, pairChance: 0.82, roller: 0.22, upright: 0.4 };
 
 export class Director {
   private history: Kind[] = [];
@@ -31,7 +31,7 @@ export class Director {
     this.relief &&= kind !== 'liner';
     h.push(kind);
     const q = this.rand();
-    const pose = kind === 'tampon' ? (q < 0.34 ? 0 : q < 0.67 ? 1 : 2) : kind === 'pad' ? (n >= MIX.openers && q < 0.22 ? 1 : 0) : 0;
+    const pose = kind === 'tampon' ? (q < MIX.roller ? 0 : q < MIX.roller + MIX.upright ? 1 : 2) : kind === 'pad' ? (n >= MIX.openers && q < 0.22 ? 1 : 0) : 0;
     return { kind, pose, yaw: (this.rand() - 0.5) * 6 };
   }
 }
