@@ -197,8 +197,9 @@ export class Pip {
       if (t < 0) { const c = Math.sin((this.hop / this.crouch) * Math.PI * 0.5); px = this.hx; py = this.hy - this.up0 * (1 - c); ground = this.hy; if (this.cut > 0) { py += (Math.min(this.hy, this.cut) - py) * c; ground = this.cut; } sx = this.sx0 + (1.17 - this.sx0) * c; sy = this.sy0 + (0.78 - this.sy0) * c; r = this.r0 + (this.tilt - this.r0) * c; }
       else if (t < 1) {
         this.up0 = 0;
-        const side = Math.sign(x - this.hx) || 1, arc = Math.abs(y - this.hy) * 0.25 + (this.tight ? 14 : 44) * u;
-        px = this.hx + (x - this.hx) * t * (2 - t); py = this.hy + (y - this.hy) * t - arc * 4 * t * (1 - t); ground = this.H * 2;
+        // Up to her ledge she goes across first. Down from it she drops first and swings in under the number.
+        const side = Math.sign(x - this.hx) || 1, down = this.tight && y - this.hy > 150, arc = down ? 26 * u : Math.abs(y - this.hy) * 0.25 + (this.tight ? 14 : 44) * u;
+        px = this.hx + (x - this.hx) * t * (down ? t : 2 - t); py = this.hy + (y - this.hy) * t - arc * 4 * t * (1 - t); ground = this.H * 2;
         const v = Math.abs(1 - 2 * t); sx = 1.03 - 0.13 * v; sy = 0.97 + 0.18 * v;
         r = this.flip ? -this.flip * 360 * t * t * (3 - 2 * t) : side * 15 * Math.sin(t * Math.PI * 2);
         if (t < (this.tight ? 0.4 : 0.7)) this.trail(dt, x - this.hx, y - this.hy);

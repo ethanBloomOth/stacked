@@ -1,5 +1,5 @@
 import type { Kind } from '../sim/pieces';
-import { BASELINE, Digits, lay, widest } from './digits';
+import { BASELINE, Digits, widest } from './digits';
 import { play, reduced } from './motion';
 
 const SEGMENTS = 21, DANGER = 13, HOT = 0.62, CRITICAL = 0.84;               // 13 / 21 is the 0.62 line
@@ -31,7 +31,7 @@ export class Hud {
 
   private W = 0; private H = 0; private top = 0; private bottom = 0; private size = 0; private meterHeight = 0;
   private scale = 1; private scaleTo = 1; private kick = 0; private vkick = 0; private awake = true;
-  private taken = 0; private lit = 0; private mood = 0; private danger = -1; private inOpacity = -1; private floor = 0; private rest = 0; private beside = 0; private hung = 0; private ledge = 0; private roof = 0; private clear = 0;
+  private taken = 0; private lit = 0; private mood = 0; private danger = -1; private inOpacity = -1; private floor = 0; private beside = 0; private hung = 0; private ledge = 0; private roof = 0; private clear = 0;
   private bestCm = 0; private bestSeen: boolean | null = null; private beaten = false;
 
   constructor(host: HTMLElement) {
@@ -89,7 +89,8 @@ export class Hud {
   bonus(cm: number): void {
     this.vkick += 3.4; this.awake = true;
     this.plus.textContent = `+${cm}`;
-    this.rest = lay(this.digits.value).width * this.size * this.scaleTo + 9; this.beside = 0; this.hung = 1; this.clear = this.rest + MARGIN + 44 > this.W - CARD ? performance.now() + 1000 : 0;
+    this.beside = 0;
+    this.hung = widest(this.digits.value) * this.size * this.scaleTo + 9 + MARGIN + 44 > this.W - CARD ? 1 : 0; this.clear = this.hung ? performance.now() + 1000 : 0;
     play(this.plus, [{ opacity: 0, transform: 'translateY(14px) scale(.6)' }, { opacity: 1, transform: 'translateY(-1px) scale(1.12)', offset: 0.16 }, { opacity: 1, transform: 'none', offset: 0.26 }, { opacity: 1, transform: 'none', offset: 0.7 }, { opacity: 0, transform: 'translate(-26px,0) scale(.7)' }], 1100, 'linear');
   }
   next(kind: Kind, pose: number): void {
@@ -171,7 +172,6 @@ export class Hud {
     // eased back in as it narrows. While there is no room for it there, it hangs beside the strikes.
     const edge = this.digits.right * px * s + 9, ease = this.awake ? 1 - Math.exp(-dt * 22) : 1;
     this.beside += (edge - this.beside) * (edge > this.beside ? 1 : ease);
-    this.hung += ((Math.max(this.beside, this.rest) + MARGIN + 44 > this.W - CARD ? 1 : 0) - this.hung) * ease;
     this.plus.style.translate = `${(this.beside + (BESIDE - this.beside) * this.hung).toFixed(2)}px ${(foot + this.hung * (UNDER + ROW - 3)).toFixed(2)}px`;
     this.floor = this.top + TOP + foot + UNDER + ROW + 11;
   }
