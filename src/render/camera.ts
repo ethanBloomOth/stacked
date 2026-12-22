@@ -1,44 +1,128 @@
 import * as THREE from 'three';
+import { BASE, RULES } from '../sim/params';
+import { FRONT } from './fx';
 import type { Stage } from './stage';
 
-/** Follows the stack top on a spring: a little late, a little past, then still. Sways with real instability. */
-export class Rig {
-  yaw = 0.3; pitch = 0.15;
-  readonly look = new THREE.Vector3(0, 1.2, 0);
-  private y = 1.2; private vy = 0;
-  private w = 4.4; private vw = 0;
-  private roll = 0; private sway = 0; private t = 0;
-  private kick = 0; private vkick = 0; private shake = 0;
-  span = 4.4;                        // world units visible across the screen at the stack
+export type Shot = 'title' | 'play' | 'fall';
+interface Pose { x: number; y: number; w: number; yaw: number; pitch: number; fov: number }
+const pose = (): Pose => ({ x: 0, y: 0, w: 4.4, yaw: 0.3, pitch: 0.15, fov: 24 });
 
-  constructor(private stage: Stage) {}
-  /** The view is asked to put `top` a fixed way up the screen and show `span` units across. */
-  update(dt: number, top: number, spanTo: number, danger: number, dir: number, stiff = 26): void {
-    const s = this.stage, tall = s.height / s.width;
-    const c = 2 * Math.sqrt(stiff) * 0.74; // under-damped on purpose: that is the overshoot
-    this.vw += ((spanTo - this.w) * 9 - this.vw * 6) * dt; this.w += this.vw * dt;
-    this.span = this.w;
-    const high = this.w * tall, want = top + 0.5 - high * 0.5 + high * 0.44;
-    this.vy += ((want - this.y) * stiff - this.vy * c) * dt; this.y += this.vy * dt;
-    this.vkick += (-this.kick * 420 - this.vkick * 22) * dt; this.kick += this.vkick * dt;
-    this.t += dt; this.shake *= Math.exp(-dt * 5);
-    const d = Math.max(0, danger - 0.35) / 0.65;
-    this.sway += (d - this.sway) * Math.min(1, dt * 3);
-    const osc = Math.sin(this.t * 2.1) * 0.6 + Math.sin(this.t * 3.7 + 1) * 0.4;
-    this.roll += ((dir * 0.012 + osc * 0.016) * this.sway - this.roll) * Math.min(1, dt * 5);
-    const jx = Math.sin(this.t * 71) * this.shake * 0.05, jy = Math.cos(this.t * 83) * this.shake * 0.05;
-    const dist = this.w / (2 * Math.tan((s.camera.fov * Math.PI) / 360) * s.camera.aspect);
-    this.look.set(jx + osc * this.sway * 0.035, this.y + this.kick + jy, 0);
-    const yaw = this.yaw + this.roll * 0.8, cp = Math.cos(this.pitch);
-    s.camera.position.set(this.look.x + Math.sin(yaw) * cp * dist, this.look.y + Math.sin(this.pitch) * dist, Math.cos(yaw) * cp * dist);
-    s.camera.up.set(Math.sin(this.roll), Math.cos(this.roll), 0);
-    s.camera.lookAt(this.look);
-    s.camera.far = dist + 40; s.camera.near = Math.max(1, dist - 14);
-    s.camera.updateProjectionMatrix();
+/** A damped spring solved exactly, so 30, 60 and 120 Hz all draw the same curve. */
+class Spring {
+  v = 0;
+  constructor(public x = 0) {}
+  to(target: number, dt: number, w: number, z: number): number {
+    const d = this.x - target, e = Math.exp(-Math.min(z, 1) * w * dt);
+    if (z >= 1) { const b = this.v + w * d; this.x = target + e * (d + b * dt); this.v = e * (b - w * (d + b * dt)); return this.x; }
+    const wd = w * Math.sqrt(1 - z * z), b = (this.v + z * w * d) / wd, c = Math.cos(wd * dt), s = Math.sin(wd * dt);
+    this.x = target + e * (d * c + b * s);
+    this.v = e * ((b * wd - z * w * d) * c - (d * wd + z * w * b) * s);
+    return this.x;
   }
-  thump(v: number): void { this.vkick -= v; }
+  set(x: number): void { this.x = x; this.v = 0; }
+}
+const ease = (dt: number, rate: number): number => 1 - Math.exp(-dt * rate);
+const smooth = (k: number): number => k * k * (3 - 2 * k);
+/** In and out with a small crouch before the move and a small overshoot after it. */
+const crane = (k: number): number => { const c = 0.95; return k < 0.5 ? ((2 * k) ** 2 * ((c + 1) * 2 * k - c)) / 2 : ((2 * k - 2) ** 2 * ((c + 1) * (2 * k - 2) + c) + 2) / 2; };
+
+const HEAD = RULES.hover + 0.95 + 0.1;   // stack top to the crown of the tallest thing that can be held
+const CROWN = 0.5;                       // where that crown sits, -1 to 1 up the screen: just under the height readout
+const BEAT = 0.34;                       // seconds the frame holds still before the camera goes down with a collapse
+
+/** Follows the stack top: a little late, a little past, then still. Sways only when the stack really does. */
+export class Rig {
+  readonly look = new THREE.Vector3();
+  shot: Shot = 'title';
+  /** Far edge of the held piece, signed. The view only slides across when that edge would leave the screen. */
+  hand = 0;
+  private calm = matchMedia('(prefers-reduced-motion: reduce)');
+  private now = pose(); private from = pose(); private live = pose();
+  private k = 1; private secs = 1; private wait = 0; private t = 0; private seen = 0;
+  private top = new Spring(); private wide = new Spring(4.4); private pan = new Spring(); private kick = new Spring(); private swell = new Spring(); private crest = new Spring();
+  private tension = 0; private roll = 0; private shake = 0; private shiver = 0;
+
+  constructor(private stage: Stage) { stage.camera.layers.enable(FRONT); }
+
+  /** Change shot. Whatever is on screen now is the start of the move, so nothing ever jumps. */
+  cut(shot: Shot, beat = 0): void {
+    Object.assign(this.from, this.now);
+    this.secs = shot === 'fall' ? 1.25 : this.shot === 'title' ? 1.1 : 0.85;
+    this.k = 0; this.wait = beat * BEAT; this.hand = 0; this.t = shot === 'title' ? 0 : this.t;
+    if (shot === 'fall') this.crest.set(this.seen);
+    if (shot === 'play') { this.seen = 0; this.top.set(0); this.wide.set(this.spanAt(0)); this.pan.set(0); this.tension = 0; }
+    this.shot = shot;
+  }
+  /** `top` is what to keep in frame: the stack top in play, the highest thing still in the air in a fall. */
+  update(dt: number, top: number, danger: number, dir: number): void {
+    const s = this.stage, tall = s.height / s.width, still = this.calm.matches ? 0.06 : 1;
+    this.t += dt;
+    if (this.shot === 'title') this.title(tall, still); else if (this.shot === 'play') this.play(dt, top, still); else this.fall(dt, top, tall);
+
+    const held = Math.min(dt, this.wait);
+    this.wait -= held; this.from.w *= Math.exp(-held * 0.09 * still); this.k = Math.min(1, this.k + (dt - held) / this.secs);
+    const n = this.now, a = this.from, b = this.live, turn = smooth(this.k), move = still < 1 || this.shot === 'fall' ? turn : crane(this.k);
+    n.x = a.x + (b.x - a.x) * turn; n.y = a.y + (b.y - a.y) * move; n.w = a.w + (b.w - a.w) * turn;
+    n.yaw = a.yaw + (b.yaw - a.yaw) * turn; n.pitch = a.pitch + (b.pitch - a.pitch) * turn; n.fov = a.fov + (b.fov - a.fov) * turn;
+
+    // Real instability leans the horizon against the fall and lets the frame breathe. Past critical it shivers.
+    const d = Math.max(0, danger - 0.35) / 0.65, u = this.t;
+    this.tension += (d - this.tension) * ease(dt, d > this.tension ? 3 : 1.4);
+    this.roll += (dir * 0.013 * this.tension - this.roll) * ease(dt, 2.6);
+    this.shiver += (Math.max(0, danger - 0.78) * 4.5 - this.shiver) * ease(dt, 7);
+    this.shake *= Math.exp(-dt * 4.6);
+    const breath = (Math.sin(u * 1.9) * 0.62 + Math.sin(u * 3.3 + 1) * 0.38) * this.tension * still, jolt = (this.shake * 0.075 + this.shiver * 0.011) * still * (n.w / 4.4);
+    const jx = (Math.sin(u * 67) + Math.sin(u * 43 + 2)) * 0.5 * jolt, jy = (Math.cos(u * 59) + Math.sin(u * 37 + 1)) * 0.5 * jolt;
+    const kick = this.kick.to(0, dt, 21, 0.45) * still * (n.w / 4.4), roll = this.roll * still + breath * 0.011 + jx * 0.06;
+
+    const c = s.camera, w = n.w * (1 - this.tension * 0.045 * still - kick * 0.1), yaw = n.yaw + breath * 0.014, cp = Math.cos(n.pitch);
+    const dist = w / (2 * Math.tan((n.fov * Math.PI) / 360) * c.aspect);
+    this.look.set(n.x + jx + breath * 0.045, n.y + kick + jy, 0);
+    c.position.set(this.look.x + Math.sin(yaw) * cp * dist, this.look.y + Math.sin(n.pitch) * dist, Math.cos(yaw) * cp * dist);
+    c.up.set(Math.sin(roll), Math.cos(roll), 0);
+    c.lookAt(this.look);
+    c.fov = n.fov; c.far = dist + 40; c.near = Math.max(1, dist - 14);
+    c.updateProjectionMatrix();
+  }
+  /** The whole machine, seen from about knee height. It drifts a hair so the screen is never dead. */
+  private title(tall: number, still: number): void {
+    const p = this.live;
+    p.w = Math.max(4.9, 8.9 / tall); p.fov = 24; p.pitch = -0.06; p.x = 0;
+    p.yaw = 0.37 + Math.sin(this.t * 0.4) * 0.035 * still; p.y = -1.65 + Math.sin(this.t * 0.55 + 1) * 0.03 * still;
+  }
+  private play(dt: number, top: number, still: number): void {
+    // A contact flickering out for a tick is not the stack getting shorter.
+    this.seen = top > this.seen ? top : this.seen + (top - this.seen) * ease(dt, 3.5);
+    const p = this.live, z = still < 1 ? 1 : 0.7, h = this.top.to(this.seen, dt, 5.4, z), high = 1 - Math.exp(-Math.max(0, h) / 6);
+    this.swell.to(0, dt, 2.3, 0.85);
+    p.w = this.wide.to(this.spanAt(this.seen), dt, 2.8, 0.9) * (1 + this.swell.x * 0.16 * still);
+    // Longer legs, wider lens, a touch more downward: the higher it gets, the further the machine drops away beneath it.
+    p.fov = 24 + 9 * high; p.pitch = 0.15 + 0.035 * high; p.yaw = 0.3 - 0.05 * this.tension * high;
+    const over = Math.max(0, Math.abs(this.hand) - p.w * 0.47);
+    p.x = this.pan.to(Math.sign(this.hand) * over, dt, 7, 1);
+    p.y = this.crownAt(h + HEAD, p) + this.swell.x * 0.35 * still;
+  }
+  /** Pull back until the whole drop fits, then go down with it, late, so the pieces leave the camera behind. */
+  private fall(dt: number, top: number, tall: number): void {
+    const p = this.live, hi = 0.7 + Math.max(1.4, this.wait > 0 ? this.crest.x : this.crest.to(top, dt, 3.1, 1)), need = (hi + BASE.height + 0.5) / ((1 + CROWN) / 2);
+    p.w = Math.min(10.5, Math.max(7.2, need / tall));
+    p.fov = 26; p.pitch = 0.1; p.yaw = 0.27; p.x = 0;
+    p.y = this.crownAt(hi, p) + Math.max(0, p.w * tall - need) * 0.4;
+  }
+  private spanAt(top: number): number { return 4.35 + 1.75 * (1 - Math.exp(-top / 7.5)); }
+  /** Look height that puts world height `y` exactly at CROWN, perspective included. */
+  private crownAt(y: number, p: Pose): number {
+    const t = CROWN * Math.tan((p.fov * Math.PI) / 360), dist = p.w / (2 * Math.tan((p.fov * Math.PI) / 360) * this.stage.camera.aspect);
+    return y - (t * dist) / (Math.cos(p.pitch) + t * Math.sin(p.pitch));
+  }
+  /** A landing. 1 is a pad from full height; the frame dips with the stack and comes back. */
+  thump(v: number): void { this.kick.v += v * 2.3; }
   rattle(v: number): void { this.shake = Math.max(this.shake, v); }
-  snap(top: number, span: number): void { this.w = span; this.vw = 0; this.y = top + 0.5 - span * (this.stage.height / this.stage.width) * 0.06; this.vy = 0; }
+  /** One slow swell back and up, for the moment the wall ends. */
+  lift(): void { this.swell.v += 4.6; }
+  /** Finish any move at once. */
+  snap(): void { this.k = 1; this.wait = 0; }
+  get span(): number { return this.now.w; }
   /** World units along x for one CSS pixel of thumb travel. */
-  get perPixel(): number { return this.w / this.stage.width / Math.cos(this.yaw); }
+  get perPixel(): number { return this.now.w / this.stage.width / Math.cos(this.now.yaw); }
 }
