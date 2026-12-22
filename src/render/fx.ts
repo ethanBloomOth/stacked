@@ -263,8 +263,8 @@ export function sure(p: Piece, worst: number, lean: number): boolean {
 export const HOP = 0.085;
 /** How a piece differs from a falling brick, `q` of the way down: it floats, rocks and slides, and is back on the true line as it lands. */
 const FLOAT: Record<Kind, number> = { pad: 0, tampon: -0.05, liner: 0.17 };
-/** How much higher products.ts holds a piece than it hangs in the simulation: an upright tampon, clear of its own landing outline. The fall gives it back evenly. */
-export const hoist = (p: { kind: Kind; pose: number }): number => (p.kind === 'tampon' && p.pose === 1 ? 0.25 : 0);
+/** An upright tampon is held this much higher than it hangs in the simulation, or its plunger would hide inside its own landing outline. The fall gives it back evenly. */
+export const HOIST = 0.25, hoist = (p: { kind: Kind; pose: number }): number => (p.kind === 'tampon' && p.pose === 1 ? HOIST : 0);
 export const glide = { x: 0, y: 0, turn: 0 };
 export function falling(p: { kind: Kind; pose: number }, q: number): typeof glide {
   const kind = p.kind, t = clamp((Math.sqrt(0.021 + Math.max(0, q)) - 0.145) / 0.865, 0, 1), arc = Math.sin((kind === 'liner' ? t ** 1.5 : t) * 3.1416), rock = kind === 'liner' ? Math.sin(t * 6.2832) * arc : 0;   // t: the share of the fall's time that has gone
