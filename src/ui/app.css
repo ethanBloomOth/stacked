@@ -127,9 +127,9 @@ button{position:relative;pointer-events:auto;touch-action:manipulation}
 .how b{color:var(--ink)}
 .title .quiet{margin:-14px 0}
 .sound{padding-right:0;text-align:right}
-/* Not before the loading screen is out of the way, which takes .3s: nothing crosses the lockup, and no words cross other words. */
-.title .top{animation:sink .5s var(--weight) backwards .3s}
-.title .low{animation:rise .5s var(--weight) backwards .3s}
+/* The loading screen goes up in front of these. The button comes up under its bottom edge, and the headline has settled by the time that edge gets to it. */
+.title .top{animation:sink .5s var(--weight) backwards .24s}
+.title .low{animation:rise .5s var(--weight) backwards .18s}
 @keyframes sink{from{transform:translateY(-46px);opacity:0}}
 @keyframes rise{from{transform:translateY(60px);opacity:0}}
 .title.gone::before{opacity:0}

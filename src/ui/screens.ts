@@ -22,13 +22,13 @@ export class Screens {
 
   constructor(private host: HTMLElement) {}
 
-  /** The loading screen steps aside and the room is simply there behind it. Returns exactly how its Pip was standing, so the real one takes over mid-breath. */
+  /** The loading screen goes up like a roller door and the room is simply there behind it. Returns exactly how its Pip was standing, so the real one takes over mid-breath. */
   reveal(): Stance {
     const boot = document.getElementById('boot')!, her = boot.querySelector<HTMLElement>('.pip')!, floor = boot.querySelector('.track')!.getBoundingClientRect();
     const m = new DOMMatrix(getComputedStyle(her).transform), size = her.offsetWidth;
     const stance = { el: her, x: floor.right + 14 - size * 0.46 + m.e, y: floor.top, up: -m.f, tilt: Math.atan2(m.b, m.a) * (180 / Math.PI), w: size * Math.hypot(m.a, m.b), h: size * Math.hypot(m.c, m.d) };
     boot.classList.add('gone');
-    setTimeout(() => boot.remove(), reduced() ? 0 : 440);
+    setTimeout(() => boot.remove(), reduced() ? 0 : 560);
     return stance;
   }
 
