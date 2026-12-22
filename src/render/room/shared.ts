@@ -30,7 +30,7 @@ export const clocks = { uTime: { value: 0 }, uAlt: { value: 0 }, uTop: { value: 
 /** The wall comes down, now. The camera calls this as it pulls back for the milestone, so the two are one moment. */
 export const letGo = (): void => { clocks.uGone.value ||= 1e-3; };
 
-const v3 = (v: THREE.Vector3): string => `vec3(${v.x.toFixed(4)}, ${v.y.toFixed(4)}, ${v.z.toFixed(4)})`;
+export const v3 = (v: THREE.Vector3): string => `vec3(${v.x.toFixed(4)}, ${v.y.toFixed(4)}, ${v.z.toFixed(4)})`;
 const f = (n: number): string => n.toFixed(4);
 
 /** Helpers every shader here leans on. Colours are the palette in linear light. */
@@ -87,7 +87,7 @@ vec3 screenColour(vec2 p, float g) {
 
 
 /** One look into the key light's shadow map. Three declares the map itself in its own materials. */
-const LIT_AT = /* glsl */`
+export const LIT_AT = /* glsl */`
 #if NUM_DIR_LIGHT_SHADOWS > 0
   #ifdef SHADOWMAP_TYPE_PCF
   float litAt(vec3 p) { return texture(directionalShadowMap[0], p); }

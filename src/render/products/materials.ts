@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CM } from '../../sim/params';
 import { DIM, type Kind } from '../../sim/pieces';
+import { KEY, LAMP, LIT_AT, v3 } from '../room/shared';
 import { CORD, FLAT } from './soft';
 
 /** Shared by every product shader, so the picture and its shadow always bend together. */
@@ -104,6 +105,44 @@ vec3 shelter(float open) { return mix(NOOK, vec3(1.0), open); }
 vec3 ambient(vec3 n) { return mix(GROUND, SKY, dot(n, normalize(viewMatrix[1].xyz)) * 0.5 + 0.5) * (0.70 + 0.45 * saturate(dot(n, FILL))); }
 `;
 
+/**
+ * The key light's shadow on white. Where two sheets touch, the faint light that leaks in between is cut off, so the edge is one clean line.
+ * From whatever hangs higher the edge is soft, and draws tight as it comes down: see how high that is, then blur by as much. In the clear, or
+ * deep in shade, six looks settle it. The looks keep still from pixel to pixel, for noise shows on white and crawls when the view moves.
+ */
+const SHADE = /* glsl */`${LIT_AT}
+#if NUM_DIR_LIGHT_SHADOWS > 0
+float shade(vec4 c, vec3 n, float touching) {
+  const vec3 ACROSS = ${v3(LAMP.right)} * ${f(LAMP.halfW * 2)}, UP = ${v3(LAMP.up)} * ${f(LAMP.halfH * 2)}, KEY = ${v3(KEY)};
+  const float UNIT = ${f(1 / (LAMP.far - LAMP.near))};
+  touching = smoothstep(0.55, 1.0, touching);
+  vec3 p = c.xyz / c.w;
+  vec2 e = min(p.xy, 1.0 - p.xy), slope = vec2(dot(n, ACROSS), dot(n, UP)) * UNIT / max(dot(n, KEY), 0.35);
+  if (min(e.x, e.y) <= 0.0 || p.z >= 1.0 || dot(n, KEY) < -0.3) return touching;
+  float hit = 0.0, high = 0.0, s = 0.0;
+  p.z -= 0.0004;
+  vec3 at[6];
+  for (int i = 0; i < 6; i++) {
+    float k = float(i) + 0.5, a = k * 2.39996;
+    vec2 o = vec2(cos(a), sin(a) * 0.52) * sqrt(k / 6.0) * 0.024;
+    at[i] = p + vec3(o, dot(o, slope) - 0.10 * UNIT);
+    hit += 1.0 - litAt(at[i]);
+  }
+  if (hit <= 0.0) return touching;
+  if (hit > 5.99) return 0.0;
+  for (int i = 0; i < 6; i++) high += 2.0 - litAt(at[i] - vec3(0.0, 0.0, 0.12 * UNIT)) - litAt(at[i] - vec3(0.0, 0.0, 0.5 * UNIT));
+  high = min(high / (hit * 2.0), 1.0);
+  float spread = mix(0.007, 0.024, high);
+  for (int i = 0; i < 12; i++) {
+    float k = float(i) + 0.5, a = k * 2.39996;
+    vec2 o = vec2(cos(a), sin(a) * 0.52) * sqrt(k / 12.0) * spread;
+    s += litAt(p + vec3(o, dot(o, slope)));
+  }
+  return mix(touching, mix(1.0, smoothstep(0.08, 0.98, s / 12.0), smoothstep(0.0, 0.06, min(e.x, e.y))), smoothstep(0.0, 0.7, hit));
+}
+#endif
+`;
+
 type Shader = Parameters<THREE.Material['onBeforeCompile']>[0];
 const use = (s: Shader, find: string, text: string): void => { s.vertexShader = s.vertexShader.replace(find, text); };
 /** Bends the drawn mesh. `pars` and `main` carry what the fragment side needs across. */
@@ -141,8 +180,6 @@ export function cotton(kind: 'pad' | 'liner', relief: THREE.Texture, print = fal
         uniform sampler2D uRelief; uniform vec2 uKeep, uWide; uniform float uHalf; centroid varying vec2 vMap; centroid varying float vHigh, vAlong, vAcross; centroid varying vec4 vKit; flat varying vec3 vX, vZ; flat varying vec4 vOver, vRoof; flat varying float vSeal; float open, press, near, under;
         // White layers light each other: in shade a cushion gets this much more than the room alone gives. Film lets it through instead.
         const vec3 BOUNCE = vec3(1.42, 1.45, 1.42);
-        /* A shadow falling on white: the faint light that leaks in where two sheets touch is cut off, so the edge is one clean line. */
-        float firm(float s) { return smoothstep(0.55, 1.0, s); }
         float across(float from, float to) { return saturate((vAcross - from) * 9.0) * saturate((to - vAcross) * 9.0); }
         const vec3 BARE = vec3(0.595, 0.568, 0.615), BACKED = vec3(0.735, 0.715, 0.750), PRESSED = vec3(0.440, 0.425, 0.437);`)
       .replace('#include <normal_fragment_maps>', `
@@ -167,7 +204,8 @@ export function cotton(kind: 'pad' | 'liner', relief: THREE.Texture, print = fal
         under = vSeal * (1.0 - vKit.y) * mix(across(vOver.y, vRoof.y), vAlong > 0.0 ? across(vOver.z, vRoof.z) : across(vOver.x, vRoof.x), smoothstep(0.30, 0.62, abs(vAlong)))
           * saturate(saturate((vAlong - vOver.w) * 8.0) + saturate((vRoof.w - vAlong) * 8.0) - step(vOver.w, vRoof.w));
         open *= (1.0 - under * (0.12 + 0.78 * smoothstep(0.5, 0.86, vHigh))) * (1.0 - 0.45 * (1.0 - vKit.y) * level * (1.0 - smoothstep(0.15, 0.6, vHigh)));`)
-      .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace(/(getShadow\( directional[^;]+) : 1\.0;/, 'firm($1) : 1.0;'))
+      .replace('#include <shadowmap_pars_fragment>', `#include <shadowmap_pars_fragment>\n${SHADE}`)
+      .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace(/(getShadow\( directional[^;]+) : 1\.0;/, 'shade(vDirectionalShadowCoord[ i ], inverseTransformDirection(normalize(vNormal), viewMatrix), $1) : 1.0;'))
       .replace('#include <lights_lambert_pars_fragment>', `
         varying vec3 vViewPosition;
         struct LambertMaterial { vec3 diffuseColor; float specularStrength; };
