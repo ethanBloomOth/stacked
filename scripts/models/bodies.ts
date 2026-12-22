@@ -83,23 +83,27 @@ export function buildLiner(): Sculpt {
 }
 
 const SIDES = 24, PETALS = 6;
+/** A real applicator ends in a blunt dome, nearly a half ball. Shaped as a superellipse: how tall it is, and how square. */
+const DOME = { height: 0.8, power: 2.5 };
 const CORD = { length: 6.8, radius: 0.125, sides: 6 };
 /** Rings of the string, each [distance along it, thickness against the plain cord]: a knot, then a tuft that opens out. */
 const KNOT: V2[] = [[5.75, 1], [5.86, 1.55], [5.98, 2.15], [6.12, 2.2], [6.23, 1.6], [6.32, 0.95], [6.5, 1.3], [6.8, 1.9]];
 export function buildTampon(): Sculpt {
-  const m = new Sculpt(), D = DIM.tampon, R = D.radius, foot = -(D.barrel + D.plunger) / 2, base = foot + D.plunger, shoulder = base + D.barrel - D.tip - 0.12, crown = base + D.barrel, F = D.plungerRadius;
+  const m = new Sculpt(), D = DIM.tampon, R = D.radius, foot = -(D.barrel + D.plunger) / 2, base = foot + D.plunger, crown = base + D.barrel, shoulder = crown - DOME.height, F = D.plungerRadius;
   // [radius, height, doubled sides]. Starts deep inside the plunger's open end and finishes at the crown.
   const line: Array<[number, number, boolean?]> = [[0, foot + 0.9], [0.27, foot + 0.9], [0.34, foot + 0.16], [0.46, foot + 0.02], [0.53, foot], [F - 0.02, foot + 0.02, true], [F, foot + 0.06, true], [F, foot + 0.17, true], [F - 0.03, foot + 0.215, true], [0.47, foot + 0.29], [0.4, foot + 0.46], [0.365, foot + 0.75], [0.355, foot + 1.3], [0.355, base + 0.02],
-    [0.62, base + 0.02], [R + 0.02, base], [R + 0.055, base + 0.05, true], [R + 0.055, base + 0.13, true], [R + 0.01, base + 0.2], [0.66, base + 0.34]];
-  for (let k = 0; k < 4; k++) { const y = base + 0.62 + k * 0.33; line.push([0.655, y - 0.12], [0.705, y], [0.655, y + 0.12]); }
-  line.push([0.655, base + 1.86], [0.7, base + 1.93], [R, base + 2.02], [R, shoulder]);
-  for (const t of [0.16, 0.33, 0.49, 0.64, 0.78, 0.89, 0.96]) line.push([R * Math.cos((t * Math.PI) / 2) ** 0.92, shoulder + (crown - shoulder) * Math.sin((t * Math.PI) / 2)]);
+    [0.62, base + 0.02], [R + 0.02, base], [R + 0.055, base + 0.05, true], [R + 0.055, base + 0.13, true], [R + 0.01, base + 0.2], [0.66, base + 0.36]];
+  for (let k = 0; k < 4; k++) { const y = base + 0.62 + k * 0.33; line.push([0.655, y - 0.165], [0.7, y - 0.06], [0.7, y + 0.06]); }
+  line.push([0.655, base + 1.785], [0.7, base + 1.93], [R, base + 2.02], [R, shoulder]);
+  // Each ring turns the surface by the same angle, so the points gather where the dome bends.
+  for (let k = 1; k < 8; k++) { const { height: h, power: n } = DOME, q = ((Math.tan((k * Math.PI) / 16) * h) / R) ** (1 / (n - 1)), r = (1 + q ** n) ** (-1 / n); line.push([R * r, shoulder + h * q * r]); }
 
-  const seg = line.map((p, i) => { const q = line[i + 1] ?? [0, crown]; return norm([q[1] - p[1], p[0] - q[0], 0]); });
+  // Longer stretches count for more, so the straight barrel stays dead straight in the light.
+  const seg = line.map(([r, y], i): V3 => { const [q, z] = line[i + 1] ?? [0, crown]; return [z - y, r - q, 0]; }), unit = seg.map(norm);
   let prev: number[] | null = null;
   line.forEach(([r, y, fine], i) => {
-    const a = seg[Math.max(0, i - 1)]!, b = seg[i]!, crease = i > 0 && a[0] * b[0] + a[1] * b[1] < 0.55, sides = fine ? SIDES * 2 : SIDES;
-    for (const n of crease ? [a, b] : [norm([a[0] + b[0], a[1] + b[1], 0])]) {
+    const j = Math.max(0, i - 1), a = unit[j]!, b = unit[i]!, crease = i > 0 && a[0] * b[0] + a[1] * b[1] < 0.55, sides = fine ? SIDES * 2 : SIDES;
+    for (const n of crease ? [a, b] : [norm([seg[j]![0] + seg[i]![0], seg[j]![1] + seg[i]![1], 0])]) {
       const row = Array.from({ length: sides }, (_, k) => {
         const th = (k / sides) * Math.PI * 2, slit = k % (sides / PETALS) === 0 ? 1 : 0, dent = 1 - 0.022 * slit * smooth(shoulder, crown - 0.15, y), c = Math.cos(th), s = Math.sin(th);
         return m.add([r * dent * c, y, r * dent * s], [n[0] * c, n[1], n[0] * s], [0, 0], [1, 0, 0, 0]);

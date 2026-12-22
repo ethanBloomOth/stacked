@@ -24,9 +24,12 @@ const SHOTS = {
   'liner-game': { kind: 'liner', yaw: 0.3, pitch: 0.15, span: 1.8, w: 1400, h: 400 },
 };
 // Film over film and film over cushions, where wings used to cut through. film.ts measures the same layouts.
-const P = (x, pose = 0) => ['pad', x, pose], T = (x, pose = 2) => ['tampon', x, pose];
+const P = (x, pose = 0) => ['pad', x, pose], T = (x, pose = 2) => ['tampon', x, pose], L = (x, pose = 0) => ['liner', x, pose];
 const LAYERS = { bridge: [P(-0.4, 1), P(0.4, 1), P(0)], turn: [P(-0.4, 1), P(0.4, 1)], tilt: [T(0), P(0.1), P(-0.05)], cross: [P(0, 1), P(0), P(0, 1), P(0)] };
 for (const [name, stack] of Object.entries(LAYERS)) for (const [view, yaw, pitch] of [['game', 0.3, 0.15], ['above', 0.3, 0.7]]) SHOTS[`stack-${name}-${view}`] = { kind: 'pad', stack, yaw, pitch, w: 1400, h: view === 'game' ? 600 : 1000 };
+// Where the string goes when a tampon stands in the middle of something, near an edge, lies down, or points away.
+const STRINGS = { pad: [P(0), T(0, 1)], liner: [L(0), T(0, 1)], turned: [P(0, 1), T(0, 1)], edge: [P(0), T(-0.5, 1), T(0.5, 1)], lying: [P(0), T(0)], rolling: [P(0), T(0, 0)] };
+for (const [name, stack] of Object.entries(STRINGS)) for (const [view, yaw, pitch] of [['front', 0.3, 0.15], ['side', 1.1, 0.08]]) SHOTS[`string-${name}-${view}`] = { kind: 'pad', stack, yaw, pitch, span: 1.5, at: [0, 0.15, 0.15], w: 1400, h: 700 };
 const browser = await chromium.launch({ channel: 'chromium', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] }), page = await browser.newPage({ viewport: { width: 1400, height: 1100 } });
 page.on('console', (m) => { if (!/vite/.test(m.text())) console.log('CONSOLE', m.text().slice(0, 1500)); });
 page.on('pageerror', (e) => console.log('ERROR', e.message));

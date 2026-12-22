@@ -24,10 +24,11 @@ function planes(kind: 'pad' | 'liner') {
 function sheet(kind: 'pad' | 'liner', loop: Loop, channels: Sheet['channels'], flange: number, lip: number, shoulder: number, droop: number): Sheet {
   const c = planes(kind), wing = kind === 'pad';
   const topAt = (x: number): number => softMin(c.full, c.top(x), 0.12), bottomAt = (x: number): number => softMin(0, c.bottom(x), 0.12);
+  // Where a wing leaves, the edge lifts in one shallow ramp: any steeper than the game camera looks down and it would fold out of sight.
   const under = (x: number, z: number): number => {
     const e = clamp(1 - loop.depth(x, z) / flange, 0, 1.25), side = 1 - smooth(DIM[kind].length * 0.32, DIM[kind].length * 0.46, Math.abs(x));
     const limp = (0.022 - droop + 0.022 * Math.sin(x * 1.9 + (z > 0 ? 0.4 : 2.1))) * side;
-    return bottomAt(x) + e ** 1.6 * (wing ? lerp(limp, 0.12, 1 - smooth(3.9, 5.6, Math.abs(x))) : limp);
+    return bottomAt(x) + lerp(limp * e ** 1.6, 0.08 * e ** 1.1, wing ? 1 - smooth(3.9, 5.6, Math.abs(x)) : 0);
   };
   const over = (x: number, z: number): number => {
     const d = loop.depth(x, z) - flange, y = under(x, z) + lip;
@@ -53,9 +54,12 @@ export function wingEdge(count: number): V2[] {
   const half: [number, number, number][] = [...[WING.root, 4.7].map((x): [number, number, number] => [x, brim(x), 0]), [3.96, brim(3.96), 0.95], [3.5, 5.9, 9], [2.78, 7.86, 1.75]];
   return spread(relaxed(rounded([...half.map(([x, y, r]): [number, number, number] => [-x, y, r]), [0, 8.24, 12], ...half.reverse()]), 180), count, 20);
 }
-/** Middle of the film's thickness. It leaves the pad's edge and settles onto the collider's mid-plane with a slight wave. */
+/**
+ * Middle of the film's thickness. It leaves the pad's edge and settles onto the collider's mid-plane with a slight wave.
+ * The wave dies away towards the sides so each corner reads as one round curve, and the far wing, seen edge-on, has half as much.
+ */
 export function wingMid(x: number, z: number): number {
-  const v = clamp((Math.abs(z) - WING.rootZ) / (WING.tipZ - WING.rootZ)), s = z > 0 ? 0 : 2.4;
+  const v = clamp((Math.abs(z) - WING.rootZ) / (WING.tipZ - WING.rootZ)), s = z > 0 ? 0 : 2.4, calm = smooth(0, 1, lerp(3.9, 2.9, v) - Math.abs(x)) * (z > 0 ? 1 : 0.5);
   const wave = 0.055 * Math.sin(x * 1.35 + s) + 0.035 * Math.sin(x * 2.9 + v * 2.2 + s * 1.7) + 0.02 * noise(x * 1.1 + s, z * 1.1);
-  return 0.165 + v * wave - 0.05 * v ** 4;
+  return 0.165 + v * calm * wave - 0.05 * v ** 4;
 }

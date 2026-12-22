@@ -68,6 +68,7 @@ export class Products {
   /** `alpha` blends the last two physics ticks. Returns true if anything on screen moved. */
   sync(pieces: Piece[], alpha: number, dt: number): boolean {
     this.dt = dt; uTime.value = (uTime.value + dt) % 1000;
+    this.look(pieces);
     let moved = false;
     for (const p of pieces) {
       let i = this.slot.get(p.id), s = this.softs.get(p.id);
@@ -88,7 +89,6 @@ export class Products {
       this.p.x += s.slip.x; this.p.y += s.slip.y;
       this.write(p.kind, i, s);
     }
-    this.look(pieces);
     for (const k of KINDS) this.batches[k].mesh.count = this.used[k];
     return moved;
   }
@@ -104,9 +104,9 @@ export class Products {
   private write(kind: Kind, i: number, s: Soft, size = 1): void {
     const b = this.batches[kind], t = s.trail;
     b.mesh.setMatrixAt(i, this.m.compose(this.p, this.q, this.s.setScalar(size))); b.mesh.instanceMatrix.needsUpdate = true;
-    if (kind === 'tampon') { b.soft.setXYZW(i, s.sway[0].x, s.sway[1].x, s.drop.x, t[2].x); b.limp.setXYZ(i, t[0].x, t[1].x, t[3].x); }
-    else { b.soft.setXYZW(i, s.squash.x, s.load.x, s.bulge.x, s.flutter); b.limp.setXYZW(i, s.wings[0].x, s.wings[1].x, s.ends.x, s.phase); b.back.setXY(i, s.back[0].x, s.back[1].x); b.back.needsUpdate = true; }
-    b.soft.needsUpdate = b.limp.needsUpdate = true;
+    if (kind === 'tampon') { b.soft.setXYZW(i, s.sway[0].x, s.sway[1].x, s.drop.x, t[4].x); b.limp.setXYZW(i, t[0].x, t[1].x, t[2].x, t[3].x); b.back.setXY(i, t[5].x, t[6].x); }
+    else { b.soft.setXYZW(i, s.squash.x, s.load.x, s.bulge.x, s.flutter); b.limp.setXYZW(i, s.wings[0].x, s.wings[1].x, s.ends.x, s.phase); b.back.setXY(i, s.back[0].x, s.back[1].x); }
+    b.soft.needsUpdate = b.limp.needsUpdate = b.back.needsUpdate = true;
   }
   /**
    * The piece in the player's hand: drawn past the live count so it never collides with a real slot. A new one drops into
@@ -153,7 +153,7 @@ export class Products {
     ink.tampon.envMap = this.plastic.envMap;
     this.thumbs = drawThumbs(renderer, (k, q, standing) => {
       const mesh = new THREE.InstancedMesh(this.shapes[k], ink[k], 1), s = new Soft(k);
-      if (standing) { s.drop.x = -CORD.r; s.trail[3].x = 8; }
+      if (standing) { s.drop.x = -CORD.r; s.trail[5].x = 8; }
       this.q.copy(q); this.p.set(0, 0, 0); this.write(k, 0, s);
       mesh.setMatrixAt(0, this.m); mesh.frustumCulled = false;
       return mesh;
