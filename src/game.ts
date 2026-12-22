@@ -1,4 +1,5 @@
 import * as RAPIER from '@dimforge/rapier3d';
+import { Quaternion } from 'three';
 import { chooseEngine, instantiateRapier } from './sim/rapier-glue';
 import { StackSim, type Held, type Piece, type Rapier, type SimEvent } from './sim/world';
 import { BASE, CM, RULES } from './sim/params';
@@ -8,7 +9,7 @@ import { Stage } from './render/stage';
 import { Rig } from './render/camera';
 import { Products } from './render/products';
 import { Room } from './render/room';
-import { Fx, HOP, Weight, falling } from './render/fx';
+import { Fx, HOP, Weight, falling, sure } from './render/fx';
 import { Inset } from './render/inset';
 import { Sound } from './audio/engine';
 import { Input } from './input';
@@ -23,7 +24,8 @@ const readBest = (): number => { try { return Number(localStorage.getItem(BEST))
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 const PUSH = 0.8;                     // the speed the simulation lets go with
 const BEAT = 0.07;                    // seconds after a contact that belong to the contact alone
-const SURE = 0.5;                     // a lean this small so soon after landing nearly always ends up clean (scripts/lab/sure.ts counts how nearly)
+const AFTER = 0.13;                   // seconds a clean landing's ring has to itself before the next outline sets off towards it
+const HUSH = 0.1;                     // a quick tap falls this long in silence, so a tap that turns out to be a turn never says it dropped
 const buzz = (p: number | number[]): void => { try { navigator.vibrate?.(p); } catch { /* not on this phone */ } };
 
 export async function start(loader: Loader): Promise<void> {
@@ -56,15 +58,16 @@ export async function start(loader: Loader): Promise<void> {
 
   let sim = fresh();
   let mode: 'title' | 'play' | 'fall' | 'end' = 'title';
-  let acc = 0, last = 0, clock = 0, slowmo = 1, beat = 0, endIn = 0, x = 0, vx = 0, best = readBest(), told = false, still = 0, hello = 0;
+  let acc = 0, last = 0, clock = 0, slowmo = 1, beat = 0, endIn = 0, x = 0, vx = 0, best = readBest(), told = false, still = 0, hello = 0, bob = 0;
 
   // The thumb is never told to wait. Whatever it does while the last piece is still falling or settling is kept, and given
   // to the next piece the moment there is one: `lift` 1 is a quick tap that may yet become a turn, 2 is let go for good.
+  // Every fall begins in the hand, `air` seconds of it so far, so it moves on the very next frame. `grip` is the hand's piece as it is drawn, turning.
   // `ahead` is aim for a piece that is not in the hand yet, `sent` the aim of one that was let go before it even arrived.
-  let lift: 0 | 1 | 2 = 0, air = 0, drawn = 0, hand: Held | null = null;
+  let lift: 0 | 1 | 2 = 0, air = 0, drawn = 0, blown = false, hand: Held | null = null, grip: Held | null = null;
   const ahead = { x: 0, turns: 0 }, sent = { x: 0, turns: 0 }, none = { x: 0, turns: 0 };
-  let hush = 0, slid = false, landed: Piece | null = null;
-  const aim = {} as Held;
+  let hush = 0, wait = 0, worst = 0, shown = 0, slid = false, landed: Piece | null = null;
+  const aim = {} as Held, turned = new Quaternion();
 
   function fresh(): StackSim { return new StackSim(RAPIER as unknown as Rapier, seed()); }
   function seed(): number { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0]!; }
@@ -73,42 +76,51 @@ export async function start(loader: Loader): Promise<void> {
     grab: () => audio.unlock(),
     slide: (dx) => { const d = dx * rig.perPixel * 1.12; slid = true; if (mine()) sim.moveTo(hand!.x + d); else ahead.x = clamp(ahead.x + d, -RULES.reach, RULES.reach); },
     turn: () => {
-      if (lift === 1) { lift = 0; air = 0; if (!hand || hand !== sim.held) Object.assign(ahead, sent); }
+      if (lift === 1) { if (blown) audio.caught(); lift = 0; air = 0; blown = false; if (!hand || hand !== sim.held) Object.assign(ahead, sent); }
       if (mine()) sim.rotateHeld(); else ahead.turns++;
     },
     // One can wait at a time. A lift too many is ignored, aim and all.
     lift: () => { buzz(6); if (!mine()) { if (!lift) Object.assign(sent, ahead); Object.assign(ahead, none); } lift ||= 1; },
-    release: () => { lift = 2; },
+    release: () => { if (lift) lift = 2; },
   });
   /** There is a piece in the hand and it has not been let go of. */
   function mine(): boolean { return !!hand && hand === sim.held && !lift; }
-  function forget(): void { input.cancel(); lift = 0; air = 0; Object.assign(ahead, none); }
-  /** Runs before each frame's physics: takes up a new piece, and starts or finishes letting one go. */
+  function forget(): void { input.cancel(); lift = 0; air = 0; drawn = 0; blown = false; Object.assign(ahead, none); }
+  /** Runs before each frame's physics: takes up a new piece, and moves on one that has been let go. */
   function hands(dt: number): void {
     if (sim.held !== hand) {
-      hand = sim.held;
-      if (hand) { const a = lift ? sent : ahead; for (; a.turns > 0; a.turns--) sim.rotateHeld(); slid = a.x !== 0; if (slid) sim.moveTo(a.x); a.x = 0; }
+      hand = sim.held; grip = null;
+      if (hand) { const a = lift ? sent : ahead; for (; a.turns > 0; a.turns--) sim.rotateHeld(); slid = a.x !== 0; if (slid) sim.moveTo(a.x); a.x = 0; grip = Object.assign(Object.create(hand) as Held, { rot: new Quaternion().copy(hand.rot as Quaternion) }); }
     }
-    if (!hand) return;
-    weight.hold(hand.y, hand.y - hand.ghostY);
-    if (!lift || !sim.canDrop) return;
-    if (!air) audio.whoosh(hand.kind);
-    if (lift === 1) { air += dt; return; }                   // on its way down already, but a second tap can still catch it
-    // It joins the simulation where it has got to and as fast as it is going, just as if it had been let go at the lift.
-    hand.y -= fallen(); sim.drop();
-    const body = sim.pieces.at(-1)!.body;
-    if (air) body.setLinvel({ x: 0, y: body.linvel().y + sim.P.gravity * air, z: 0 }, true);
-    lift = 0; air = 0;
+    if (!hand || !lift || !sim.canDrop) return;
+    air += dt;
+    if (!blown && (lift === 2 || air > HUSH)) { blown = true; audio.whoosh(hand.kind, air); }
   }
-  function fallen(): number { return hand ? Math.min(PUSH * air - (sim.P.gravity / 2) * air * air, Math.max(0, hand.y - hand.ghostY - 0.1)) : 0; }
+  /** How far a piece has fallen, `t` seconds after it was let go. */
+  function fall(t: number): number { return hand ? Math.min(PUSH * t - (sim.P.gravity / 2) * t * t, Math.max(0, hand.y - hand.ghostY - 0.03)) : 0; }
+  /** Nothing can call it back any more: it was let go for good, or it is about to touch. */
+  function gone(dt: number): boolean { return !!hand && air > 0 && ((lift === 2 && turned.angleTo(grip!.rot as Quaternion) < 0.02) || fall(air + dt) > hand.y - hand.ghostY - 0.1); }
+  /**
+   * The simulation takes it over where the fall has got to and as fast as it is going, just as if it had been there since
+   * the lift. Pieces are drawn between their last two ticks, so it joins with both, and the eye sees one unbroken fall.
+   */
+  function join(): void {
+    const h = 1 / sim.P.hz, t = air + h - acc, y = hand!.y, then = y - fall(t - h);
+    weight.hold(y, y - hand!.ghostY);
+    hand!.y = y - fall(t); sim.drop();
+    const p = sim.pieces.at(-1)!;
+    p.prevPos = { x: p.pos.x, y: then, z: 0 }; p.body.setLinvel({ x: 0, y: sim.P.gravity * t - PUSH, z: 0 }, true);
+    lift = 0; air = 0; drawn = 0; blown = false;
+    weight.update(sim.pieces, acc / h, 0); products.sync(weight.shown, acc / h, 0);
+  }
   /** A clean landing is called as soon as it is as good as certain, while the cotton is still down. A doubtful one waits for the verdict. */
-  function cheer(p: Piece, streak: number): void { landed = null; audio.clean(streak); fx.clean(p, streak); }
+  function cheer(p: Piece, streak: number): void { landed = null; wait = Math.max(wait, hush + AFTER); audio.clean(streak); fx.clean(p, streak); }
 
   function begin(): void {
     audio.unlock(); audio.altitude(0);
     sim.free(); sim = fresh(); products.clear(); fx.reset(); room.reset(); hud.reset(); hud.record(best); hud.show(true);
     hud.next(sim.next.kind, sim.next.pose); hud.strikes(0);
-    weight.clear(); forget(); hand = landed = null; hush = 0; slid = false;
+    weight.clear(); forget(); hand = grip = landed = null; hush = shown = 0; wait = 0.2; slid = false;
     mode = 'play'; rig.cut('play'); acc = 0; slowmo = 1; beat = 0; x = 0; told = false; input.enabled = true; pip.show(true); pip.mood('idle', 0);
     clearTimeout(hello); hello = window.setTimeout(() => { if (mode === 'play') hud.say(pick(copy.OPEN)); }, 900);
   }
@@ -122,7 +134,7 @@ export async function start(loader: Loader): Promise<void> {
         const k = e.piece.kind;
         audio.land(k, e.impact, HOP); weight.land(e.piece, e.impact); fx.land(e.x, e.y, e.piece, e.impact);
         rig.thump(e.impact * e.piece.spec.mass); buzz(k === 'pad' ? 16 : k === 'liner' ? 5 : [7, HOP * 1000 - 7, 4]);
-        landed = e.piece; hush = 0; slid = false;
+        landed = e.piece; hush = worst = shown = 0; wait = 0.2; slid = false;
         hud.next(sim.next.kind, sim.next.pose); break;
       }
       case 'settle':
@@ -171,7 +183,8 @@ export async function start(loader: Loader): Promise<void> {
       if (guard >= 8) acc = 0;                                               // never spiral on a slow frame
       for (const e of sim.drain()) on(e);
       if (mode === 'fall' && (endIn -= dt) <= 0) finish();
-      if (mode === 'play' && landed?.supported && sim.tick - landed.landedAt > BEAT * sim.P.hz && Math.max(sim.balance.raw, sim.balance.danger) < SURE) cheer(landed, sim.streak + 1);
+      worst = Math.max(worst, sim.balance.danger);
+      if (mode === 'play' && landed && sim.tick - landed.landedAt > BEAT * sim.P.hz && sure(landed, worst, Math.max(sim.balance.raw, sim.balance.danger))) cheer(landed, sim.streak + 1);
       weight.update(sim.pieces, acc / h, dt);
       moving = products.sync(weight.shown, acc / h, dt);
       let roll = 0;
@@ -180,19 +193,24 @@ export async function start(loader: Loader): Promise<void> {
       audio.creak(mode === 'play' ? sim.balance.danger : 0);
     }
     // The contact has the stage to itself for a beat. Then the next piece, then its outline, which travels down from it to where it will land.
-    const held = mode === 'play' && (hush > BEAT || slid || lift) ? sim.held : null;
+    const held = mode === 'play' && hand === sim.held && (hush > BEAT || slid || lift) ? hand : null;
     if (held) { const px = x; x += (held.x - x) * Math.min(1, dt * 30); vx += ((x - px) / dt - vx) * Math.min(1, dt * 12); moving = true; }
     let down = 0, slip = 0, tilt = clamp(-vx * 0.035, -0.22, 0.22);
+    if (held) (grip!.rot as Quaternion).slerp(turned.copy(held.rot as Quaternion), 1 - Math.exp(-dt * 30));      // the outline turns at once, the piece gets there in a blink
+    const going = !!held && gone(dt);
     if (held && lift) {
-      if (air) { const g = falling(held.kind, (down = fallen()) / Math.max(0.1, held.y - held.ghostY)), s = sim.pieces.length & 1 ? 1 : -1; down -= g.y; slip = g.x * s; tilt += g.turn * s; }
+      if (air) { const g = falling(held.kind, (down = fall(air)) / Math.max(0.1, held.y - held.ghostY)), s = sim.pieces.length & 1 ? 1 : -1; down -= g.y; slip = g.x * s; if (!going) tilt += g.turn * s; }
       else down = 0.05;                                      // heard, and leaning on the edge of going
     }
+    bob += ((lift ? 0 : Math.sin(clock * 3) * 0.02) - bob) * Math.min(1, dt * 14);
     // The hand follows with a lag, so a fall that has to be exact is aimed that much further ahead.
     const follow = Math.max(1e-3, 1 - Math.exp(-dt * 20)), lead = air ? drawn + (down - drawn) / follow : down; drawn = air ? down : drawn + (down - drawn) * follow;
-    products.setHeld(held, x + slip, Math.sin(clock * 3) * 0.02 - lead, tilt);
-    const k = slid ? 1 : clamp((hush - 0.2) / 0.13, 0, 1), show = held && !lift && (slid ? hush > 0.05 : k > 0) ? Object.assign(aim, held) : null;
-    if (show) show.ghostY = held!.ghostY + (held!.y - held!.ghostY) * (1 - k) ** 3;
+    products.setHeld(held && grip, x + slip, bob - lead, tilt);
+    if (slid) shown = 1; else if (shown || (hush > wait && (!landed || hush > 0.3))) shown = Math.min(1, shown + dt / 0.13);      // held back while a reward may still be coming, so two lime shapes never cross
+    const show = held && !lift && (slid ? hush > 0.05 : shown > 0) ? Object.assign(aim, held) : null;
+    if (show) show.ghostY = held!.ghostY + (held!.y - held!.ghostY) * (1 - shown) ** 3;
     products.setGhost(show);
+    if (going) join();
     const b = sim.balance;
     let top = 0;
     if (mode === 'play') top = Math.max(0, b.supportedTop); else if (mode !== 'title') for (const p of sim.pieces) top = Math.max(top, p.pos.y);

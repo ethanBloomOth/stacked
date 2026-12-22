@@ -28,7 +28,8 @@ void main() {
   if (c.y == 4.) {                          // the shade of a dimple pressed into cotton, easing out as it fills
     v = position.xy; glow = (1. - q) * (1. - q); gl_Position = projectionMatrix * viewMatrix * vec4(a.xyz + vec3(v.x * b.x, 0., v.y * b.y), 1.); return;
   }
-  if (c.y == 5.) {                          // a flat ring lying in the plane of the contact
+  if (c.y == 5.) {                          // a flat ring lying in the plane of the contact. k.z: how much of its near side shows
+    k.z = d.w;
     float g = z * (1. - pow(1. - q, 4.)), m = g + .05; vec2 h = b.xy; v = position.xy * (h + m); s = vec4(h, g, z);
     glow = (1. - q) * (1. - q) * d.z;
     gl_Position = projectionMatrix * viewMatrix * vec4(a.xyz + vec3(v.x * cos(b.z), v.x * sin(b.z) + .014, v.y), 1.); return;
@@ -79,8 +80,9 @@ void main() {
   } else if (k.x == 3.) { a = smoothstep(1., .35, length(v)); add = k.y > .5 ? .5 : 0.; }
   else if (k.x == 4.) a = smoothstep(1., .2, length(v)) * .72;
   else if (k.x == 5.) {
-    vec2 q = abs(v) - s.xy + .14; float d = length(max(q, 0.)) + min(max(q.x, q.y), 0.) - .14, o = d - s.z;
+    float r = min(s.x, s.y); vec2 q = abs(v) - s.xy + r; float d = length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r, o = d - s.z;      // ends as round as the piece's own
     float wash = o < 0. && d > 0. ? exp(o / (s.w * .22 + .01)) * .46 : 0.; float n = line(o, 1.4 + 2.8 * glow); a = max(n, wash); add = .6 * (1. - n);
+    if (v.y > 0.) a *= mix(smoothstep(s.x - .1, s.x + .08, abs(v.x - v.y * .31)), 1., k.z);      // it comes out from under the piece, so its near side never runs across the face. .31 is SKEW
   } else if (k.x == 6.) {
     float y = v.y, x = v.x - zig(y), open = step(1. - s.x * 2., -y), w = 1. - abs(y);
     a = line(x, 1. + 3.5 * w) * smoothstep(0., .25, w) * open; float h = exp(-x * x * 18.) * .3 * w * open; add = h * (1. - a) / max(a + h, 1e-4); a = max(a, h);
@@ -138,8 +140,8 @@ export class Fx {
     this.until = Math.max(this.until, born + life); this.buffer.needsUpdate = true;
   }
   private ring(p: Piece, grow: number, life: number, delay: number, power: number): void {
-    const f = foot(p), tilt = 2 * Math.atan2(p.rot.z, p.rot.w), y = p.kind === 'pad' || p.kind === 'liner' ? p.pos.y : p.pos.y + f.lo;
-    this.put(RING, LIME, p.pos.x, y, 0, f.hx, f.hz, p.kind === 'tampon' ? 0 : tilt, life, grow, delay, 0, 1, power);
+    const f = foot(p), sheet = p.kind !== 'tampon', tilt = 2 * Math.atan2(p.rot.z, p.rot.w), seam = sheet && !p.pose ? DIM[p.kind as 'pad' | 'liner'].rise * CM : 0;      // both ends curve down, and that is where it shows
+    this.put(RING, LIME, p.pos.x, p.pos.y + f.lo - seam, 0, f.hx, f.hz, sheet ? tilt : 0, life, grow, delay, 0, 1, power, sheet ? 0 : 1);
   }
   private spark(tint: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, delay = 0, gravity = 6): void { this.put(SPARK, tint, x, y, z, vx, vy, vz, life, size, delay, gravity, 2.2); }
   /** One ribbon climbing around a centre line, thinning to nothing at its tail. */
@@ -200,7 +202,7 @@ export class Fx {
   }
   /** Over the top of the wall and into the open. */
   milestone(y: number): void {
-    for (let i = 0; i < 3; i++) this.put(RING, LIME, 0, y, 0, 0.3, 0.3, 0, 1.25 + i * 0.12, 5 - i * 0.8, i * 0.13, 0, 1, 1 - i * 0.2);
+    for (let i = 0; i < 3; i++) this.put(RING, LIME, 0, y, 0, 0.3, 0.3, 0, 1.25 + i * 0.12, 5 - i * 0.8, i * 0.13, 0, 1, 1 - i * 0.2, 1);
     this.put(BEAM, LIME, 0, y - 3.2, -0.95, 0, 0, 0, 2.3, 2.1, 0, 0, 1, 0.42, 11);
     this.coil(0, y - 1.8, 1.2, 4.6, 1.5, 1.6, 0.034, 84, 0.009); this.coil(0, y - 1.8, 1.45, 4.2, 1.2, 1.6, 0.02, 70, 0.009, 5.4);
     for (let i = 0; i < 80; i++) this.spark(LIME, spread(1.15), y + 0.05, spread(0.35), spread(3.4), 3.4 + R() * 7.4, spread(1.6), 0.8 + R() * 0.9, 0.0055 + R() * 0.006, 0.08 + R() * 0.22, 8.5);
@@ -246,20 +248,31 @@ export class Fx {
   }
 }
 
+/**
+ * Is a landing as good as certain to be judged clean? `worst` is the greatest lean since contact, `lean` the one now.
+ * A tall tower can stand quite still with a steady lean, so what gives a doubtful landing away is the piece itself: it is
+ * still rocking, or lying on a slope. scripts/lab/sure.ts counts how often this is right.
+ */
+export function sure(p: Piece, worst: number, lean: number): boolean {
+  if (!p.supported || worst >= RULES.alarmOn || lean >= 0.6) return false;
+  const q = p.rot, slope = p.kind === 'tampon' ? 0 : 2 * (q.x * q.y + q.w * q.z);
+  return Math.abs(p.body.angvel().z) + 2 * Math.abs(slope) < 0.6;
+}
+
 /** Seconds a tampon spends in the air after its first touch. Its second tick is timed to this. */
 export const HOP = 0.085;
 /** How a piece differs from a falling brick, `q` of the way down: it floats, rocks and slides, and is back on the true line as it lands. */
 const FLOAT: Record<Kind, number> = { pad: 0, tampon: -0.05, liner: 0.17 };
 export const glide = { x: 0, y: 0, turn: 0 };
 export function falling(kind: Kind, q: number): typeof glide {
-  const t = clamp((Math.sqrt(0.021 + Math.max(0, q)) - 0.145) / 0.865, 0, 1), arc = Math.sin(t * 3.1416), rock = kind === 'liner' ? Math.sin(t * 6.2832) * arc : 0;   // t: the share of the fall's time that has gone
+  const t = clamp((Math.sqrt(0.021 + Math.max(0, q)) - 0.145) / 0.865, 0, 1), arc = Math.sin((kind === 'liner' ? t ** 1.5 : t) * 3.1416), rock = kind === 'liner' ? Math.sin(t * 6.2832) * arc : 0;   // t: the share of the fall's time that has gone
   glide.y = FLOAT[kind] * arc; glide.x = rock * 0.08; glide.turn = rock * -0.19;
   return glide;
 }
 /** Squash given to the piece that lands, and to the first soft layer under it. Each layer further down gets less than half of the one above. */
 const OWN: Record<Kind, number> = { pad: 1.3, tampon: 1, liner: 1.2 }, UNDER: Record<Kind, number> = { pad: 1.25, tampon: 0.95, liner: 0.4 }, LAYERS = 3;
 const THICK: Record<Kind, number> = { pad: DIM.pad.centre * CM, tampon: 0, liner: DIM.liner.centre * CM };
-interface Stand { sink: number; v: number; from: number; far: number; since: number; hit: number; side: number; live: boolean; pos: Vec; prev: Vec; rot: Quat; prevRot: Quat }
+interface Stand { sink: number; v: number; from: number; far: number; since: number; hit: number; side: number; pos: Vec; prev: Vec; rot: Quat; prevRot: Quat }
 
 /**
  * Weight, for show. The simulation is hard and fair and stays that way: this only decides where each piece is drawn.
@@ -274,7 +287,7 @@ export class Weight {
   /** `press` squashes one piece. */
   constructor(private press: (p: Piece, strength: number) => void) {}
 
-  /** Where the next piece will fall from, and how far. Call while it is in the hand. */
+  /** Where the next piece fell from, and how far it has to go. Call as it leaves the hand. */
   hold(y: number, far: number): void { this.from = y; this.far = Math.max(0.1, far); }
   clear(): void { this.shown.length = this.all.length = 0; }
 
@@ -292,27 +305,30 @@ export class Weight {
       for (const q of this.shown) if (q.landed && !q.lost && q.pos.y > y + 0.004 && over(q, best)) this.all[q.id]!.v += 14 * push * THICK[best.kind];
     }
   }
-  /** Call before drawing, with the same blend between physics ticks that the drawing uses. */
+  /**
+   * Call before drawing, with the same blend between physics ticks that the drawing uses. Each piece is put exactly where
+   * it is drawn, between its last two ticks, so a piece leaving the hand is met where the eye last saw it.
+   */
   update(pieces: readonly Piece[], alpha: number, dt: number): void {
     for (let i = this.shown.length; i < pieces.length; i++) {
-      const s: Stand = { sink: 0, v: 0, from: this.from, far: this.far, since: 9, hit: 0, side: i & 1 ? 1 : -1, live: false, pos: { x: 0, y: 0, z: 0 }, prev: { x: 0, y: 0, z: 0 }, rot: { x: 0, y: 0, z: 0, w: 1 }, prevRot: { x: 0, y: 0, z: 0, w: 1 } };
+      const s: Stand = { sink: 0, v: 0, from: this.from, far: this.far, since: 9, hit: 0, side: i & 1 ? 1 : -1, pos: { x: 0, y: 0, z: 0 }, prev: { x: 0, y: 0, z: 0 }, rot: { x: 0, y: 0, z: 0, w: 1 }, prevRot: { x: 0, y: 0, z: 0, w: 1 } };
       this.all.push(s); this.shown.push(Object.assign(Object.create(pieces[i]!) as Piece, { pos: s.pos, prevPos: s.prev, rot: s.rot, prevRot: s.prevRot }));
     }
     const n = Math.ceil(dt / 0.012), h = dt / n;
     for (let i = 0; i < pieces.length; i++) {
-      const p = pieces[i]!, s = this.all[i]!, a = p.prevPos, b = p.pos;
-      let x = 0, y = 0, turn = 0;
+      const p = pieces[i]!, s = this.all[i]!, a = p.prevPos, b = p.pos, z = a.z + (b.z - a.z) * alpha;
+      let x = a.x + (b.x - a.x) * alpha, y = a.y + (b.y - a.y) * alpha, turn = 0;
       if (p.lost) s.sink = s.v = 0;
-      else if (!p.landed) { const g = falling(p.kind, (s.from - a.y - (b.y - a.y) * alpha) / s.far); x = g.x * s.side; y = g.y; turn = g.turn * s.side; }
+      else if (!p.landed) { const g = falling(p.kind, (s.from - y) / s.far); x += g.x * s.side; y += g.y; turn = g.turn * s.side; }
       else {
         const t = s.since; s.since += dt;
-        if (p.kind === 'tampon' && t < HOP * 1.6) { const first = t < HOP, k = first ? t / HOP : (t - HOP) / (HOP * 0.6); y = (first ? 0.17 : 0.045) * s.hit * k * (1 - k); }
-        else if (p.kind === 'liner' && t < 0.3) { turn = 0.075 * s.side * s.hit * Math.exp(-t * 15) * Math.sin(t * 50); y = Math.abs(turn) * 0.66; }   // rocks on its own two ends
+        if (p.kind === 'tampon' && t < HOP * 1.6) { const first = t < HOP, k = first ? t / HOP : (t - HOP) / (HOP * 0.6); y += (first ? 0.17 : 0.045) * s.hit * k * (1 - k); }
+        else if (p.kind === 'liner' && t < 0.3) { turn = 0.075 * s.side * s.hit * Math.exp(-t * 15) * Math.sin(t * 50); y += Math.abs(turn) * 0.66; }   // rocks on its own two ends
         // The same spring that squashes cotton, step for step, so a piece never parts from the layer it is riding on.
         if (s.sink || s.v) { for (let k = 0; k < n; k++) { s.v += (-s.sink * 420 - s.v * 15) * h; s.sink += s.v * h; } if (Math.abs(s.sink) < 1e-4 && Math.abs(s.v) < 2e-3) s.sink = s.v = 0; y -= s.sink; }
       }
-      const live = x !== 0 || y !== 0 || turn !== 0, wake = live || s.live ? 2e-6 : 0; s.live = live;      // a hair of depth tells the renderer this piece moved, though the physics says it did not
-      s.pos.x = b.x + x; s.pos.y = b.y + y; s.pos.z = b.z; s.prev.x = a.x + x; s.prev.y = a.y + y; s.prev.z = a.z + wake;
+      const moved = Math.abs(x - s.pos.x) + Math.abs(y - s.pos.y) + Math.abs(z - s.pos.z) > 1e-6;
+      s.pos.x = s.prev.x = x; s.pos.y = s.prev.y = y; s.pos.z = z; s.prev.z = moved ? z + 2e-6 : z;      // a hair of depth is what tells the renderer this piece moved
       lean(p.rot, turn, s.rot); lean(p.prevRot, turn, s.prevRot);
     }
   }

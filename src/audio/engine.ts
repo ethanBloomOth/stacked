@@ -18,6 +18,7 @@ export class Sound {
   private raw = new Map<string, Float32Array[]>();
   private creakAt = 0;
   private turn = 0;
+  private air: GainNode | null = null;
   muted = false;
 
   constructor() { try { this.muted = localStorage.getItem(KEY) === '1'; } catch { /* private mode: starts with sound on */ } }
@@ -71,13 +72,16 @@ export class Sound {
     void ctx.resume();
   }
 
-  private play(name: string, gain: number, rate = 1, index?: number, delay = 0): void {
+  /** `into` starts that many seconds into the sound, without a click. Returns its own volume, for the few that may be cut short. */
+  private play(name: string, gain: number, rate = 1, index?: number, delay = 0, into = 0): GainNode | null {
     const list = this.bank.get(name);
-    if (!this.ctx || !list?.length || this.ctx.state !== 'running') return;
+    if (!this.ctx || !list?.length || this.ctx.state !== 'running') return null;
     const src = new AudioBufferSourceNode(this.ctx, { buffer: list[index ?? this.turn++ % list.length]!, playbackRate: rate });
     const g = new GainNode(this.ctx, { gain });
     src.connect(g).connect(this.dry);
-    src.start(this.ctx.currentTime + delay);
+    if (into > 0.02) { g.gain.value = 0; g.gain.setTargetAtTime(gain, this.ctx.currentTime, 0.012); }
+    src.start(this.ctx.currentTime + delay, into * rate);
+    return g;
   }
 
   /** The loudest thing in an ordinary drop, always. Each product has its own: a deep pad, a dry slap, a hard tick that comes back once, `hop` seconds later. */
@@ -99,8 +103,10 @@ export class Sound {
   alarm(): void { this.play('creak', 0.7, 0.9, 7); }
   milestone(): void { this.play('sting', 0.7); }
   collapse(): void { this.play('collapse', 0.95); this.roll(0); }
-  /** Air past a falling piece. Felt more than heard. */
-  whoosh(kind: Kind): void { this.play('whoosh', kind === 'pad' ? 0.14 : 0.1, (kind === 'pad' ? 0.88 : kind === 'liner' ? 1.05 : 1.35) * (0.96 + Math.random() * 0.08)); }
+  /** Air past a falling piece, `into` seconds after it was let go. Felt more than heard. */
+  whoosh(kind: Kind, into: number): void { this.air = this.play('whoosh', kind === 'pad' ? 0.14 : 0.1, (kind === 'pad' ? 0.88 : kind === 'liner' ? 1.05 : 1.35) * (0.96 + Math.random() * 0.08), undefined, 0, into); }
+  /** The fall was a turn after all. */
+  caught(): void { if (this.ctx) this.air?.gain.setTargetAtTime(0, this.ctx.currentTime, 0.012); this.air = null; }
   tap(): void { this.play('click', 0.28, 1.25); }
 
   /** speed 0..1. The loop's rib ticks speed up with the tube, which is what makes it frightening. */
