@@ -3,8 +3,8 @@ import { createHash } from 'node:crypto';
 import { R } from './rapier';
 import { StackSim } from '../../src/sim/world';
 import { PHYS } from '../../src/sim/params';
-import { partsOf, rotate, type Kind } from '../../src/sim/pieces';
-import { toGame } from '../../src/sim/frame';
+import { SPECS, axisAngle, mul, partsOf, rotate, type Kind } from '../../src/sim/pieces';
+import { toEngine, toGame, turnToEngine } from '../../src/sim/frame';
 import { airOf, choose, handOf, letGo, play, rngOf, type Skill } from './bots';
 
 export type Step = [kind: Kind, x: number, pose: number, yaw?: number];   // x in world units, yaw in degrees
@@ -158,6 +158,47 @@ export function turned(seed: number, n = 50, far = 2, phys: Partial<typeof PHYS>
   }, n, 'both');
   sim.free(); return out;
 }
+/** Puts a piece in the hand, waits until it may be dropped, and lets it go as the game does, `air` seconds into its fall. `high` holds it that much higher first. */
+function toss(sim: StackSim, kind: Kind, x: number, pose: number, yaw: number, air: number, high = 0): StackSim['pieces'][0] {
+  for (let g = 0; !(sim.canDrop && sim.settled) && g < 8 * sim.P.hz; g++) sim.step();
+  Object.assign(sim.held!, { kind, pose, yaw }); sim.held!.rot = (sim as unknown as { orient(d: unknown): never }).orient(sim.held); sim.moveTo(x); sim.held!.y += high; letGo(sim, air);
+  return sim.pieces.at(-1)!;
+}
+/** The i-th of n moments of letting go, spread evenly over one tick. The same aim must land the same way at every one. */
+const moment = (sim: StackSim, i: number, n: number): number => 0.02 + i / (n * sim.P.hz);
+/**
+ * A tampon stood on a pad that looks level and is not quite, because there is a liner under one side of it. The same aim at n moments of letting go. One whose
+ * last tick in the air ended within a millimetre of the pad was seen coming, kicked as it landed, and went over. `high` is a longer fall: over the first column of a pair.
+ */
+export function stood(liner: number, along: number, n: number, high = 0, phys: Partial<typeof PHYS> = {}): { fell: number; lean: number } {
+  const out = { fell: 0, lean: 0 };
+  for (let i = 0; i < n; i++) {
+    const sim = new StackSim(R, 1, phys), rest = (): void => { for (let g = 0; g < 0.8 * sim.P.hz; g++) sim.step(); };
+    for (const [kind, x] of [['pad', 0], ['pad', 0.03], ['pad', -0.02], ['liner', liner], ['pad', 0.02]] as const) { toss(sim, kind, x, 0, 1, 0.03); rest(); }
+    const deck = sim.pieces.at(-1)!; out.lean = Math.abs(Math.asin(rotate(deck.rot, [1, 0, 0])[1]) * 57.3);
+    const a = toss(sim, 'tampon', deck.pos.x + along, 1, 0, moment(sim, i, n), high);
+    for (let g = 0; g < 3 * sim.P.hz; g++) sim.step();
+    if (a.lost || Math.abs(rotate(a.rot, [0, 1, 0])[1]) < 0.98) out.fell++;
+    sim.free();
+  }
+  return out;
+}
+/** A tampon pointing at the player, let go over a pad held at a lean, at n moments. How many had rolled a centimetre in three seconds, and the most that any crept in the last second and a half of them. */
+export function rolls(deg: number, n: number, phys: Partial<typeof PHYS> = {}): { went: number; crept: number } {
+  const out = { went: 0, crept: 0 };
+  for (let i = 0; i < n; i++) {
+    const sim = new StackSim(R, 1, phys), deck = toss(sim, 'pad', 0, i % 2, 0, 0.03);
+    for (let g = 0; g < 60; g++) sim.step();
+    deck.body.setBodyType(R.RigidBodyType.Fixed, true); deck.body.setTranslation(toEngine(0, 0.4, 0), true); deck.body.setRotation(turnToEngine(mul(axisAngle('z', deg), SPECS.pad.poses[i % 2]!)), true);
+    for (let g = 0; g < 12; g++) sim.step();
+    const a = toss(sim, 'tampon', 0.1, 0, 3, moment(sim, i, n)); for (let g = 0; !a.landed && g < sim.P.hz; g++) sim.step();
+    const x = a.pos.x; for (let g = 0; g < 1.5 * sim.P.hz; g++) sim.step();
+    const y = a.pos.x; for (let g = 0; g < 1.5 * sim.P.hz; g++) sim.step();
+    if (a.lost || Math.abs(a.pos.x - x) > 0.1) out.went++; else out.crept = Math.max(out.crept, Math.abs(a.pos.x - y) * 100);
+    sim.free();
+  }
+  return out;
+}
 /** All the movement and height energy in the pile, in units of mass times speed squared. A lost piece keeps what it had when it was lost. */
 function energy(sim: StackSim, left: Map<number, number>): number {
   let sum = 0;
@@ -231,4 +272,5 @@ export const plans: Record<string, (n: number) => Step[]> = {
   mixed: each((i) => (i % 5 === 3 ? ['liner', 0.05, 0] : i % 5 === 4 ? ['tampon', 0.05, 2] : ['pad', 0.05 * Math.sin(i), i % 3 ? 0 : 1])),
   turned: each((i) => (i % 5 === 1 ? ['liner', 0.03, 1] : i % 5 === 3 ? ['tampon', 0.05, 2] : ['pad', 0.05 * Math.sin(i), i % 5 === 4 ? 0 : 1])),
   tables: each((i) => (i % 4 === 0 || i % 4 === 3 ? ['pad', 0, 0] : ['tampon', i % 4 === 1 ? -0.55 : 0.55, 1])),
+  rollers: each((i) => (i % 4 === 0 || i % 4 === 3 ? ['pad', 0, 0] : ['tampon', i % 4 === 1 ? -0.45 : 0.45, 0])),
 };
