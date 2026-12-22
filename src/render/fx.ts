@@ -34,10 +34,10 @@ void main() {
     glow = (1. - q) * (1. - q) * d.z;
     gl_Position = projectionMatrix * viewMatrix * vec4(a.xyz + vec3(v.x * cos(b.z), v.x * sin(b.z) + .014, v.y), 1.); return;
   }
-  vec4 p = viewMatrix * vec4(path(t), 1.);
-  if (c.y == 0.) {                          // cotton: opens fast, then hangs and thins
+  vec3 w = path(t); vec4 p = viewMatrix * vec4(w, 1.);
+  if (c.y == 0.) {                          // cotton: opens fast, then hangs and thins. It comes to rest on the floor, or the floor would cut it off in a straight line
     float r = z * (.5 + .7 * (1. - exp(-8. * t)) + .35 * q), n = c.z * 6.2832 + t * .35 * (c.z - .5);
-    p.xy += r * position.xy; p.z += r * .6; v = mat2(cos(n), sin(n), -sin(n), cos(n)) * position.xy; s.xy = position.xy;
+    p.xy += r * position.xy; p.y += max(0., r * .95 - w.y - ${BASE.height.toFixed(1)}); p.z += r * .6; v = mat2(cos(n), sin(n), -sin(n), cos(n)) * position.xy; s.xy = position.xy;
     glow = smoothstep(0., .035, t) * pow(1. - q, 1.3) * d.w;
   } else if (c.y == 1.) {                   // a loose fibre, tumbling
     float n = c.z * 6.2832 + sin(t * 1.1 + c.z * 9.) * 1.1 + t * .5; vec2 f = vec2(position.x * mix(.45, 1., abs(cos(t * 1.6 + c.z * 5.))), position.y) * z;
