@@ -79,14 +79,21 @@ html[data-lost] #boot .pip{bottom:calc(76px - var(--pip)*.15);animation:sulk 3.4
 #boot{will-change:transform}
 #boot>.wall{top:-40px}
 #boot.gone{pointer-events:none;transform:translateY(-101%);transition:transform .38s cubic-bezier(.22,.22,.7,.85) .12s}
-#turn{background:var(--canvas)}
-#turn-body{position:absolute;inset:0;display:flex;align-items:center;gap:clamp(8px,5vw,48px);padding:20px calc(var(--sl) + 32px)}
-#turn .head{font-size:min(20*var(--vh),10vw)}
+/* She is standing up perfectly well, on what will be the floor. It is the phone that is lying down. The floor is the phone's own bottom end, on the right or the
+   left by which way it was turned, so the camera is always at the other end, behind the words. It takes all the room the words leave, so she is always beside them. */
+#turn{--pip:min(var(--native),40*var(--vh));--out:max(32px,calc(var(--sl) + 16px));background:var(--canvas)}
+#turn-body{position:absolute;inset:0;display:flex;padding-left:var(--out)}
+#turn-words{margin:auto 0}
+#turn .head{font-size:min(25.5*var(--vh),12.6vw)}
 #turn p{margin-top:16px;font-size:19px;color:var(--body)}
-/* She is standing up perfectly well, on what will be the floor. It is the phone that is lying down. */
-#turn .side{position:absolute;right:14px;top:0;bottom:0;width:0;box-shadow:0 0 0 .5px var(--hair)}
-#turn .side .pip{position:absolute;left:calc(var(--pip)*-.54);top:calc(50% - var(--pip)*.85);transform-origin:54% 85%;animation:wait 2.6s infinite}
-#turn .side>div{position:absolute;inset:0;transform:rotate(-90deg)}
+#turn .floor{position:relative;flex:1;margin-left:calc(var(--pip)*.72 + 20px);background:var(--card);box-shadow:0 0 0 1px var(--hair)}
+#turn .stand{position:absolute;top:50%;left:0;transform:rotate(-90deg)}
+#turn .pip{position:absolute;left:calc(var(--pip)*-.54);top:calc(var(--pip)*-.85);transform-origin:54% 85%;animation:wait 2.6s infinite}
+html[data-floor=left] #turn{--out:max(32px,calc(var(--sr) + 16px))}
+html[data-floor=left] #turn-body{flex-direction:row-reverse;padding:0 var(--out) 0 0}
+html[data-floor=left] #turn .floor{margin:0 calc(var(--pip)*.72 + 20px) 0 0}
+html[data-floor=left] #turn .stand{left:100%;transform:rotate(90deg)}
+html:not([data-run]) #turn .mid{display:none}
 /* Canvas until the face, the lockup and Pip are all unpacked, and then the whole screen in one frame. No fallback glyph, no empty plate. */
 html:not([data-type]) #boot,html:not([data-type]) #gate-body,html:not([data-type]) #turn-body{visibility:hidden}
 html[data-mode=phone] #boot{display:flex}
@@ -94,18 +101,24 @@ html[data-mode=gate] #gate{display:flex}
 html[data-mode=phone][data-turned] #turn{display:flex;z-index:90}
 #app{position:absolute;inset:0;display:none}
 html[data-mode=phone] #app{display:block}
-@media (prefers-reduced-motion:reduce){#boot .pip{animation:none;transform:scale(.86)}html[data-lost] #boot .pip{animation:none;transform:rotate(21deg) scale(.94,.74)}#turn .side .pip{animation:none;transform:scale(.86)}}
+@media (prefers-reduced-motion:reduce){#boot .pip{animation:none;transform:scale(.86)}html[data-lost] #boot .pip{animation:none;transform:rotate(21deg) scale(.94,.74)}#turn .pip{animation:none;transform:scale(.86)}}
 </style>
 <script>
 /* Phone or not, decided before anything heavy is requested. Capability only, never the user agent string:
-   a coarse primary pointer, real touch points, and a physically phone-sized screen. */
+   a coarse primary pointer, real touch points, and a phone-sized screen. The biggest Androids are 448 px across and
+   527 with everything set to its smallest. Tablets start at 600. */
 (function(d,w){
   function phone(){
-    return w.matchMedia('(pointer:coarse)').matches&&navigator.maxTouchPoints>0&&Math.min(screen.width,screen.height)<=500;
+    return w.matchMedia('(pointer:coarse)').matches&&navigator.maxTouchPoints>0&&Math.min(screen.width,screen.height)<600;
   }
+  function flag(name,on){if(on)d.dataset[name]='';else delete d.dataset[name]}
+  /* Says so only when something has changed. A browser's bar sliding away under a thumb resizes the page as well, and is nobody's business. */
   function read(){
-    d.dataset.mode=phone()?'phone':'gate';
-    if(w.innerWidth>w.innerHeight)d.dataset.turned='';else delete d.dataset.turned;
+    var mode=phone()?'phone':'gate',side=w.innerWidth>w.innerHeight,angle=screen.orientation?screen.orientation.angle:w.orientation;
+    if(angle%180)d.dataset.floor=angle==90?'right':'left';
+    if(mode==d.dataset.mode&&side=='turned' in d.dataset)return;
+    d.dataset.mode=mode;
+    flag('turned',side); flag('run',document.querySelector('.hud:not(.off)'));
     w.dispatchEvent(new Event('stacked:mode'));
   }
   read();
@@ -130,6 +143,7 @@ html[data-mode=phone] #app{display:block}
   w.addEventListener('pointerup',again);
   w.addEventListener('online',again);
   w.addEventListener('resize',read);
+  w.addEventListener('orientationchange',read);      // from one side straight to the other the page keeps its size
   w.matchMedia('(pointer:coarse)').addEventListener('change',read);
 })(document.documentElement,window);
 </script>
@@ -154,7 +168,7 @@ html[data-mode=phone] #app{display:block}
 })(document.documentElement);
 </script>
 <section id="gate" class="screen" aria-label="Phone only"><div class="wall"></div><div id="gate-body"></div></section>
-<section id="turn" class="screen" aria-label="Turn your phone"><div id="turn-body"><div><h1 class="head"><span class="hang" style="margin-left:-.061em">Stand up</span> <span class="hang" style="margin-left:-.061em">straight,</span> <span class="hang" style="margin-left:-.081em">diva.</span></h1><p>Turn your phone. I’ve got your stack.</p></div><div class="side"><div><img class="pip" src="/src/assets/pip.png?inline" alt="" width="300" height="300"></div></div></div></section>
+<section id="turn" class="screen" aria-label="Turn your phone"><div id="turn-body"><div id="turn-words"><h1 class="head"><span class="hang" style="margin-left:-.061em">Stand up</span> <span class="hang" style="margin-left:-.061em">straight,</span> <span class="hang" style="margin-left:-.081em">diva.</span></h1><p>Turn your phone.<span class="mid"> I’ve got your stack.</span></p></div><div class="floor"><div class="stand"><img class="pip" src="/src/assets/pip.png?inline" alt="" width="300" height="300"></div></div></div></section>
 <noscript>Stacked needs JavaScript. Take what you need.</noscript>
 <script type="module" src="/src/boot/main.ts"></script>
 </body>
