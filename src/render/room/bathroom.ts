@@ -10,13 +10,13 @@ export const PITCH = (62.4 / 2000) * WIDTH, FIRST = WALL_LEFT + (50 / 2000) * WI
 
 /** Where the photo's upright joints cross its top edge. The tenth tile is the narrow one. */
 const joint = (i: number): number => WALL_LEFT + (WIDTH / 2000) * (i <= 10 ? 50 + 62.5 * i : 725 + 62.35 * (i - 11));
-/** The photo's two highest level joints. The wall breaks in the course under the lower of them, and everything above it goes. */
-const LEDGE = PHOTO_TOP - (437 / 1278) * HEIGHT, SHELF = PHOTO_TOP - (188 / 1278) * HEIGHT;
+/** The photo's three highest level joints. The wall breaks in the course above the lowest of them, and everything over that goes. */
+const LEDGE = PHOTO_TOP - (638 / 1278) * HEIGHT, SHELF = PHOTO_TOP - (437 / 1278) * HEIGHT, UPPER = PHOTO_TOP - (188 / 1278) * HEIGHT;
 /** Plain courses above the photo, the same wall going on up. Enough that nobody sees the top of it from under 42 cm. */
 const COURSES = 4, RISE = 1.755;
 export const ROOF = PHOTO_TOP + COURSES * RISE;
-/** How far above the ledge the wall breaks, by eye: two slow bites and a quicker one. */
-const torn = (x: number): number => 0.80 + 0.25 * Math.sin(x * 1.35 + 0.9) + 0.15 * Math.sin(x * 3.1 + 2.2);
+/** How far above the ledge the wall breaks, by eye: a slow bite taken out right behind the stack, as the player sees it, and a quicker one. */
+const torn = (x: number): number => 0.76 - 0.24 * Math.cos((x + 0.46) * 1.5) + 0.12 * Math.sin(x * 3.1 + 2.2);
 const STUB = 0.34;                     // the least that is left of any tile, so the wall never ends on a straight line
 
 /** One tile that will go: where it is, how long after the wall lets go it does, and the crack it leaves behind if it snaps. */
@@ -30,13 +30,13 @@ export const LOOSE: Loose[] = ((rand) => {
       out.push({ x, half, low, high, go: 0.10 + 0.075 * Math.hypot(x, (low + high) / 2 - 4) + rand() * 0.12, id: rand(), photo, crack, slope });
     };
     add(LEDGE, SHELF, true, LEDGE + Math.max(STUB + 0.06 + Math.abs(slope) * half, torn(x) + (rand() - 0.5) * 0.18));
-    add(SHELF, PHOTO_TOP, true);
+    add(SHELF, UPPER, true); add(UPPER, PHOTO_TOP, true);
     for (let k = 0; k < COURSES; k++) add(PHOTO_TOP + k * RISE, PHOTO_TOP + (k + 1) * RISE, false);
   }
   return out;
 })(rng(1));
 
-const BRICK = 1.5, COURSE = 0.5, COURSE_UP = -0.12;   // a brick with its joint, and where the courses fall against the ledge
+const BRICK = 1.5, COURSE = 0.5, COURSE_UP = -0.13, TALL = 3;   // a brick with its joint, where the courses fall against the ledge, and the most of them left standing
 
 const LIT = /* glsl */`
 uniform mat4 directionalShadowMatrix[1];`;
@@ -99,7 +99,7 @@ function wallGeometry(): THREE.BufferGeometry {
   for (let x = L; x < R; x += 0.07 + rand() * 0.09) cement.push([x, LEDGE + Math.max(STUB + 0.1, torn(x) + 0.13 + (rand() - 0.5) * 0.1)]);
   // Bricks come away whole or snap. A course is half a unit, and every other one starts half a brick along.
   for (let x = L - 0.2; x < R; x += BRICK / 2) {
-    const course = Math.max(1, Math.round((torn(x + BRICK / 4) + 0.46 + (rand() - 0.5) * 0.4 - COURSE_UP) / COURSE)), top = LEDGE + COURSE_UP + course * COURSE - 0.02;
+    const course = Math.min(TALL, Math.max(1, Math.round((torn(x + BRICK / 4) + 0.38 + (rand() - 0.5) * 0.4 - COURSE_UP) / COURSE))), top = LEDGE + COURSE_UP + course * COURSE - 0.02;
     const snap = rand() < 0.45 ? (rand() - 0.5) * 0.62 : 0, chip = [0.015 + rand() * rand() * 0.13, 0.015 + rand() * rand() * 0.13];
     for (let k = 0; k <= 7; k++) {
       const u = k / 7, worn = (k === 0 ? chip[0]! : k === 7 ? chip[1]! : 0) + rand() * (snap ? 0.035 : 0.01);
@@ -173,7 +173,7 @@ export function buildWall(photo: THREE.Texture, cloud: THREE.Texture): THREE.Mes
           vec3 n = normalize(vN + (vN.z > 0.5 ? vec3(bump, 0.0) : vec3(bump.x, 0.0, bump.y)));
           col = body * wallLight(pool * max(dot(n, KEY), 0.0) * 1.8 * (0.2 + 0.8 * shade));
           // Open sky behind the wall spills forward over the top of the break, brightest at the back.
-          float over = max(vN.y, 0.0) * step(3.5, vPart) * pow(smoothstep(0.05, 1.15, WALL_Z - vW.z), 2.0) * uAlt;
+          float over = max(vN.y, 0.0) * step(3.5, vPart) * pow(smoothstep(0.05, 1.15, WALL_Z - vW.z), 2.0) * uAlt * (1.0 - smoothstep(9.0, 12.0, uRead));
           col = col * (1.0 - smoothstep(0.0, 0.25, over)) + LIME * 0.34 * over * (0.5 + grit.r);
         }
         col = seam(col, vCell);

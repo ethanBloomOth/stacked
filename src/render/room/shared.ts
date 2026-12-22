@@ -5,8 +5,11 @@ export const WALL_Z = -BASE.halfDepth - 0.4;
 export const FLOOR_Y = -BASE.height;
 /** The photo's top edge. Plain tiles carry the same wall on up, out of frame, until it goes. */
 export const PHOTO_TOP = RULES.wallTopCm * CM + RULES.hover;
-/** What is left standing once it has gone: about here, well under a stack of 42 cm, so the top of the stack is out in the open that instant. */
-export const EDGE = 2.7;
+/**
+ * What is left standing once it has gone: about here. It goes when the readout says 42, and up to ten of those are bonuses, so the last
+ * thing to lie flat on a pile of standing tampons may be no higher than 25. All of that has to be out in the open that instant.
+ */
+export const EDGE = 1.25;
 
 /** Unit vectors pointing from the scene towards each light. */
 export const KEY = new THREE.Vector3(-0.42, 0.72, 0.56).normalize();
@@ -18,9 +21,10 @@ export const SCREEN = { x: 0, y: -2.12, halfW: 0.97, halfH: 1.74, radius: 0.03 }
 
 /**
  * One set of clocks for every shader in the room, shared by reference. `uGone` is 0 while the wall is whole, then the seconds since it
- * let go. Everything about the fall is worked out from it, so running it backwards builds the wall again.
+ * let go. Everything about the fall is worked out from it, so running it backwards builds the wall again. `uTop` is where the top of the
+ * stack really is. `uRead` is the height the player has been told, bonuses and all, and it alone decides what the sky looks like.
  */
-export const clocks = { uTime: { value: 0 }, uAlt: { value: 0 }, uTop: { value: 0 }, uGone: { value: 0 } };
+export const clocks = { uTime: { value: 0 }, uAlt: { value: 0 }, uTop: { value: 0 }, uRead: { value: 0 }, uGone: { value: 0 } };
 /** The wall comes down, now. The camera calls this as it pulls back for the milestone, so the two are one moment. */
 export const letGo = (): void => { clocks.uGone.value ||= 1e-3; };
 
@@ -34,7 +38,7 @@ const vec3 CANVAS = vec3(0.0075, 0.0018, 0.0027), CARD = vec3(0.0160, 0.0052, 0.
 const vec3 PLUM = vec3(0.125, 0.040, 0.075);
 const vec3 KEY = ${v3(KEY)}, RIM = ${v3(RIM)};
 const float EDGE = ${f(EDGE)}, WALL_Z = ${f(WALL_Z)}, FLOOR_Y = ${f(FLOOR_Y)};
-uniform float uTime, uAlt, uTop, uGone;
+uniform float uTime, uAlt, uTop, uRead, uGone;
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 float hash1(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
 vec2 hash2(vec2 p) { vec3 q = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.xx + q.yz) * q.zy); }

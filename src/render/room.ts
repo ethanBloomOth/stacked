@@ -52,10 +52,11 @@ export class Room {
   /** 0 in the bathroom, 1 out in the open. Set by the wall coming down, not by how high the stack is. */
   get altitude(): number { return clocks.uAlt.value; }
 
-  /** Light and shadow travel with the stack top. `t` is seconds. */
-  update(dt: number, topY: number, t: number): void {
+  /** Light and shadow travel with the stack top. `t` is seconds. `read` is that same top on the ruler, where bonuses count: two stacks with one number are in one place. */
+  update(dt: number, topY: number, t: number, read = topY): void {
+    const ease = Math.min(1, dt * 3);
     clocks.uTime.value = t;
-    clocks.uTop.value += (topY - clocks.uTop.value) * Math.min(1, dt * 3);
+    clocks.uTop.value += (topY - clocks.uTop.value) * ease; clocks.uRead.value += (read - clocks.uRead.value) * ease;
     const gone = clocks.uGone;
     if (this.mending) { gone.value = Math.max(0, gone.value - dt * 3); this.mending = gone.value > 0; } else if (gone.value) gone.value = Math.min(DOWN, gone.value + dt);
     clocks.uAlt.value = THREE.MathUtils.smoothstep(gone.value, 0.1, 1.5);
