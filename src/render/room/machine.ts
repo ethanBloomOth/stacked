@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { BASE } from '../../sim/params';
-import { clocks, FLOOR_Y, GLSL, grainTexture, SCREEN } from './shared';
+import { clocks, FLOOR_Y, GLSL, SCREEN } from './shared';
 
 type Finish = { color: number; rough: number; glow?: number };
 const STEEL: Finish = { color: 0x3d3b40, rough: 0.5 };
@@ -92,7 +92,7 @@ function cabinet(): THREE.BufferGeometry {
 }
 
 /** The Gen 3 cabinet: one draw for the steel, one for the glass. */
-export function buildMachine(cloud: THREE.Texture): THREE.Group {
+export function buildMachine(cloud: THREE.Texture, grain: THREE.Texture): THREE.Group {
   const steel = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0, roughness: 1 });
   steel.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, clocks, { uCloud: { value: cloud } });
@@ -128,7 +128,7 @@ export function buildMachine(cloud: THREE.Texture): THREE.Group {
   body.receiveShadow = true;
 
   const glass = new THREE.Mesh(new THREE.PlaneGeometry(HOLE.halfW * 2, HOLE.halfH * 2), new THREE.ShaderMaterial({
-    uniforms: { ...clocks, uGrain: { value: grainTexture() } },
+    uniforms: { ...clocks, uGrain: { value: grain } },
     vertexShader: 'varying vec3 vW; void main() { vW = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }',
     fragmentShader: `${GLSL} uniform sampler2D uGrain; varying vec3 vW;
     void main() {
