@@ -18,7 +18,6 @@ function qr(text: string): string {
 
 export function showGate(el: HTMLElement): void {
   const url = window.location.origin;
-  el.style.setProperty('--native', `${300 / (window.devicePixelRatio || 1)}px`);
   el.innerHTML = `
     <span class="plate"><img src="${logo}" alt="On The House" width="264" height="115"></span>
     <h1 class="head">${hang(GATE.head)}</h1>
