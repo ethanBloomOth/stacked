@@ -28,6 +28,8 @@ const BEAT = 0.07;                    // seconds after a contact that belong to 
 const SEEN = 0.2;                     // and by now the next piece has been on screen a tenth of a second, so a tap can be meant for it, and a nod to the last one comes too late
 const AFTER = 0.13;                   // seconds a clean landing's ring has to itself before the next outline sets off towards it
 const STIR = 0.08;                    // world units a second. A pile creaks while something in it moves faster than this. One that leans and holds does so in silence
+/** How far above its own middle each piece in the hand is drawn, pose by pose. A pad leans back to show its face, so its far edge is the highest thing about it. */
+const CREST: Record<Held['kind'], number[]> = { pad: [0.42, 0.55], liner: [0.24, 0.45], tampon: [0.16, 0.54, 0.13] };
 const DIP = 0.09;                     // seconds a tapped piece only sinks in the hand, 5 mm, before it falls. The second tap of a quick pair catches it there. A piece that was held or dragged goes at once
 const HUSH = 0.1;                     // and then it falls this long in silence, so a tap that turns out to be a turn never says it dropped
 const WAIT = 0.2, STAMP = 1.2;                    // seconds before a warning is given, in case the tower is about to fold as well, and the most it is held back while it does
@@ -151,7 +153,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
     if (!blown && air > dip + (lift === 1 ? HUSH : 0)) { blown = true; audio.whoosh(hand.kind, air - dip); }
   }
   /** How far below its place a piece has to wait, so that it is never behind the number. After a tall landing, and at the start of a run, the camera is still on its way. */
-  function under(h: Held): number { return Math.max(0, h.y + hoist(h) + (h.kind === 'tampon' && h.pose === 1 ? 0.53 : 0.12) - rig.ceiling); }
+  function under(h: Held): number { return Math.max(0, h.y + hoist(h) + CREST[h.kind][h.pose]! - rig.ceiling); }
   /** How far a piece has come down, `t` seconds after it was let go. It sinks at half the speed it will leave the hand with. */
   function fall(t: number): number { const f = Math.max(0, t - dip); return hand ? Math.min(sunk(Math.min(t, dip)) + PUSH * f - (sim.P.gravity / 2) * f * f, Math.max(0, hand.y - hand.ghostY - 0.03)) : 0; }
   function sunk(t: number): number { return (PUSH / 2) * t; }
