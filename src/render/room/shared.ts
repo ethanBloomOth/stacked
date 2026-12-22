@@ -60,7 +60,13 @@ vec3 screenColour(vec2 p, float grain) {
 /** Wide, soft lookups into the key light's shadow map, for surfaces well behind the stack. */
 export const SOFT_SHADOW = /* glsl */`
 #if NUM_DIR_LIGHT_SHADOWS > 0
-uniform sampler2DShadow directionalShadowMap[NUM_DIR_LIGHT_SHADOWS];
+  #ifdef SHADOWMAP_TYPE_PCF
+  uniform sampler2DShadow directionalShadowMap[NUM_DIR_LIGHT_SHADOWS];
+  float litAt(vec3 p) { return texture(directionalShadowMap[0], p); }
+  #else
+  uniform sampler2D directionalShadowMap[NUM_DIR_LIGHT_SHADOWS];
+  float litAt(vec3 p) { return step(p.z, textureLod(directionalShadowMap[0], p.xy, 0.0).r); }
+  #endif
 #endif
 float softShadow(vec4 c, float spread) {
   #if NUM_DIR_LIGHT_SHADOWS > 0
@@ -70,7 +76,7 @@ float softShadow(vec4 c, float spread) {
   float phi = ign(gl_FragCoord.xy) * 6.2832, s = 0.0;
   for (int i = 0; i < 8; i++) {
     float k = float(i) + 0.5, a = k * 2.39996 + phi;
-    s += texture(directionalShadowMap[0], vec3(p.xy + vec2(cos(a), sin(a) * 0.6) * sqrt(k * 0.125) * spread, p.z - 0.002));
+    s += litAt(vec3(p.xy + vec2(cos(a), sin(a) * 0.6) * sqrt(k * 0.125) * spread, p.z - 0.002));
   }
   return mix(1.0, s * 0.125, smoothstep(0.0, 0.06, min(e.x, e.y)));
   #else
@@ -84,11 +90,20 @@ float softShadow(vec4 c, float spread) {
  * smoothed over four texels by the hardware, give a clean penumbra for the same cost. Applies to every material.
  */
 export function cleanShadows(): void {
-  const chunk = THREE.ShaderChunk as Record<string, string>, src = chunk.shadowmap_pars_fragment!, from = src.indexOf('// Use IGN to rotate'), to = src.indexOf(') * 0.2;', from);
-  if (from < 0 || to < 0) return;
-  const tap = (x: number, y: number, w: number): string => `texture( shadowMap, vec3( shadowCoord.xy + vec2( ${x}.0, ${y}.0 ) * radius, shadowCoord.z ) ) * ${w.toFixed(4)}`;
-  const taps = [-1, 0, 1].flatMap((y) => [-1, 0, 1].map((x) => tap(x, y, (x ? 0.29 : 0.42) * (y ? 0.29 : 0.42))));
-  chunk.shadowmap_pars_fragment = `${src.slice(0, from)}shadow = ${taps.join(' + ')};${src.slice(to + ') * 0.2;'.length)}`;
+  const chunk = THREE.ShaderChunk as Record<string, string>, src = chunk.shadowmap_pars_fragment!;
+  const taps = (sample: string): string => [-1, 0, 1].flatMap((y) => [-1, 0, 1].map((x) => `${sample}( shadowMap, vec3( shadowCoord.xy + vec2( ${x}.0, ${y}.0 ) * radius, shadowCoord.z ) ) * ${((x ? 0.29 : 0.42) * (y ? 0.29 : 0.42)).toFixed(4)}`)).join(' + ');
+  const swap = (s: string, from: string, to: string, by: string): string => { const i = s.indexOf(from), j = s.indexOf(to, i); return i < 0 || j < 0 ? s : `${s.slice(0, i)}${by}${s.slice(j + to.length)}`; };
+  let out = swap(src, '// Use IGN to rotate', ') * 0.2;', `shadow = ${taps('texture')};`);
+  // The same nine taps for a GPU that cannot compare depths itself (see shadowcheck.ts): four texels blended by hand.
+  out = swap(out, 'float depth = textureLod( shadowMap, shadowCoord.xy, 0.0 ).r;', 'shadow = step( shadowCoord.z, depth );', `vec2 radius = shadowRadius / shadowMapSize; shadow = ${taps('litTap')};\n#ifdef USE_REVERSED_DEPTH_BUFFER\n`);
+  chunk.shadowmap_pars_fragment = `#if defined( USE_SHADOWMAP ) && defined( SHADOWMAP_TYPE_BASIC )
+float litTap( sampler2D m, vec3 p ) {
+  vec2 q = p.xy * vec2( textureSize( m, 0 ) ) - 0.5, f = fract( q ); ivec2 i = ivec2( floor( q ) );
+  vec4 d = step( vec4( p.z ), vec4( texelFetch( m, i, 0 ).r, texelFetch( m, i + ivec2( 1, 0 ), 0 ).r, texelFetch( m, i + ivec2( 0, 1 ), 0 ).r, texelFetch( m, i + 1, 0 ).r ) );
+  return mix( mix( d.x, d.y, f.x ), mix( d.z, d.w, f.x ), f.y );
+}
+#endif
+${out}`;
 }
 
 /** Tileable noise, built once. Red and green are two soft clouds; blue and alpha are the slope of a fine grain, for surface texture. */
