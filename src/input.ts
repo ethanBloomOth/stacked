@@ -9,15 +9,18 @@ export interface Hands {
   lift(): void; release(): void;
   /** A tap that was taken for the tail of a double one, and does nothing. */
   miss(): void;
+  /** The last piece is down and there is a new one to let go of. With `seen`, it is on screen too. */
+  ready(seen: boolean): boolean;
 }
 const TAP_MS = 210, DOUBLE_MS = 220, SLOP = 9;
-const LATE_MS = 300;                  // a still tap this soon after letting go is a double tap that came late, or the start of the next one. It never drops a piece unseen
+const LATE_MS = 300;                  // a still tap this soon after letting go may be a double tap that came late. If it began before that piece landed, or ended before the next one showed, it was: it never drops a piece unseen
 
 export class Input {
   enabled = false;
   private id: number | null = null;
   private x = 0; private x0 = 0; private y0 = 0; private t0 = 0; private left = -1e9;
   private moved = false; private turned = false;
+  private soon = false; private late = false; private blind = false;      // `soon`: this press came right behind the last one. Two in a row are a steady beat, and every tap of a beat is meant
   private pending: ReturnType<typeof setTimeout> | null = null;
 
   constructor(el: HTMLElement, private hands: Hands) {
@@ -32,7 +35,9 @@ export class Input {
     if (this.id !== null) { this.turned = true; this.hands.turn(); return; }
     this.id = e.pointerId; this.x = this.x0 = e.clientX; this.y0 = e.clientY; this.t0 = e.timeStamp; this.moved = false; this.turned = false;
     try { (e.currentTarget as Element).setPointerCapture(e.pointerId); } catch { /* the finger already left */ }
-    if (this.pending) { clearTimeout(this.pending); this.pending = null; this.turned = true; this.left = -1e9; this.hands.turn(); } else this.hands.grab();
+    const soon = e.timeStamp - this.left < LATE_MS;
+    this.late = soon && !this.soon; this.soon = soon; this.blind = !this.hands.ready(false);
+    if (this.pending) { clearTimeout(this.pending); this.pending = null; this.turned = true; this.left = -1e9; this.soon = false; this.hands.turn(); } else this.hands.grab();
   }
   private move(e: PointerEvent): void {
     if (e.pointerId !== this.id || !this.enabled) return;
@@ -45,8 +50,9 @@ export class Input {
     this.id = null;
     if (!this.enabled) return;
     if (this.turned && !this.moved) return;                 // that press was a turn, not a drop
-    const quick = e.timeStamp - this.t0 < TAP_MS && !this.moved, late = quick && this.t0 - this.left < LATE_MS;
-    if (late) this.hands.miss(); else { this.left = e.timeStamp; this.hands.lift(); }
+    const quick = e.timeStamp - this.t0 < TAP_MS && !this.moved, late = quick && this.late && (this.blind || !this.hands.ready(true));
+    this.left = e.timeStamp;
+    if (late) this.hands.miss(); else this.hands.lift();
     if (!quick) { this.hands.release(); return; }
     this.pending = setTimeout(() => { this.pending = null; if (this.enabled && !late) this.hands.release(); }, DOUBLE_MS);
   }
