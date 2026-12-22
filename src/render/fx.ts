@@ -256,7 +256,7 @@ export class Fx {
 export function sure(p: Piece, worst: number, lean: number): boolean {
   if (!p.supported || worst >= RULES.alarmOn || lean >= 0.6) return false;
   const q = p.rot, slope = p.kind === 'tampon' ? 0 : 2 * (q.x * q.y + q.w * q.z);
-  return Math.abs(p.body.angvel().z) + 2 * Math.abs(slope) < 0.6;
+  return Math.abs(p.spin) + 2 * Math.abs(slope) < 0.6;
 }
 
 /** Seconds a tampon spends in the air after its first touch. Its second tick is timed to this. */

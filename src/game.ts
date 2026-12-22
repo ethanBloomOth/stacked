@@ -108,9 +108,9 @@ export async function start(loader: Loader): Promise<void> {
   function join(): void {
     const h = 1 / sim.P.hz, t = air + h - acc, y = hand!.y, then = y - fall(t - h);
     weight.hold(y, y - hand!.ghostY);
-    hand!.y = y - fall(t); sim.drop();
+    hand!.y = y - fall(t); sim.drop(PUSH - sim.P.gravity * t);
     const p = sim.pieces.at(-1)!;
-    p.prevPos = { x: p.pos.x, y: then, z: 0 }; p.body.setLinvel({ x: 0, y: sim.P.gravity * t - PUSH, z: 0 }, true);
+    p.prevPos = { x: p.pos.x, y: then, z: 0 };
     lift = 0; air = 0; drawn = 0; blown = false;
     weight.update(sim.pieces, acc / h, 0); products.sync(weight.shown, acc / h, 0);
   }
