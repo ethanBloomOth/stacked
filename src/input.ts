@@ -13,14 +13,15 @@ export interface Hands {
   ready(seen: boolean): boolean;
 }
 const TAP_MS = 210, DOUBLE_MS = 220, SLOP = 9;
-const LATE_MS = 300;                  // a still tap this soon after letting go may be a double tap that came late. If it began before that piece landed, or ended before the next one showed, it was: it never drops a piece unseen
+const LATE_MS = 300;                  // a still tap this soon after letting go may be a double tap that came late. If it began before that piece landed, or ended before the next one had been seen, it was: it never drops a piece unseen
+const RUN_MS = 450;                   // presses that keep coming at least this quickly are a steady beat, wobble and all, and every tap of a beat after the second is meant
 
 export class Input {
   enabled = false;
   private id: number | null = null;
   private x = 0; private x0 = 0; private y0 = 0; private t0 = 0; private left = -1e9;
   private moved = false; private turned = false;
-  private soon = false; private late = false; private blind = false;      // `soon`: this press came right behind the last one. Two in a row are a steady beat, and every tap of a beat is meant
+  private run = false; private late = false; private blind = false;      // `run`: this press kept up with the one before
   private pending: ReturnType<typeof setTimeout> | null = null;
 
   constructor(el: HTMLElement, private hands: Hands) {
@@ -35,9 +36,9 @@ export class Input {
     if (this.id !== null) { this.turned = true; this.hands.turn(); return; }
     this.id = e.pointerId; this.x = this.x0 = e.clientX; this.y0 = e.clientY; this.t0 = e.timeStamp; this.moved = false; this.turned = false;
     try { (e.currentTarget as Element).setPointerCapture(e.pointerId); } catch { /* the finger already left */ }
-    const soon = e.timeStamp - this.left < LATE_MS;
-    this.late = soon && !this.soon; this.soon = soon; this.blind = !this.hands.ready(false);
-    if (this.pending) { clearTimeout(this.pending); this.pending = null; this.turned = true; this.left = -1e9; this.soon = false; this.hands.turn(); } else this.hands.grab();
+    const gap = e.timeStamp - this.left;
+    this.late = gap < LATE_MS && !this.run; this.run = gap < RUN_MS; this.blind = !this.hands.ready(false);
+    if (this.pending) { clearTimeout(this.pending); this.pending = null; this.turned = true; this.left = -1e9; this.run = false; this.hands.turn(); } else this.hands.grab();
   }
   private move(e: PointerEvent): void {
     if (e.pointerId !== this.id || !this.enabled) return;
