@@ -59,22 +59,22 @@ for (const s of [-1, 1]) for (const side of [1, -1] as const) sweep(`wing ${s > 
 
 // Lying down, a tampon rests on its barrel; standing, on its flange and its crown.
 const T = DIM.tampon, pos = shapes.tampon.getAttribute('position'), kit = shapes.tampon.getAttribute('kit'), foot = -(T.barrel + T.plunger) / 20, base = foot + T.plunger / 10;
-let lo = 9, hi = -9, flange = 0, barrel = 0, lip = 0, nose = 0;
+let lo = 9, hi = -9, flange = 0, barrel = 0, lip = 0;
 for (let i = 0; i < pos.count; i++) {
   if (kit.getY(i) > 0.5) continue;
   const y = pos.getY(i), r = Math.hypot(pos.getX(i), pos.getZ(i));
   lo = Math.min(lo, y); hi = Math.max(hi, y);
   if (y < foot + 0.03) flange = Math.max(flange, r);
-  if (y > base + 0.21 && y < base + T.barrel / 10 - T.tip / 10 - 0.02) barrel = Math.max(barrel, r);
+  if (y > base + 0.15 && y < base + T.barrel / 10 - T.tip / 10) barrel = Math.max(barrel, r);
   if (y > base - 0.01 && y < base + 0.05) lip = Math.max(lip, r);
 }
-const tip = partsOf(SPECS.tampon, 1).find((p) => p.shape === 'cyl')!, bvh = solid(shapes.tampon, 'tampon');
-for (let a = 0; a <= 70; a += 2) {
-  const s = Math.sin((a * Math.PI) / 180), c = Math.cos((a * Math.PI) / 180);
-  ray.origin.set(s, tip.pos[1] + c, 1e-4); ray.direction.set(-s, -c, 0);
-  const hit = bvh.raycastFirst(ray, THREE.DoubleSide);
-  if (hit) nose = Math.max(nose, Math.abs(1 - hit.distance - tip.half[0]) * MM);
-}
+// Something flat leaning on the upright crown touches wherever the nose reaches furthest its way. How far apart are the two there?
+const tip = partsOf(SPECS.tampon, 1).find((p) => p.shape === 'cyl')!, lean = [5, 10, 15, 30].map((deg) => {
+  const s = Math.sin((deg * Math.PI) / 180), c = Math.cos((deg * Math.PI) / 180);
+  let far = -9;
+  for (let i = 0; i < pos.count; i++) if (kit.getY(i) < 0.5) far = Math.max(far, Math.hypot(pos.getX(i), pos.getZ(i)) * s + pos.getY(i) * c);
+  return `${((far - (tip.pos[1] * c + tip.half[0])) * MM).toFixed(2)} at ${deg}`;
+});
 const mm = (n: number): string => (n * MM).toFixed(2);
 console.log(`tampon barrel radius ${mm(barrel)} mm against ${mm(T.radius / 10)}, lip ${mm(lip)}, flange across ${mm(flange * 2)} against ${mm(T.plungerRadius / 5)}`);
-console.log(`tampon foot ${mm(lo - foot)} mm off its resting plane, crown ${mm(hi - (base + T.barrel / 10))}, nose within ${nose.toFixed(2)} mm of its collider over 70 degrees`);
+console.log(`tampon foot ${mm(lo - foot)} mm off its resting plane, crown ${mm(hi - (base + T.barrel / 10))}; leaned on, the nose stands proud by ${lean.join(', ')} degrees`);
