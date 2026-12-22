@@ -1,6 +1,6 @@
 import type RAPIER from '@dimforge/rapier3d';
 import { BASE, CM, FRICTION, PHYS, RULES } from './params';
-import { SPECS, axisAngle, extents, mul, rotate, type Kind, type Quat, type Spec } from './pieces';
+import { SPECS, axisAngle, extents, mul, partsOf, rotate, type Kind, type Part, type Quat, type Spec } from './pieces';
 import { Director, rng, type Deal } from './director';
 
 export type Rapier = typeof RAPIER;
@@ -8,7 +8,7 @@ export type Vec = { x: number; y: number; z: number };
 export interface Piece {
   id: number; kind: Kind; spec: Spec; pose: number; body: RAPIER.RigidBody; colliders: RAPIER.Collider[];
   pos: Vec; rot: Quat; prevPos: Vec; prevRot: Quat;
-  landed: boolean; lost: boolean; supported: boolean; droppedAt: number; landedAt: number; order: number;
+  landed: boolean; lost: boolean; loose: boolean; supported: boolean; droppedAt: number; landedAt: number; order: number;
   top: number; hero: boolean; interlocked: boolean;
 }
 export interface Held extends Deal { x: number; y: number; rot: Quat; ghostY: number; ghostOn: boolean }
@@ -58,7 +58,7 @@ export class StackSim {
   private order = 0;
   private heldAt = 0;
   private coms = new Map<Kind, [number, number, number]>();
-  private shapes: Record<Kind, RAPIER.Shape[]>;
+  private shapes = new Map<Part[], RAPIER.Shape[]>();
 
   constructor(R: Rapier, seed: number, phys: Partial<typeof PHYS> = {}) {
     this.R = R;
@@ -85,8 +85,6 @@ export class StackSim {
       for (const p of SPECS[k].parts) for (let i = 0; i < 3; i++) c[i]! += p.pos[i]! * p.share;
       this.coms.set(k, c);
     }
-    this.shapes = Object.fromEntries((Object.keys(SPECS) as Kind[]).map((k) => [k, SPECS[k].parts.map((p) =>
-      p.shape === 'box' ? new R.Cuboid(...p.half) : p.shape === 'cyl' ? new R.Cylinder(p.half[1], p.half[0]) : new R.Cone(p.half[1], p.half[0]))])) as unknown as Record<Kind, RAPIER.Shape[]>;
     this.director = new Director(rng(seed));
     this.next = this.director.deal(0);
     w.step();
@@ -107,16 +105,41 @@ export class StackSim {
     this.heldAt = this.tick;
     this.place();
   }
-  private orient(d: Deal): Quat { return mul(axisAngle('y', d.yaw), SPECS[d.kind].poses[d.pose]!); }
+  private orient(d: Deal): Quat { const s = SPECS[d.kind]; return mul(axisAngle('y', d.pose && s.planar ? 0 : d.yaw), s.poses[d.pose]!); }
+  private shapesOf(parts: Part[]): RAPIER.Shape[] {
+    const R = this.R;
+    let s = this.shapes.get(parts);
+    if (!s) this.shapes.set(parts, (s = parts.map((p) => p.shape === 'box' ? new R.Cuboid(...p.half) : p.shape === 'cyl' ? new R.Cylinder(p.half[1], p.half[0]) : new R.Cone(p.half[1], p.half[0]))));
+    return s;
+  }
+  private solid(body: RAPIER.RigidBody, spec: Spec, parts: Part[], id: number): RAPIER.Collider[] {
+    const { R, P } = this;
+    return parts.map((p) => {
+      const d = p.shape === 'box' ? R.ColliderDesc.cuboid(...p.half) : p.shape === 'cyl' ? R.ColliderDesc.cylinder(p.half[1], p.half[0]) : R.ColliderDesc.cone(p.half[1], p.half[0]);
+      const c = this.world.createCollider(d.setTranslation(...p.pos).setRotation(p.rot).setMass(spec.mass * p.share).setFriction(p.friction).setRestitution(0)
+        .setFrictionCombineRule(p.wing ? R.CoefficientCombineRule.Max : R.CoefficientCombineRule.Average).setRestitutionCombineRule(R.CoefficientCombineRule.Min).setContactSkin(P.skin), body);
+      this.owner.set(c.handle, id);
+      return c;
+    });
+  }
+  /** Out of the stack, or the stack is coming down: the piece moves in all three dimensions, in its true round shape. */
+  private unleash(p: Piece): void {
+    if (p.loose) return;
+    p.loose = true;
+    const round = partsOf(p.spec, p.pose) !== p.spec.parts;
+    if (round) { for (const c of p.colliders) { this.owner.delete(c.handle); this.world.removeCollider(c, false); } p.colliders = this.solid(p.body, p.spec, p.spec.parts, p.id); }
+    p.body.setEnabledTranslations(true, true, true, true);
+  }
   private place(): void {
     const h = this.held;
     if (!h) return;
     const spec = SPECS[h.kind], e = extents(spec, h.rot);
     h.y = Math.max(this.balance.supportedTop, 0) + RULES.hover - e.lo;
     let toi = Infinity;
-    spec.parts.forEach((p, i) => {
+    const parts = partsOf(spec, h.pose), shapes = this.shapesOf(parts);
+    parts.forEach((p, i) => {
       const o = rotate(h.rot, p.pos);
-      const hit = this.world.castShape({ x: h.x + o[0], y: h.y + o[1], z: o[2] }, mul(h.rot, p.rot), { x: 0, y: -1, z: 0 }, this.shapes[h.kind][i]!, 0, h.y + BASE.height + 2, true, undefined, undefined, undefined, undefined,
+      const hit = this.world.castShape({ x: h.x + o[0], y: h.y + o[1], z: o[2] }, mul(h.rot, p.rot), { x: 0, y: -1, z: 0 }, shapes[i]!, 0, h.y + BASE.height + 2, true, undefined, undefined, undefined, undefined,
         (c) => { const id = this.owner.get(c.handle); return id !== undefined && (id < 0 || !this.pieces[id]!.lost); });
       if (hit) toi = Math.min(toi, hit.time_of_impact);
     });
@@ -137,16 +160,10 @@ export class StackSim {
     if (!h || !this.canDrop) return false;
     const { R, P } = this, spec = SPECS[h.kind], id = this.pieces.length;
     const body = this.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(h.x, h.y, 0).setRotation(h.rot).setLinvel(0, -0.8, 0)
-      .enabledTranslations(true, true, false).enabledRotations(false, false, true).setCcdEnabled(true).setSoftCcdPrediction(P.softCcd).setCanSleep(false).setLinearDamping(P.linearDamping).setAngularDamping(P.angularDamping));
-    const colliders = spec.parts.map((p) => {
-      const d = p.shape === 'box' ? R.ColliderDesc.cuboid(...p.half) : p.shape === 'cyl' ? R.ColliderDesc.cylinder(p.half[1], p.half[0]) : R.ColliderDesc.cone(p.half[1], p.half[0]);
-      const c = this.world.createCollider(d.setTranslation(...p.pos).setRotation(p.rot).setMass(spec.mass * p.share).setFriction(p.friction).setRestitution(0)
-        .setFrictionCombineRule(p.wing ? R.CoefficientCombineRule.Max : R.CoefficientCombineRule.Average).setRestitutionCombineRule(R.CoefficientCombineRule.Min).setContactSkin(P.skin), body);
-      this.owner.set(c.handle, id);
-      return c;
-    });
+      .enabledTranslations(true, true, false).setCcdEnabled(true).setSoftCcdPrediction(P.softCcd).setCanSleep(false).setLinearDamping(P.linearDamping).setAngularDamping(P.angularDamping));
+    const colliders = this.solid(body, spec, partsOf(spec, h.pose), id);
     const pos = { x: h.x, y: h.y, z: 0 };
-    const piece: Piece = { id, kind: h.kind, spec, pose: h.pose, body, colliders, pos, rot: h.rot, prevPos: pos, prevRot: h.rot, landed: false, lost: false, supported: false, droppedAt: this.tick, landedAt: 0, order: ++this.order, top: h.y, hero: false, interlocked: false };
+    const piece: Piece = { id, kind: h.kind, spec, pose: h.pose, body, colliders, pos, rot: h.rot, prevPos: pos, prevRot: h.rot, landed: false, lost: false, loose: false, supported: false, droppedAt: this.tick, landedAt: 0, order: ++this.order, top: h.y, hero: false, interlocked: false };
     this.pieces.push(piece);
     this.active = piece;
     this.held = null;
@@ -324,8 +341,7 @@ export class StackSim {
 
   private lose(p: Piece): void {
     p.lost = true;
-    p.body.setEnabledTranslations(true, true, true, true);
-    p.body.setEnabledRotations(true, true, true, true);
+    this.unleash(p);
     if (p === this.active) this.active = null;
     if (!this.over) { if (!this.held) this.takeNext(); this.strike(p); }
   }
@@ -340,7 +356,7 @@ export class StackSim {
     if (this.over) return;
     this.over = true; this.held = null;
     this.events.push({ type: 'over', reason });
-    if (reason === 'collapse') for (const p of this.pieces) { p.body.setEnabledTranslations(true, true, true, true); p.body.setEnabledRotations(true, true, true, true); }
+    if (reason === 'collapse') for (const p of this.pieces) this.unleash(p);
   }
 
   drain(): SimEvent[] { const e = this.events; this.events = []; return e; }

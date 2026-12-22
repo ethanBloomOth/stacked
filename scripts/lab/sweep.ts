@@ -1,5 +1,7 @@
 // usage: sweep.ts <plan> '<json phys overrides>' [holdSeconds]
 import { build, type Step } from './stack';
+import { DIM, SPECS, pad } from '../../src/sim/pieces';
+if (process.env.PAD) Object.assign(SPECS.pad, pad({ ...DIM.pad, ...JSON.parse(process.env.PAD) }));
 const n = Number(process.argv[2]!.match(/\d+$/)![0]), name = process.argv[2]!.replace(/\d+$/, '');
 const make: Record<string, (i: number) => Step> = {
   pads: (i) => ['pad', 0.04 * Math.sin(i * 2.4), 0], wings: (i) => ['pad', 0.04 * Math.sin(i * 2.4), 1],

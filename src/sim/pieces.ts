@@ -11,7 +11,7 @@ export interface Part {
   share: number;                     // fraction of the piece's mass
   wing?: boolean;
 }
-export interface Spec { kind: Kind; mass: number; parts: Part[]; poses: Quat[]; poseNames: string[]; reach: number }
+export interface Spec { kind: Kind; mass: number; parts: Part[]; planar?: Part[]; poses: Quat[]; poseNames: string[]; reach: number }
 
 const I: Quat = { x: 0, y: 0, z: 0, w: 1 };
 export const axisAngle = (ax: 'x' | 'y' | 'z', deg: number): Quat => {
@@ -29,10 +29,14 @@ export const rotate = (q: Quat, v: readonly [number, number, number]): [number, 
   return [x + q.w * tx + q.y * tz - q.z * ty, y + q.w * ty + q.z * tx - q.x * tz, z + q.w * tz + q.x * ty - q.y * tx];
 };
 
-/** Real measurements in centimetres. The visible models and the colliders are both built from these. */
+/**
+ * Real measurements in centimetres, sourced in docs/research/products.md. These are the solid parts, and what collides.
+ * The visible models are built on top of them and add only what is too thin to carry weight: the pad's sealed film edge
+ * outside its absorbent core, the string.
+ */
 export const DIM = {
-  pad: { length: 24, core: 15, width: 6.5, span: 18, centre: 0.75, end: 0.42, rise: 0.4, wingLength: 7.4, wingThick: 0.26, wingDroop: 0.5 },
-  tampon: { barrel: 7, radius: 0.65, tip: 1.15, plunger: 2.5, plungerRadius: 0.6 },
+  pad: { length: 24, core: 15, width: 6.5, span: 16.2, centre: 0.75, end: 0.42, rise: 0.4, wingLength: 7.4, wingThick: 0.26, wingDroop: 0 },
+  tampon: { barrel: 7, radius: 0.725, tip: 1.15, plunger: 3.5, plungerRadius: 0.6 },
   liner: { length: 15, core: 9, width: 5.4, centre: 0.3, end: 0.24, rise: 0.14 },
 };
 
@@ -56,7 +60,8 @@ export function pad(d = DIM.pad): Spec {
   const parts = sheet(d.length, d.core, d.width, d.centre, d.end, d.rise, FRICTION.pad, 0.9);
   const reach = ((d.span - d.width) / 2) * CM, droop = Math.asin((d.wingDroop * CM) / reach), t = d.wingThick * CM;
   for (const s of [-1, 1]) {
-    const zc = s * ((d.width * CM) / 2 + (reach / 2) * Math.cos(droop) - 0.01);
+    // Starts just clear of the core, or its root would graze the core of every pad underneath and give the solver noise.
+    const zc = s * ((d.width * CM) / 2 + (reach / 2) * Math.cos(droop) + 0.014);
     parts.push({ shape: 'box', half: [(d.wingLength * CM) / 2, t / 2, reach / 2], pos: [0, t / 2 - (reach / 2) * Math.sin(droop) + 0.004, zc], rot: axisAngle('x', (s * droop * 180) / Math.PI), friction: FRICTION.wing, share: 0.05, wing: true });
   }
   return { kind: 'pad', mass: 1, parts, poses: [I, axisAngle('y', 90)], poseNames: ['long', 'wings'], reach: 1.2 };
@@ -71,8 +76,16 @@ export function tampon(d = DIM.tampon): Spec {
     { shape: 'cyl', half: [r, body, 0], pos: [0, bottom + plug * 2 + body, 0], rot: I, friction: f, share: 0.7 },
     { shape: 'cone', half: [r * 0.97, tip, 0], pos: [0, bottom + plug * 2 + body * 2 + tip, 0], rot: I, friction: f, share: 0.1 },
   ];
+  // Standing up or lying across, the same outline is carried straight back in depth, out of the camera's sight, so the
+  // piece has a real footing towards the player and only ever topples the way the player can see and aim.
+  const deep = 2.8 * CM, nose = 0.45 * CM, neck = d.tip * CM - nose;
+  const planar: Part[] = [
+    { shape: 'box', half: [d.plungerRadius * CM, plug, deep], pos: [0, bottom + plug, 0], rot: I, friction: f, share: 0.2 },
+    { shape: 'box', half: [r, body, deep], pos: [0, bottom + plug * 2 + body, 0], rot: I, friction: f, share: 0.7 },
+    { shape: 'cyl', half: [nose, deep, 0], pos: [0, bottom + plug * 2 + body * 2 + neck, 0], rot: axisAngle('x', 90), friction: f, share: 0.1 },
+  ];
   // Each step is one 90 degree turn: pointing at you (rolls), upright (hero), lying across (bridge).
-  return { kind: 'tampon', mass: 0.55, parts, poses: [axisAngle('x', 90), I, axisAngle('z', 90)], poseNames: ['roller', 'upright', 'bridge'], reach: 0.5 };
+  return { kind: 'tampon', mass: 0.55, parts, planar, poses: [axisAngle('x', 90), I, axisAngle('z', 90)], poseNames: ['roller', 'upright', 'bridge'], reach: 0.5 };
 }
 
 export function liner(d = DIM.liner): Spec {
@@ -80,6 +93,8 @@ export function liner(d = DIM.liner): Spec {
 }
 
 export const SPECS: Record<Kind, Spec> = { pad: pad(), tampon: tampon(), liner: liner() };
+/** The colliders a piece plays with. Only a tampon pointing at you keeps its round ones, because only it can roll. */
+export const partsOf = (spec: Spec, pose: number): Part[] => (pose && spec.planar) || spec.parts;
 
 /** Lowest and highest point of a piece in a given orientation, relative to its origin. */
 export function extents(spec: Spec, q: Quat): { lo: number; hi: number; left: number; right: number } {
