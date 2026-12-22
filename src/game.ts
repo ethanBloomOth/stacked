@@ -1,6 +1,7 @@
 import * as RAPIER from '@dimforge/rapier3d';
 import { Quaternion } from 'three';
-import { chooseEngine, instantiateRapier } from './sim/rapier-glue';
+import { engine } from './boot/engine';
+import { instantiateRapier } from './sim/rapier-glue';
 import { StackSim, type Held, type Piece, type Rapier, type SimEvent } from './sim/world';
 import { CM, RULES } from './sim/params';
 import { SPECS } from './sim/pieces';
@@ -33,7 +34,7 @@ const buzz = (p: number | number[]): void => { try { navigator.vibrate?.(p); } c
 
 /** Everything is off the network by now. `work` is the last of the bar, and it moves only when a step of this is really over. */
 export async function start(loader: Loader, work: Task): Promise<void> {
-  const app = document.getElementById('app')!, engine = chooseEngine();
+  const app = document.getElementById('app')!;
   let sofar = 0, seen = 0;
   /** `share` is how much of the whole that step took, in hundredths, timed on a slowed-down Android. After every one the page may breathe, and a slow phone is made to: the bar is never more than one step behind. */
   const did = async (share: number): Promise<void> => {
