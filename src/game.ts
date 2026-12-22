@@ -4,12 +4,14 @@ import wasmBytes from '@dimforge/rapier3d/rapier_wasm3d_bg.wasm?bytes';
 import { instantiateRapier } from './sim/rapier-glue';
 import { StackSim, type Rapier, type SimEvent } from './sim/world';
 import { CM, RULES } from './sim/params';
+import { SPECS } from './sim/pieces';
 import type { Loader } from './boot/loader';
 import { Stage } from './render/stage';
 import { Rig } from './render/camera';
 import { Products } from './render/products';
 import { Room } from './render/room';
 import { Fx } from './render/fx';
+import { Inset } from './render/inset';
 import { Sound } from './audio/engine';
 import { Input } from './input';
 import { Hud } from './ui/hud';
@@ -40,10 +42,12 @@ export async function start(loader: Loader): Promise<void> {
   const fx = new Fx(), rig = new Rig(stage), hud = new Hud(app), pip = new Pip(app), screens = new Screens(app);
   stage.scene.add(room.group, products.group, fx.group);
   stage.scene.environment = room.environment(stage.renderer);
+  const inset = new Inset(stage); let box = Inset.rect();
+  addEventListener('resize', () => { box = Inset.rect(); });
 
   let sim = fresh();
   let mode: 'title' | 'play' | 'fall' | 'end' = 'title';
-  let acc = 0, last = 0, clock = 0, slowmo = 1, endIn = 0, x = 0, vx = 0, best = readBest(), told = false, still = 0;
+  let acc = 0, last = 0, clock = 0, slowmo = 1, beat = 0, endIn = 0, x = 0, vx = 0, best = readBest(), told = false, still = 0;
 
   function fresh(): StackSim { return new StackSim(RAPIER as unknown as Rapier, seed()); }
   function seed(): number { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0]!; }
@@ -59,7 +63,7 @@ export async function start(loader: Loader): Promise<void> {
     audio.unlock(); audio.altitude(0);
     sim.free(); sim = fresh(); products.clear(); fx.reset(); room.reset(); hud.reset(); hud.show(true);
     hud.next(sim.next.kind, sim.next.pose); hud.strikes(0);
-    mode = 'play'; acc = 0; slowmo = 1; x = 0; told = false; input.enabled = true; pip.show(true); pip.mood('idle');
+    mode = 'play'; rig.cut('play'); acc = 0; slowmo = 1; beat = 0; x = 0; told = false; input.enabled = true; pip.show(true); pip.mood('idle');
   }
   screens.onStart = begin; screens.onAgain = begin; screens.onMute = (m) => audio.setMuted(m);
 
@@ -69,7 +73,7 @@ export async function start(loader: Loader): Promise<void> {
       case 'drop': audio.whoosh(); buzz(6); break;
       case 'land': {
         audio.land(e.piece.kind, e.impact); products.impact(e.piece, e.impact); fx.land(e.x, e.y, e.piece, e.impact);
-        rig.thump(e.impact * (e.piece.kind === 'pad' ? 0.9 : 0.5)); buzz(e.piece.kind === 'pad' ? 14 : 8);
+        rig.thump(e.impact * e.piece.spec.mass); buzz(e.piece.kind === 'pad' ? 14 : 8);
         hud.next(sim.next.kind, sim.next.pose); break;
       }
       case 'interlock': fx.interlock(e.piece); break;
@@ -79,12 +83,13 @@ export async function start(loader: Loader): Promise<void> {
         fx.bonus(e.piece); hud.height(sim.scoreCm); pip.mood('delighted', 1800); break;
       case 'height': hud.height(e.cm); if (!told && best > 0 && e.cm > best) { told = true; hud.say(pick(copy.RECORD)); pip.mood('delighted', 1800); } break;
       case 'alarm': if (e.level === 2) { audio.alarm(); buzz([20, 40, 20]); pip.mood('braced', 1600); hud.say(pick(copy.CRITICAL)); } else { buzz(12); pip.mood('nervous', 1600); } break;
-      case 'strike': audio.strike(e.strikes); hud.strikes(e.strikes); fx.strike(e.piece?.pos.x ?? 0); rig.rattle(0.7); buzz([30, 50, 30]); pip.mood('unimpressed', 1800); hud.say(copy.STRIKE[Math.min(2, e.strikes - 1)]!, 2200); break;
-      case 'milestone': audio.milestone(); audio.altitude(1); fx.milestone(sim.best); pip.mood('milestone', 2600); hud.say(copy.MILESTONE, 2600); break;
+      case 'strike': audio.strike(e.strikes); hud.strikes(e.strikes); fx.strike(e.piece?.pos.x ?? sim.balance.dir); rig.rattle(0.7); buzz([30, 50, 30]); pip.mood('unimpressed', 1800); hud.say(copy.STRIKE[Math.min(2, e.strikes - 1)]!, 2200); break;
+      case 'milestone': audio.milestone(); audio.altitude(1); fx.milestone(sim.best); rig.lift(); pip.mood('milestone', 2600); hud.say(copy.MILESTONE, 2600); break;
       case 'collapse': rig.rattle(1); break;
       case 'over': {
-        mode = 'fall'; input.enabled = false; input.cancel(); endIn = e.reason === 'collapse' ? 3.1 : 1.7;
-        if (e.reason === 'collapse') { slowmo = 0.3; audio.collapse(); fx.collapse(sim.best); buzz([60, 40, 120, 40, 200]); }
+        mode = 'fall'; input.enabled = false; input.cancel(); endIn = e.reason === 'collapse' ? 3.4 : 1.9;
+        rig.cut('fall', e.reason === 'collapse' ? 1 : 0);
+        if (e.reason === 'collapse') { slowmo = 0.1; beat = 0.34; audio.collapse(); fx.collapse(sim.best); buzz([60, 40, 120, 40, 200]); }
         pip.mood(e.reason === 'collapse' ? 'collapse' : 'unimpressed', 4000); break;
       }
     }
@@ -102,7 +107,7 @@ export async function start(loader: Loader): Promise<void> {
     const ms = last ? now - last : 16.7; last = now;
     if (document.documentElement.dataset.turned !== undefined) return;       // sideways: everything waits
     const dt = Math.min(0.05, ms / 1000);
-    clock += dt; slowmo += (1 - slowmo) * Math.min(1, dt * 1.1);
+    clock += dt; if (beat > 0) beat -= dt; else slowmo += (1 - slowmo) * (1 - Math.exp(-dt * 1.5));
     let moving = false;
     if (mode === 'play' || mode === 'fall') {
       acc += dt * (mode === 'fall' ? slowmo : 1);
@@ -122,14 +127,17 @@ export async function start(loader: Loader): Promise<void> {
     if (held) { const px = x; x += (held.x - x) * Math.min(1, dt * 30); vx += ((x - px) / dt - vx) * Math.min(1, dt * 12); moving = true; }
     products.setHeld(held, x, Math.sin(clock * 3) * 0.02, Math.max(-0.22, Math.min(0.22, -vx * 0.035)));
     products.setGhost(held);
-    const top = mode === 'title' ? 0 : Math.max(0, mode === 'fall' ? Math.min(sim.best, sim.balance.supportedTop + 1.5) : sim.balance.supportedTop), b = sim.balance;
-    rig.update(dt, top, 4.4 + Math.min(1.7, top * 0.13) + (mode === 'fall' ? 1.2 : 0), mode === 'play' ? b.danger : 0, b.dir);
-    room.update(dt, top, clock); fx.update(dt, top, b.danger);
+    const b = sim.balance;
+    let top = 0;
+    if (mode === 'play') top = Math.max(0, b.supportedTop); else if (mode !== 'title') for (const p of sim.pieces) top = Math.max(top, p.pos.y);
+    rig.hand = held ? held.x + Math.sign(held.x) * SPECS[held.kind].reach : 0;
+    rig.update(dt, top, mode === 'play' ? b.danger : 0, b.dir);
+    fx.aim(held, x); room.update(dt, top, clock); fx.update(mode === 'fall' ? dt * slowmo : dt, top, mode === 'play' ? b.danger : 0);
     hud.lean(mode === 'play' ? b.danger : 0, b.dir); hud.update(dt);
     pip.update(dt, 0, 0, b.danger, b.dir);
     still = moving ? 0 : still + 1;
     if (still < 3) stage.renderer.shadowMap.needsUpdate = true;
-    stage.render();
+    stage.render(); inset.render(stage, box, top, dt);
     if (mode === 'play') stage.adapt(ms);
     if (import.meta.env.VITE_LAB) lab.frame(ms);
   }
@@ -139,7 +147,7 @@ export async function start(loader: Loader): Promise<void> {
 
   // Compile every shader while the bar is still up, so the first drop never stutters.
   await stage.renderer.compileAsync(stage.scene, stage.camera);
-  rig.snap(0, 4.4); rig.update(0.001, 0, 4.4, 0, 0); stage.renderer.shadowMap.needsUpdate = true; stage.render();
+  rig.cut('title'); rig.snap(); rig.update(0.001, 0, 0, 0); stage.renderer.shadowMap.needsUpdate = true; stage.render(); inset.warm(stage);
   loader.finish(warm);
   hud.show(false);
   screens.title(best, audio.muted);
@@ -148,7 +156,7 @@ export async function start(loader: Loader): Promise<void> {
 
   // Test handle. Compiled out of the public build entirely unless VITE_LAB is set.
   const lab = { ms: [] as number[], frame(ms: number) { this.ms.push(ms); if (this.ms.length > 40000) this.ms.splice(0, 20000); } };
-  if (import.meta.env.VITE_LAB) Object.assign(window, { __stacked: { get sim() { return sim; }, stage, rig, room, products, fx, hud, pip, screens, audio, lab, get mode() { return mode; }, begin, CM } });
+  if (import.meta.env.VITE_LAB) Object.assign(window, { __stacked: { get sim() { return sim; }, stage, rig, room, products, fx, inset, hud, pip, screens, audio, lab, get mode() { return mode; }, begin, CM } });
 }
 const pick = <T>(a: readonly T[]): T => a[Math.floor(Math.random() * a.length)]!;
 const frame = (): Promise<void> => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
