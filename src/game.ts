@@ -4,7 +4,7 @@ import { engine } from './boot/engine';
 import { instantiateRapier } from './sim/rapier-glue';
 import { StackSim, folding, type Held, type Piece, type Rapier, type SimEvent } from './sim/world';
 import { CM, RULES } from './sim/params';
-import { SPECS } from './sim/pieces';
+import { SPECS, type Kind } from './sim/pieces';
 import type { Loader, Task } from './boot/loader';
 import { Stage } from './render/stage';
 import { PERCH, Rig } from './render/camera';
@@ -13,6 +13,7 @@ import { Room, type Photo } from './render/room';
 import { Fx, HOP, Weight, falling, hoist, sure, tidy } from './render/fx';
 import { Inset } from './render/inset';
 import { Sound } from './audio/engine';
+import { Ear, met } from './audio/ear';
 import { Input } from './input';
 import { Hud } from './ui/hud';
 import { Pip } from './ui/pip';
@@ -51,7 +52,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
   };
   document.head.append(Object.assign(document.createElement('style'), { textContent: look }));
   const stage = new Stage(app);
-  const audio = new Sound(); await did(5);
+  const audio = new Sound(), ear = new Ear(), heard = (k: Kind, force: number, floor: boolean): void => audio.knock(k, force, false, floor); await did(5);
   const [products, room] = await Promise.all([
     Products.prepare(loader)().then((p) => did(1).then(() => p)),
     Room.prepare(wall).then((r) => did(8).then(() => r)),
@@ -194,7 +195,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
       case 'drop': pip.mood('watching', 900); break;
       case 'land': {
         const k = e.piece.kind;
-        audio.land(k, e.impact, HOP); weight.land(e.piece, e.impact); fx.land(e.x, e.y, e.piece, e.impact);
+        audio.land(k, e.impact, HOP, met(sim.pieces, e.piece, e.x, e.y), Math.min(1, sim.best / 20)); weight.land(e.piece, e.impact); fx.land(e.x, e.y, e.piece, e.impact);
         rig.thump(e.impact * e.piece.spec.mass); buzz(k === 'pad' ? 16 : k === 'liner' ? 5 : [7, HOP * 1000 - 7, 4]);
         landed = e.piece; before = was; hush = worst = shown = 0; wait = 0.2; slid = false;
         hud.next(sim.next.kind, sim.next.pose); break;
@@ -207,7 +208,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
         fx.bonus(e.piece); hud.height(sim.scoreCm); hud.bonus(e.cm); pip.mood('delighted', 1800);
         if (clock > big) hud.say(pick(e.reason === 'hero' ? copy.HERO : copy.STREAK));
         break;
-      case 'height': hud.height(e.cm); if (!told && best > 0 && e.cm > best) { told = true; hud.say(pick(copy.RECORD)); pip.mood('delighted', 1800); } break;
+      case 'height': hud.height(e.cm); if (!told && best > 0 && e.cm > best) { told = true; audio.record(false); hud.say(pick(copy.RECORD)); pip.mood('delighted', 1800); } break;
       case 'alarm': before = -1; if (e.level === 2) { audio.alarm(); buzz([20, 40, 20]); pip.mood('braced', 1600); hud.say(pick(copy.CRITICAL)); } else { buzz(12); pip.mood('nervous', 1600); pip.mutter(pick(copy.NERVOUS)); } break;
       case 'strike': owed = { strikes: e.strikes, x: e.piece?.pos.x ?? sim.balance.dir }; owedAt = clock; break;
       case 'milestone': big = clock + 2.6; audio.milestone(); audio.altitude(1); fx.milestone(sim.best); rig.lift(); pip.mood('milestone', 2600); hud.say(pick(copy.MILESTONE), 2600); break;
@@ -241,7 +242,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
     while (lit < RULES.strikes && t > (lit + 1) * FALL.cross) hud.strikes(++lit);
     if (!peeks && t > FALL.peek) { peeks = true; pip.mood('braced', 9000); }                 // she fell off her ledge at the first bang. Two eyes over the edge in time for the second
     // A slam as the first real weight comes down, and a smaller one if as much again follows it to the floor.
-    if (clock - (crashed || fell) > FALL.crash && (din > clamp(sim.pieces.length * 0.024, 0.7, 1.7) * (crashed ? 1.5 : 1) || (!crashed && t > FALL.late && (din > 0.1 || t > FALL.least)))) { audio.crash(crashed ? 0.8 : 1); rig.rattle(crashed ? 0.6 : 1); rig.thump(crashed ? 1.2 : 2.2); buzz(crashed ? 60 : [140, 40, 60]); crashed = clock; }
+    if (clock - (crashed || fell) > FALL.crash && (din > clamp(sim.pieces.length * 0.024, 0.7, 1.7) * (crashed ? 1.5 : 1) || (!crashed && t > FALL.late && (din > 0.1 || t > FALL.least)))) { audio.crash(!crashed); rig.rattle(crashed ? 0.6 : 1); rig.thump(crashed ? 1.2 : 2.2); buzz(crashed ? 60 : [140, 40, 60]); crashed = clock; }
     // The heap is down and one tampon is still on its way. This is where she has room to say something.
     if (crashed && !sorry && t > 1.5 && (downAt || clock - knocked > 0.2 || t > 2.1)) { sorry = true; pip.mood('unimpressed', 4000); hud.say(pick(copy.AFTER), 2600); }
     if ((t > FALL.least && (sim.last ? downAt && clock - downAt > FALL.tail : clock - knocked > FALL.after) && !pouring()) || t > FALL.most || skip) finish();
@@ -272,7 +273,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
       acc += st;
       const h = 1 / sim.P.hz;
       let guard = 0;
-      while (acc >= h && guard++ < 8) { sim.step(); acc -= h; }
+      while (acc >= h && guard++ < 8) { sim.step(); if (!sim.flown) ear.listen(sim, heard); acc -= h; }
       if (guard >= 8) acc = 0;                                               // never spiral on a slow frame
       if (hand && air) hand.y = from = sim.canDrop ? from : Math.max(from, hand.y);      // the hand follows the top of the pile. A fall that has begun does not, once that top has been measured
       for (const e of sim.drain()) on(e);
@@ -291,7 +292,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
         const lean = Math.max(sim.balance.raw, sim.balance.danger);
         if (sure(landed, worst, lean)) cheer(landed, sim.streak + 1); else if (hush < SEEN && tidy(landed, worst, lean, before, shift)) cheer(landed, 0);
       }
-      audio.roll(Math.min(1, roll / 1.6));
+      audio.roll(Math.min(1, roll / 1.6)); audio.slide(sim.flown ? 0 : ear.rush);
       if (shift > STIR) stirred = clock;
       audio.creak(mode === 'play' && clock - stirred < 0.4 ? sim.balance.danger : 0);
     }
@@ -337,11 +338,11 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
 
   // The end of a run, heard and felt: the wall hits the floor, the figures tick by, the number stops, and a record is stamped.
   app.addEventListener('stacked:beat', (e) => {
-    const { what, mood } = (e as CustomEvent<Beat>).detail;
-    if (what === 'tick') audio.tap();
-    else if (what === 'shut') { audio.altitude(0); audio.land('pad', 1, 0); buzz(20); }
-    else if (what === 'land') { audio.land(mood === 'unimpressed' ? 'liner' : 'tampon', 1, 0); buzz(10); }
-    else { audio.hero(); buzz([18, 40, 50]); }
+    const { what } = (e as CustomEvent<Beat>).detail;
+    if (what === 'tick') audio.count();
+    else if (what === 'shut') { audio.altitude(0); audio.wall(); buzz(20); }
+    else if (what === 'land') { audio.total(); buzz(10); }
+    else { audio.record(true); buzz([18, 40, 50]); }
   });
   app.addEventListener('pointerdown', () => {
     if (clock - pressed > SKIP.beat) beat = clock;
@@ -349,7 +350,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
     if (mode === 'fall' && beat > ended && (fell ? crashed && clock - crashed > SKIP.crash : clock - ended > SKIP.cross)) skip = true;       // seen enough
   });
   addEventListener('stacked:mode', () => { pause(); if (document.documentElement.dataset.turned !== undefined) audio.suspend(); else audio.resume(); });
-  document.addEventListener('visibilitychange', () => { pause(); if (document.hidden) audio.suspend(); else audio.resume(); });
+  document.addEventListener('visibilitychange', () => { pause(); if (document.hidden) audio.suspend(); else if (document.documentElement.dataset.turned === undefined) audio.resume(); });
 
   // Compile every shader while the bar is still up, so the first drop never stutters.
   await stage.renderer.compileAsync(stage.scene, stage.camera); await did(10);
