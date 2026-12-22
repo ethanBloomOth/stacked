@@ -26,12 +26,10 @@ export class Room {
   static prepare(loader: Loader): () => Promise<Room> {
     const t = loader.task(wallBytes);
     return async () => {
-      const load = (u: string) => new THREE.TextureLoader().loadAsync(u);
-      const photo = await load(wallAvif).catch(() => load(wallWebp));
+      const unpack = (b: ArrayBuffer, type: string) => { const u = URL.createObjectURL(new Blob([b], { type })); return new THREE.TextureLoader().loadAsync(u).finally(() => URL.revokeObjectURL(u)); };
+      const photo = await loader.fetch(wallAvif, t).then((b) => unpack(b, 'image/avif')).catch(async () => unpack(await loader.fetch(wallWebp, t), 'image/webp'));
       photo.colorSpace = THREE.SRGBColorSpace; photo.anisotropy = 4;
-      const room = new Room(photo);
-      loader.finish(t);
-      return room;
+      return new Room(photo);
     };
   }
   private constructor(photo: THREE.Texture) {

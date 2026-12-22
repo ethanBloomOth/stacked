@@ -4,7 +4,7 @@ import { chooseEngine, instantiateRapier } from './sim/rapier-glue';
 import { StackSim, type Held, type Piece, type Rapier, type SimEvent } from './sim/world';
 import { CM, RULES } from './sim/params';
 import { SPECS } from './sim/pieces';
-import type { Loader } from './boot/loader';
+import type { Loader, Task } from './boot/loader';
 import { Stage } from './render/stage';
 import { PERCH, Rig } from './render/camera';
 import { Products } from './render/products';
@@ -17,7 +17,7 @@ import { Hud } from './ui/hud';
 import { Pip } from './ui/pip';
 import { Screens } from './ui/screens';
 import * as copy from './ui/copy';
-import './ui/app.css';
+import look from './ui/app.css?inline';                  // inside the game's own file, so it cannot be lost or late on its own
 
 const BEST = 'stacked.best';
 const readBest = (): number => { try { return Number(localStorage.getItem(BEST)) || 0; } catch { return 0; } };
@@ -31,28 +31,33 @@ const DIP = 0.09;                     // seconds a tapped piece only sinks in th
 const HUSH = 0.1;                     // and then it falls this long in silence, so a tap that turns out to be a turn never says it dropped
 const buzz = (p: number | number[]): void => { try { navigator.vibrate?.(p); } catch { /* not on this phone */ } };
 
-export async function start(loader: Loader): Promise<void> {
-  const app = document.getElementById('app')!;
-  const engine = chooseEngine();
-  // Register all work first, so the bar's total is fixed before it moves.
-  const wasm = loader.task(engine.bytes), physics = loader.task(Math.round(engine.bytes * 0.12)), sound = loader.task(160_000), warm = loader.task(220_000);
-  const loadProducts = Products.prepare(loader), loadRoom = Room.prepare(loader);
-
+/** Everything is off the network by now. `work` is the last of the bar, and it moves only when a step of this is really over. */
+export async function start(loader: Loader, work: Task): Promise<void> {
+  const app = document.getElementById('app')!, engine = chooseEngine();
+  let sofar = 0, seen = 0;
+  /** `share` is how much of the whole that step took, in hundredths, timed on a slowed-down Android. After every one the page may breathe, and a slow phone is made to: the bar is never more than one step behind. */
+  const did = async (share: number): Promise<void> => {
+    loader.advance(work, (work.bytes * (sofar += share)) / 100);
+    if (performance.now() - seen > 90) { await new Promise<void>((r) => { requestAnimationFrame(() => r()); setTimeout(r, 100); }); seen = performance.now(); }      // no frames come while she is in another app, but the loading goes on
+    await frame();
+  };
+  document.head.append(Object.assign(document.createElement('style'), { textContent: look }));
   const stage = new Stage(app);
-  const audio = new Sound();
+  const audio = new Sound(); await did(5);
   const [products, room] = await Promise.all([
-    loadProducts(), loadRoom(),
-    loader.fetch(engine.url, wasm).then((b) => instantiateRapier(b)).then(() => loader.finish(physics)),
+    Products.prepare(loader)().then((p) => did(1).then(() => p)),
+    Room.prepare(loader)().then((r) => did(8).then(() => r)),
+    loader.fetch(engine.url, loader.task(0)).then((b) => instantiateRapier(b)).then(() => did(3)),
   ]);
   const jobs = audio.jobs();
-  for (let i = 0; i < jobs.length; i++) { jobs[i]!(); loader.advance(sound, (sound.bytes * (i + 1)) / jobs.length); if (i % 6 === 5) await frame(); }
+  for (let i = 0; i < jobs.length; i++) { jobs[i]!(); if (i % 6 === 5) await did(2.3); }
 
-  // Every heavy step below gets a frame to itself, so the bar and Pip keep moving through all of it.
   const fx = new Fx(), rig = new Rig(stage), hud = new Hud(app), pip = new Pip(app), screens = new Screens(app);
+  const her = pip.el.querySelector('img')!; her.src = document.querySelector<HTMLImageElement>('#boot .pip')!.src; await her.decode();      // the picture already on screen, so she can step in on any frame
   const weight = new Weight((p, strength) => products.impact(p, strength));
   stage.scene.add(room.group, products.group, fx.group);
-  await frame(); stage.scene.environment = room.environment(stage.renderer);
-  products.dress(stage.scene.environment); await frame(); await products.shoot(stage.renderer, frame); await frame();
+  await did(8); stage.scene.environment = room.environment(stage.renderer);
+  products.dress(stage.scene.environment); await did(6); await products.shoot(stage.renderer, () => did(0.85));
   hud.thumbs = (k, p) => products.thumb(k, p);
   const inset = new Inset(stage); let box = Inset.rect();
   addEventListener('resize', () => { box = Inset.rect(); });
@@ -282,11 +287,17 @@ export async function start(loader: Loader): Promise<void> {
   document.addEventListener('visibilitychange', () => { last = 0; forget(); if (document.hidden) audio.suspend(); else audio.resume(); });
 
   // Compile every shader while the bar is still up, so the first drop never stutters.
-  await stage.renderer.compileAsync(stage.scene, stage.camera); await frame();
-  await rehearse(frame);
-  rig.cut('title'); rig.snap(); rig.update(0.001, 0, 0, 0); stage.renderer.shadowMap.needsUpdate = true; stage.render(); inset.warm(stage);
-  loader.finish(warm);
+  await stage.renderer.compileAsync(stage.scene, stage.camera); await did(10);
+  await rehearse(() => did(0.55));
+  rig.cut('title'); rig.snap(); rig.update(0.001, 0, 0, 0); stage.renderer.shadowMap.needsUpdate = true;
+  // The first picture sends everything to the GPU, a third of a second on a slow phone, so the room goes up one part at a time.
+  const parts = room.group.children.filter((o) => o.visible && !('isLight' in o));
+  for (const o of parts) o.visible = false;
+  for (const o of parts) { o.visible = true; stage.render(); await did(10 / parts.length); }
+  inset.warm(stage);
+  loader.advance(work, work.bytes);
   hud.show(false);
+  await new Promise((r) => setTimeout(r, 110));                              // long enough to see it full
   screens.title(best, audio.muted); pip.show(true, screens.reveal());
   requestAnimationFrame(tick);
 

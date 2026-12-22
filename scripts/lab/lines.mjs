@@ -10,7 +10,7 @@ import { DEVICES, open } from './browser.mjs';
 const engine = process.argv[2] ?? 'chromium', SIZES = [[320, 454, 2], [360, 560, 2], [375, 549, 2], [390, 600, 3], [360, 616, 2], [375, 628, 3], [390, 664, 3], [320, 568, 2], [320, 693, 3], [344, 882, 2.625], [360, 640, 3], [360, 780, 3], [375, 667, 2], [393, 852, 3], [412, 915, 2.625], [430, 932, 3], [480, 640, 2]];
 const flat = (x) => (typeof x === 'string' ? [x] : Array.isArray(x) ? x.flatMap(flat) : []);
 const perch = copy.PERCH, speech = flat([copy.OPEN, copy.STREAK, copy.HERO, copy.RECORD, copy.NERVOUS, copy.CRITICAL, copy.STRIKE, copy.MILESTONE]), verdicts = flat([copy.END.low, copy.END.mid, copy.END.high, copy.END.record]);
-const boot = [...copy.LOADING_LINES, copy.FAILED].map((l) => [l, hang(l)]);
+const boot = copy.LOADING_LINES.map((l) => [l, hang(l)]);
 let bad = 0;
 for (const [width, height, deviceScaleFactor] of SIZES) {
   DEVICES.any = { viewport: { width, height }, deviceScaleFactor };
@@ -78,7 +78,12 @@ for (const [width, height, deviceScaleFactor] of SIZES) {
     const page = new DOMParser().parseFromString(await (await fetch('/')).text(), 'text/html'), b = document.importNode(page.getElementById('boot'), true);
     document.body.append(b);
     for (const [want, html] of boot) { b.querySelector('#boot-line').innerHTML = html; check('loading', b.querySelector('#boot-line'), want, edge); }
-    b.remove();
+    // And what it says when it did not load, clear of the lockup over it and of Pip on the button.
+    document.documentElement.dataset.lost = '';
+    const sorry = b.querySelector('.line.lost'), top = sorry.getBoundingClientRect(); check('failed', sorry, 'That did\nnot load.', edge);
+    slack['failed, under the lockup'] = top.top - b.querySelector('.plate').getBoundingClientRect().bottom; slack['failed, over Pip'] = b.querySelector('.pip').getBoundingClientRect().top - top.bottom;
+    if (slack['failed, under the lockup'] < 12 || slack['failed, over Pip'] < 0) out.push(`failed: ${slack['failed, under the lockup'].toFixed(1)} px under the lockup, ${slack['failed, over Pip'].toFixed(1)} px over Pip`);
+    delete document.documentElement.dataset.lost; b.remove();
     s.screens.end({ cm: 105, best: 210, record: false, pieces: 9, reason: 'strikes' }, false);
     document.getAnimations().forEach((a) => a.cancel());
     check('stat', document.querySelector('.stat'), '3 in 5\nAustralian women use\nmakeshift solutions.', edge);

@@ -12,8 +12,10 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Stacked">
-<link rel="preload" as="image" type="image/avif" href="/src/assets/wall.avif" fetchpriority="high">
-<link rel="preload" as="image" type="image/svg+xml" href="/src/assets/logo_mascot.svg">
+<!-- Only a phone needs these, so the browser is not told to fetch them. The script below asks for them itself, before the loader has even arrived. -->
+<link rel="later" href="/src/assets/wall.avif">
+<link rel="later" href="/src/assets/products.glb">
+<link rel="later" href="/src/assets/cotton.avif">
 <link rel="icon" type="image/png" href="/src/assets/pip.png">
 <style>
 /* The brand face travels inside this file (6 KB), so it cannot arrive late or fail on its own. */
@@ -37,7 +39,12 @@
 html,body{height:100%;overflow:hidden;overscroll-behavior:none;background:var(--canvas);color:var(--body);-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body{position:fixed;inset:0;touch-action:none;font:400 16px/1.3 'Helvetica Roman','Helvetica Roman Fallback';font-synthesis:none;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
 button{font:inherit;color:inherit;background:none;border:0;touch-action:manipulation}
-.wall{position:absolute;inset:0;background:var(--canvas) url('/src/assets/wall.webp') 34% 50%/cover no-repeat;background-image:image-set(url('/src/assets/wall.avif') type('image/avif'),url('/src/assets/wall.webp') type('image/webp'))}
+/* The same photo twice: 4 KB of it inside this file, there from the first frame, and the real one over it as soon as it has landed. */
+.wall{position:absolute;inset:0;background:var(--canvas) url('/src/assets/wall-first.avif?inline') 34% 50%/cover no-repeat}
+.wall::before{content:'';position:absolute;inset:0;background:var(--wall) 34% 50%/cover no-repeat;opacity:0;transition:opacity .5s}
+html[data-wall] .wall::before{opacity:1}
+html[data-mode=gate]{--wall:image-set(url('/src/assets/wall.avif') type('image/avif'),url('/src/assets/wall.webp') type('image/webp'))}
+html[data-mode=gate] .wall::before{opacity:1}
 /* The lockup is solid black by law, so it always sits on a lime plate with clear space. */
 .plate{display:block;background:var(--lime);border-radius:4px;padding:22px 24px;width:232px}
 .plate img{display:block;width:100%;height:auto;aspect-ratio:264/115}
@@ -58,12 +65,20 @@ button{font:inherit;color:inherit;background:none;border:0;touch-action:manipula
 #boot .fill{height:100%;background:var(--lime);transform:scaleX(0);transform-origin:0 50%}
 #boot .pip{position:absolute;right:-14px;bottom:calc(5px - var(--pip)*.15);transform-origin:54% 85%;animation:wait 2.6s infinite}
 @keyframes wait{0%,34%{transform:rotate(-4deg) scale(.86)}17%{transform:rotate(-4.6deg) scale(.885,.83)}39%{transform:rotate(-5deg) scale(.93,.77);animation-timing-function:ease-out}45%{transform:translateY(-7%) rotate(1deg) scale(.81,.92);animation-timing-function:ease-in}51%{transform:rotate(6deg) scale(.93,.79)}58%,86%{transform:rotate(4deg) scale(.86)}72%{transform:rotate(4.6deg) scale(.885,.83)}90%{transform:rotate(5deg) scale(.93,.77);animation-timing-function:ease-out}95%{transform:translateY(-7%) rotate(0) scale(.81,.92);animation-timing-function:ease-in}100%{transform:rotate(-4deg) scale(.86)}}
-#boot.gone{pointer-events:none}
-#boot.gone .wall{opacity:0;transition:opacity .36s}
-/* The lockup is never see-through and nothing is ever set across it: the plate goes all the way off the top, solid, and the headline waits for it. */
-#boot.gone .plate{transform:translateY(calc(-100% - var(--st) - 24px));transition:transform .3s cubic-bezier(.6,0,1,.6)}
-/* The bar stays put while she crouches on it, drops when she kicks off, and is gone before the button comes up through the same place. */
-#boot.gone .low{transform:translateY(60%);opacity:0;transition:transform .3s cubic-bezier(.6,0,1,.6) .1s,opacity .16s .14s}
+/* It did not load: a button where the bar was, and she sits down on it. */
+#boot .lost,html[data-lost] #boot .track,html[data-lost] #boot-line{display:none}
+html[data-lost] #boot .lost{display:block}
+#boot .go{width:100%;height:76px;margin-top:min(40vw,19*var(--vh));padding-top:6px;border-radius:6px;background:var(--lime);color:var(--cocoa);font-size:30px;line-height:1;letter-spacing:-.025em}
+#boot .go:active{background:var(--lime-hover);transform:translateY(3px) scale(.985)}
+@media(max-height:700px){#boot .go{height:66px;font-size:27px}}
+html[data-lost] #boot .pip{bottom:calc(76px - var(--pip)*.15);animation:sulk 3.4s infinite}
+@media(max-height:700px){html[data-lost] #boot .pip{bottom:calc(66px - var(--pip)*.15)}}
+@keyframes sulk{0%,34%,100%{transform:rotate(21deg) scale(.94,.74)}52%{transform:rotate(18deg) scale(.88,.81)}72%{transform:rotate(23deg) scale(.98,.69)}}
+/* She kicks off, and the whole wall flies up like a roller door with everything on it still in place. The room is simply there behind it. One solid thing
+   moves, so nothing is see-through and two tiled walls never show through each other. It leaves as fast as she does, so she never catches up with the words. */
+#boot{will-change:transform}
+#boot>.wall{top:-40px}
+#boot.gone{pointer-events:none;transform:translateY(-101%);transition:transform .38s cubic-bezier(.22,.22,.7,.85) .12s}
 #turn{background:var(--canvas)}
 #turn-body{position:absolute;inset:0;display:flex;align-items:center;gap:clamp(8px,5vw,48px);padding:20px calc(var(--sl) + 32px)}
 #turn .head{font-size:min(20*var(--vh),10vw)}
@@ -72,14 +87,14 @@ button{font:inherit;color:inherit;background:none;border:0;touch-action:manipula
 #turn .side{position:absolute;right:14px;top:0;bottom:0;width:0;box-shadow:0 0 0 .5px var(--hair)}
 #turn .side .pip{position:absolute;left:calc(var(--pip)*-.54);top:calc(50% - var(--pip)*.85);transform-origin:54% 85%;animation:wait 2.6s infinite}
 #turn .side>div{position:absolute;inset:0;transform:rotate(-90deg)}
-/* No text paints until the brand face is unpacked, so a fallback glyph is never on screen. */
-html:not([data-type]) .line,html:not([data-type]) #boot .track::before,html:not([data-type]) #gate-body,html:not([data-type]) #turn-body{visibility:hidden}
+/* Canvas until the face, the lockup and Pip are all unpacked, and then the whole screen in one frame. No fallback glyph, no empty plate. */
+html:not([data-type]) #boot,html:not([data-type]) #gate-body,html:not([data-type]) #turn-body{visibility:hidden}
 html[data-mode=phone] #boot{display:flex}
 html[data-mode=gate] #gate{display:flex}
 html[data-mode=phone][data-turned] #turn{display:flex;z-index:90}
 #app{position:absolute;inset:0;display:none}
 html[data-mode=phone] #app{display:block}
-@media (prefers-reduced-motion:reduce){#boot .pip{animation:none;transform:scale(.86)}#turn .side .pip{animation:none;transform:scale(.86)}}
+@media (prefers-reduced-motion:reduce){#boot .pip{animation:none;transform:scale(.86)}html[data-lost] #boot .pip{animation:none;transform:rotate(21deg) scale(.94,.74)}#turn .side .pip{animation:none;transform:scale(.86)}}
 </style>
 <script>
 /* Phone or not, decided before anything heavy is requested. Capability only, never the user agent string:
@@ -93,9 +108,27 @@ html[data-mode=phone] #app{display:block}
     if(w.innerWidth>w.innerHeight)d.dataset.turned='';else delete d.dataset.turned;
     w.dispatchEvent(new Event('stacked:mode'));
   }
-  function type(){d.dataset.type=''}
-  document.fonts.load("16px 'Helvetica Roman'").then(type,type);
   read();
+  /* On a phone the first downloads start here, a round trip ahead of the loader. It takes them over: see get() in src/boot/loader.ts. */
+  w.early={};
+  if(d.dataset.mode=='phone')document.querySelectorAll('link[rel=later]').forEach(function(l){
+    var stop=new AbortController,res=fetch(l.href,{signal:stop.signal});
+    res.catch(function(){}); w.early[l.href]={stop:stop,res:res};
+  });
+  /* If the loader itself is lost it is asked for once more, with a fresh page. If that fails too, or it has said nothing for twelve seconds, this screen
+     says so on its own. The page is only ever replaced once the site has answered: with no signal that would swap it for the browser's own. main.ts puts
+     something better in w.again. */
+  function lost(){if(w.again===fresh)d.dataset.lost=''}
+  function fresh(){
+    delete d.dataset.lost;
+    fetch(location.href,{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;location.reload()}).catch(function(){setTimeout(lost,500)});
+  }
+  function again(){if('lost' in d.dataset)w.again()}
+  w.again=fresh;
+  w.addEventListener('error',function(e){if(e.target.nodeName=='SCRIPT')performance.getEntriesByType('navigation')[0].type=='reload'?lost():fresh()},true);
+  setTimeout(lost,12000);
+  w.addEventListener('pointerup',again);
+  w.addEventListener('online',again);
   w.addEventListener('resize',read);
   w.matchMedia('(pointer:coarse)').addEventListener('change',read);
 })(document.documentElement,window);
@@ -105,15 +138,23 @@ html[data-mode=phone] #app{display:block}
 <div id="app"></div>
 <section id="boot" class="screen" aria-label="Loading">
   <div class="wall"></div>
-  <span class="plate"><img src="/src/assets/logo_mascot.svg" alt="On The House" width="264" height="115"></span>
+  <span class="plate"><img src="/src/assets/logo_mascot.svg?inline" alt="On The House" width="264" height="115" decoding="sync"></span>
   <div class="low">
     <p class="head line" id="boot-line"><span class="hang" style="margin-left:-.077em">Hold on,</span> <span class="hang" style="margin-left:-.081em">diva.</span></p>
     <div class="track" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="fill" id="boot-fill"></div></div>
-    <img class="pip" src="/src/assets/pip.png" alt="" width="300" height="300">
+    <p class="head line lost"><span class="hang" style="margin-left:-.014em">That did</span> <span class="hang" style="margin-left:-.076em">not load.</span></p>
+    <button class="go lost">Go again</button>
+    <img class="pip" src="/src/assets/pip.png?inline" alt="" width="300" height="300" decoding="sync">
   </div>
 </section>
+<script>
+(function(d){
+  function show(){d.dataset.type=''}
+  Promise.all([document.fonts.load("16px 'Helvetica Roman'")].concat([].map.call(document.querySelectorAll('#boot img'),function(i){return i.decode()}))).then(show,show);
+})(document.documentElement);
+</script>
 <section id="gate" class="screen" aria-label="Phone only"><div class="wall"></div><div id="gate-body"></div></section>
-<section id="turn" class="screen" aria-label="Turn your phone"><div id="turn-body"><div><h1 class="head"><span class="hang" style="margin-left:-.061em">Stand up</span> <span class="hang" style="margin-left:-.061em">straight,</span> <span class="hang" style="margin-left:-.081em">diva.</span></h1><p>Turn your phone. I’ve got your stack.</p></div><div class="side"><div><img class="pip" src="/src/assets/pip.png" alt="" width="300" height="300"></div></div></div></section>
+<section id="turn" class="screen" aria-label="Turn your phone"><div id="turn-body"><div><h1 class="head"><span class="hang" style="margin-left:-.061em">Stand up</span> <span class="hang" style="margin-left:-.061em">straight,</span> <span class="hang" style="margin-left:-.081em">diva.</span></h1><p>Turn your phone. I’ve got your stack.</p></div><div class="side"><div><img class="pip" src="/src/assets/pip.png?inline" alt="" width="300" height="300"></div></div></div></section>
 <noscript>Stacked needs JavaScript. Take what you need.</noscript>
 <script type="module" src="/src/boot/main.ts"></script>
 </body>
