@@ -144,9 +144,10 @@ export class Fx {
     this.put(RING, LIME, p.pos.x, Math.max(0, p.pos.y + f.lo - seam), 0, f.hx, f.hz, sheet ? tilt : 0, life, grow, delay, 0, 1, power, sheet ? 0 : 1);
   }
   private spark(tint: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, delay = 0, gravity = 6): void { this.put(SPARK, tint, x, y, z, vx, vy, vz, life, size, delay, gravity, 2.2); }
-  /** One ribbon climbing around a centre line, thinning to nothing at its tail. */
-  private coil(x: number, y: number, radius: number, rise: number, turns: number, life: number, size: number, count: number, step: number, from = 2.6): void {
-    for (let j = 0; j < count; j++) this.put(COIL, LIME, x, y, 0, radius, rise, turns * 6.2832, life, size * (1 - (j / count) * 0.9), j * step, life, step, 0, from);
+  /** One ribbon climbing around a centre line, thinning to nothing at its tail. It is born with half a turn behind it, round the front from right to left and out of sight at both ends: any less of it, seen from the side, is a bent stick. */
+  private coil(x: number, y: number, radius: number, rise: number, turns: number, life: number, size: number, count: number, step: number, from = -0.25): void {
+    const born = 0.5 / turns;
+    for (let j = 0; j < count; j++) this.put(COIL, LIME, x, y, 0, radius, rise, turns * 6.2832, life + born, size * (1 - (j / count) * 0.9), j * step - born, life + born, step, 0, from);
   }
   /** A scrap of fluff that comes loose and floats: mostly tufts, now and then one long thread. */
   private fluff(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, delay: number, sink: number, drag: number, wander: number): void {
@@ -204,7 +205,7 @@ export class Fx {
   /** Over the top of the wall and into the open. */
   milestone(y: number): void {
     for (let i = 0; i < 3; i++) this.put(RING, LIME, 0, y, 0, 0.3, 0.3, 0, 1.25 + i * 0.12, 5 - i * 0.8, i * 0.13, 0, 1, 1 - i * 0.2, 1);
-    this.coil(0, y - 1.8, 1.2, 4.6, 1.5, 1.6, 0.034, 84, 0.009); this.coil(0, y - 1.8, 1.45, 4.2, 1.2, 1.6, 0.02, 70, 0.009, 5.4);
+    this.coil(0, y - 1.8, 1.2, 4.6, 1.5, 1.6, 0.034, 84, 0.009); this.coil(0, y - 1.8, 1.45, 4.2, 1.2, 1.6, 0.02, 70, 0.009, 2.9);
     for (let i = 0; i < 80; i++) this.spark(LIME, spread(1.15), y + 0.05, spread(0.35), spread(3.4), 3.4 + R() * 7.4, spread(1.6), 0.8 + R() * 0.9, 0.0055 + R() * 0.006, 0.08 + R() * 0.22, 8.5);
     for (let i = 0; i < 46; i++) this.put(MOTE, LIME, spread(2.2), y + spread(1.6), spread(1), spread(0.7), 0.7 + R() * 2, spread(0.4), 1.8 + R() * 1.8, 0.012 + R() * 0.018, 0.2 + R() * 0.9, -0.12, 1, 0.22);
     for (let i = 0; i < 34; i++) this.fluff(spread(1.6), y - R() * 2.4, 0.3 + R() * 0.8, spread(0.8), 1 + R() * 2.2, 0.2, 2.4 + R() * 1.6, R() * 0.5, -0.05, 1.3, 0.3);
@@ -258,13 +259,14 @@ export class Fx {
 }
 
 /**
- * Is a landing as good as certain to be judged clean? `worst` is the greatest lean since contact, `lean` the one now.
+ * Is a landing as good as certain to be judged clean? `worst` is the greatest danger since contact, `lean` the one now, and `spare` the degrees of tilt the pile has left:
+ * within one of its edge it stands quite calmly until it goes, so there the verdict is waited for.
  * A tall tower can stand quite still with a steady lean, so what gives a doubtful landing away is the piece itself: it is
  * still rocking, or lying on a slope. scripts/lab/sure.ts counts how often this is right.
  */
-export function sure(p: Piece, worst: number, lean: number): boolean { return worst < RULES.alarmOn && lean < 0.6 && poised(p); }
+export function sure(p: Piece, worst: number, lean: number, spare: number): boolean { return worst < RULES.alarmOn && lean < 0.6 && spare > 1 && poised(p); }
 /**
- * Once a tower leans past the alarm line nothing set on it can be clean, however well it is placed, and that can last thirty drops.
+ * While a tower is on the move past the alarm line nothing set on it can be clean, however well it is placed.
  * This is the landing that still deserves a nod: level, still, and the lean no worse than `before` the touch. `stir` is the fastest
  * thing in the pile. While something is on its way off, a nod would come just ahead of the warning.
  */

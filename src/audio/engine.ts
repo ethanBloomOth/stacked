@@ -101,7 +101,8 @@ export class Sound {
   }
   five(): void { [HIGH, HIGH + 2, HIGH + 3].forEach((n, i) => this.play('chime', 0.2, 1, n, i * 0.085)); }
   hero(): void { [3, 5, 7, 8].forEach((n, i) => this.play('chime', 0.24, 1, n, i * 0.075)); }
-  strike(n: number): void { this.play('warn', 0.7, 1, Math.min(2, Math.max(0, n - 1))); }
+  /** Each louder than the last, and the third is the loudest thing before the crash. The limiter leans on a long note, so the steps are bigger here than they come out. */
+  strike(n: number): void { const last = n > 2; this.play('warn', last ? 1 : 0.72, 1, last ? 2 : n - 1); }
   alarm(): void { this.play('creak', 0.7, 0.9, 7); }
   milestone(): void { this.play('sting', 0.7); }
   /** The tower goes. A creak, and a whistle that falls until something stops it. */

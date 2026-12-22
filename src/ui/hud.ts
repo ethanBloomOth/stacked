@@ -110,21 +110,24 @@ export class Hud {
     this.mark.forEach((m, i) => m.classList.toggle('used', i < n));
     if (n > this.taken) {
       const m = this.mark[n - 1]!, last = n === 3;
-      play(m.lastElementChild!, [{ opacity: 0, transform: `scale(${last ? 7 : 4.6}) rotate(-26deg)` }, { opacity: 1, transform: `scale(${last ? 6 : 4}) rotate(-22deg)`, offset: 0.08 }, { opacity: 1, transform: 'scale(.72) rotate(6deg)', offset: 0.34 }, { opacity: 1, transform: 'scale(1.26) rotate(-4deg)', offset: 0.55 }, { opacity: 1, transform: 'none' }], last ? 560 : 460, 'cubic-bezier(.5,0,.6,1)');
+      // The last one comes down three times the size, stands there long enough to be read, and only then takes its place.
+      play(m.lastElementChild!, last ? [{ opacity: 0, transform: 'scale(8) rotate(-26deg)' }, { opacity: 1, transform: 'scale(7) rotate(-22deg)', offset: 0.05 }, { opacity: 1, transform: 'scale(2.6) rotate(5deg)', offset: 0.17 }, { opacity: 1, transform: 'scale(3.2) rotate(-3deg)', offset: 0.26 }, { opacity: 1, transform: 'scale(3)', offset: 0.34 }, { opacity: 1, transform: 'scale(3)', offset: 0.74 }, { opacity: 1, transform: 'scale(.8)', offset: 0.9 }, { opacity: 1, transform: 'none' }]
+        : [{ opacity: 0, transform: 'scale(4.6) rotate(-26deg)' }, { opacity: 1, transform: 'scale(4) rotate(-22deg)', offset: 0.08 }, { opacity: 1, transform: 'scale(.72) rotate(6deg)', offset: 0.34 }, { opacity: 1, transform: 'scale(1.26) rotate(-4deg)', offset: 0.55 }, { opacity: 1, transform: 'none' }], last ? 1000 : 460, 'cubic-bezier(.5,0,.6,1)');
       play(m.firstElementChild!, [{ opacity: 0, transform: 'scale(.5)' }, { opacity: 1, transform: 'scale(.7)', offset: 0.05 }, { opacity: 0, transform: 'scale(1.5)' }], 420, 'cubic-bezier(.1,.7,.3,1)', 150);
       play(this.marks, [0, -9, 8, -6, 4, -2, 0].map((x) => ({ translate: `${x}px 0` })), 340, 'linear', 140);
       this.vkick -= last ? 4.4 : 3; this.awake = true;
     }
     this.taken = n;
   }
-  lean(danger: number, dir: number): void {
-    if (Math.abs(danger - this.danger) < 0.002) return;
+  /** `lost`: that was the last warning, and nothing about it blinks any more. */
+  lean(danger: number, dir: number, lost = false): void {
+    if (Math.abs(danger - this.danger) < 0.002 && lost === (this.mood > 3)) return;
     this.danger = danger;
-    const lit = Math.min(SEGMENTS, Math.floor(danger * SEGMENTS + 0.02));
+    const lit = Math.max(1, Math.min(SEGMENTS, Math.floor(danger * SEGMENTS + 0.02)));      // the lowest one is always lit, so there is a meter to look at before there is anything to see on it
     for (; this.lit < lit; this.lit++) this.seg[this.lit]!.classList.add('on');
     for (; this.lit > lit; this.lit--) this.seg[this.lit - 1]!.classList.remove('on');
     const slack = 0.03, now = this.mood;
-    const mood = danger > CRITICAL - (now > 2 ? slack * 3 : 0) ? 3 : danger > HOT - (now > 1 ? slack : 0) ? 2 : danger > 0.2 - (now ? slack : 0) ? 1 : 0;
+    const mood = lost ? 4 : danger > CRITICAL - (now > 2 ? slack * 3 : 0) ? 3 : danger > HOT - (now > 1 ? slack : 0) ? 2 : danger > 0.2 - (now ? slack : 0) ? 1 : 0;
     if (mood !== now) { this.mood = mood; this.el.dataset.lean = String(mood); }
     this.dir.style.transform = `translateY(${(-danger * this.meterHeight).toFixed(1)}px)`;
     const way = dir < 0 ? 'left' : 'right';

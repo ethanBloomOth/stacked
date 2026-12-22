@@ -10,7 +10,7 @@ export interface Piece {
   id: number; kind: Kind; spec: Spec; pose: number; body: RAPIER.RigidBody; colliders: RAPIER.Collider[];
   pos: Vec; rot: Quat; prevPos: Vec; prevRot: Quat;
   landed: boolean; lost: boolean; loose: boolean; supported: boolean; droppedAt: number; landedAt: number; order: number;
-  top: number; hero: boolean; interlocked: boolean;
+  top: number; hero: boolean; interlocked: boolean; stood: number; spent: boolean;      // how high it came to rest, and that it came down in a fall that has been paid for
   restX: number; restY: number; restTurn: number; spin: number;
 }
 export interface Held extends Deal { x: number; y: number; rot: Quat; ghostY: number; ghostOn: boolean }
@@ -28,12 +28,23 @@ export type SimEvent =
   | { type: 'over'; reason: 'collapse' | 'strikes' }
   | { type: 'fall' }                                                    // the run is over and the tower is going: every piece has just been thrown
   | { type: 'hit'; piece: Piece; force: number };                       // and has met something, 0 to 1
-export interface Balance { danger: number; raw: number; dir: number; comX: number; left: number; right: number; spare: number; supportedTop: number }
+/**
+ * `danger` is what the meter, the creak, the camera and Pip go by: see `signal`. `raw` is the same before it is eased. `lean` is how near its edge the pile's
+ * worst part stands, 0 to 1, moving or not.
+ */
+export interface Balance { danger: number; raw: number; lean: number; dir: number; comX: number; left: number; right: number; spare: number; supportedTop: number }
 
 const FLOOR = -2, BASE_ID = -1;
 const ALL = 0xffffffff, CROWD = 0xfffeffff, CLEAR = 0xffff0001;        // who hits whom: everyone, a piece of the pile, and a piece that passes through the pile but not through the machine or the floor
 /** How far a piece has turned in the plane of play. */
 const turnOf = (p: Piece): number => { const u = rotate(p.rot, [1, 0, 0]), v = Math.abs(u[2]) > 0.7 ? rotate(p.rot, [0, 0, 1]) : Math.abs(u[1]) > 0.7 ? rotate(p.rot, [0, 1, 0]) : u; return Math.abs(v[1]) < 0.7 ? v[1] : v[0]; };
+
+/** Degrees a load at x, h above its footing, can still tip before it is past the nearer end of what holds it up. Below 0 it is past it. */
+const tilt = (x: number, l: number, r: number, h: number): number => (Math.atan2(Math.min(x - l, r - x), h) * 180) / Math.PI;
+/** The same as a reading, 0 with tilt to spare to `weight` at the edge. */
+const risk = (weight: number, theta: number): number => weight * Math.max(0, Math.min(1, 1 - theta / RULES.thetaRef));
+/** What turns a point of a part into how far along the screen it is from the part's middle. */
+const row = (q: Quat, part: Quat): [number, number, number] => { const t = mul(q, part); return [1 - 2 * (t.y * t.y + t.z * t.z), 2 * (t.x * t.y - t.w * t.z), 2 * (t.x * t.z + t.w * t.y)]; };
 
 /** How much of a stack is dropping at once, 0 to 1. One piece on its way off is a slip. Four together is a storey giving way. */
 export function folding(pieces: readonly Piece[]): number {
@@ -66,19 +77,25 @@ export class StackSim {
   streak = 0;
   bonusCm = 0;
   best = 0;                          // best settled stack top, world units above the machine
-  balance: Balance = { danger: 0, raw: 0, dir: 0, comX: 0, left: -BASE.halfWidth, right: BASE.halfWidth, spare: 90, supportedTop: 0 };
+  balance: Balance = { danger: 0, raw: 0, lean: 0, dir: 0, comX: 0, left: -BASE.halfWidth, right: BASE.halfWidth, spare: 90, supportedTop: 0 };
   asleep = false;
   private R: Rapier;
   private owner = new Map<number, number>();
   private active: Piece | null = null;                                  // in the air
-  private judging: Array<{ piece: Piece; peak: number }> = [];          // landed, verdict to come
+  private judging: Array<{ piece: Piece; peak: number; strain: number }> = [];          // landed, verdict to come. The worst danger since it touched, and the worst strain
   private landedAt = -99;
   private quiet = 0;
   private settleQuiet = 0;
   private level = 0; private calm = 0; private rang = [0, -99, -99];
   private lastWarn: number[] = [];
   private lastStrike = -99;
-  private below = 0; private deep = 0; private fallAt = 0;
+  private below = 0; private deep = 0;
+  // Of what is still in the pile: how fast the quickest part of it is going, for how many ticks nothing has stirred, for how many something has been dropping, when that began, and the last tick of it.
+  private stir = 0; private rest = 0; private sinking = 0; private fallAt = -1; private sank = -99;
+  private warned = false; private wreck = false; private since = 0; private owes = false;  // this fall has cost its warning, the pile is coming down or still on the move after it, since when, and a piece is owed
+  private firm = 90; private strain = 0;                               // the spare tilt by weight alone, and what the danger would be if it went by that, moving or not. Only sleep asks for the one, and only the dealing of an easy piece for the other
+  private tips = 0; private heft = 0; private past = 0; private off = 0;                       // how much of the pile is past its edge now, 0.7 for one piece to 1 for half of it, and when any last was. For how many seconds, and for how many a piece has had nothing under it
+  private lately = 12; private used = 12; private sagging = 0;           // the spare tilt of the last tenth of a second, the one she is used to, and for how many seconds the reading has wanted to fall
   private ref = 0;                   // height that a collapse is measured from
   private passedWall = false;
   private order = 0;
@@ -88,7 +105,7 @@ export class StackSim {
   private pile = 0;                  // highest point of anything landed and not lost, touching or not
   private coms = new Map<Kind, [number, number, number]>();
   private shapes = new Map<Part[], RAPIER.Shape[]>();
-  private boxes = new Map<number, [x: number, y: number, ex: number, ey: number]>();   // round each landed part, by its handle
+  private boxes = new Map<number, [x: number, y: number, ex: number, ey: number, a: number, b: number, c: number]>();   // round each landed part, by its handle, and the way it is turned
   /** The tower has gone over and everything is in the air. `last` is the tampon that comes down after all the rest. */
   flown = false; last: Piece | null = null;
   private flownAt = 0; private was = new Float32Array(0);                                    // in a fall: how fast each piece was going a tick ago, and when it last knocked into anything
@@ -211,7 +228,7 @@ export class StackSim {
     this.asleep = false;
     for (const p of this.pieces) p.body.wakeUp();
     const pos = { x: h.x, y: h.y, z: 0 };
-    const piece: Piece = { id, kind: h.kind, spec, pose: h.pose, body, colliders, pos, rot: h.rot, prevPos: pos, prevRot: h.rot, landed: false, lost: false, loose: false, supported: false, droppedAt: this.tick, landedAt: 0, order: ++this.order, top: h.y, hero: false, interlocked: false, restX: 0, restY: 0, restTurn: 0, spin: 0 };
+    const piece: Piece = { id, kind: h.kind, spec, pose: h.pose, body, colliders, pos, rot: h.rot, prevPos: pos, prevRot: h.rot, landed: false, lost: false, loose: false, supported: false, droppedAt: this.tick, landedAt: 0, order: ++this.order, top: h.y, hero: false, interlocked: false, stood: 0, spent: false, restX: 0, restY: 0, restTurn: 0, spin: 0 };
     this.pieces.push(piece);
     this.active = piece;
     this.held = null;
@@ -223,10 +240,10 @@ export class StackSim {
   step(): void {
     this.tick++;
     const { P } = this, a = this.active, fall = a ? Math.abs(toGame(a.body.linvel()).y) : 0;
-    if (this.asleep && !a) return;
+    if (this.asleep && !a) { this.doze(); return; }
     this.watchAhead();
     this.world.step();
-    let fastest = 0, spin = 0, quick = 0;
+    let fastest = 0, spin = 0, quick = 0, stir = 0, sinks = false;
     for (const p of this.pieces) {
       p.prevPos = p.pos; p.prevRot = p.rot;
       if (p.body.isSleeping()) continue;
@@ -242,13 +259,16 @@ export class StackSim {
       if (this.flown) { this.fly(p, v); continue; }
       p.spin = toGame(w).z;
       fastest = Math.max(fastest, go); spin = Math.max(spin, turn);
-      if (!p.lost && p.pos.y < -0.7) this.lose(p);
+      if (p.lost) continue;
+      stir = Math.max(stir, go, turn / 2); sinks ||= (p.prevPos.y - p.pos.y) * P.hz > 0.6;
+      if (p.pos.y < -0.7) this.lose(p);
     }
-    this.quick = quick;
+    this.quick = quick; this.stir = stir;
     if (this.flown) { if (this.tick - this.flownAt === SHOW.lands * this.P.hz) for (const p of this.pieces) for (const c of p.colliders) c.setFriction(SHOW.heap); return; }
     if (a) this.watchLanding(a, fall);
     this.settleQuiet = fastest < 0.22 && spin < 0.3 ? this.settleQuiet + 1 : 0;
     this.asleep = false;
+    this.watchRest(sinks);
     if (this.tick % 4 === 0) this.analyse();
     if (!this.over) this.judge();
     const busy = !!this.active || this.judging.length > 0;
@@ -256,8 +276,8 @@ export class StackSim {
     if (busy || fastest > 0.2) this.quiet = 0;
     else if (++this.quiet === 1) for (const p of this.pieces) { p.restX = p.pos.x; p.restY = p.pos.y; p.restTurn = turnOf(p); }
     else if (this.quiet > P.sleepAfter * P.hz) {
-      this.quiet = 0; this.analyse();
-      if (this.balance.spare > 1 && this.pieces.every((p) => Math.hypot(p.pos.x - p.restX, p.pos.y - p.restY) < P.sleepMove && Math.abs(turnOf(p) - p.restTurn) < P.sleepTurn)) { for (const p of this.pieces) p.body.sleep(); this.asleep = true; }
+      this.quiet = 0; this.weigh();
+      if (this.firm > 1 && this.pieces.every((p) => Math.hypot(p.pos.x - p.restX, p.pos.y - p.restY) < P.sleepMove && Math.abs(turnOf(p) - p.restTurn) < P.sleepTurn)) { for (const p of this.pieces) p.body.sleep(); this.asleep = true; }
     }
   }
 
@@ -307,25 +327,25 @@ export class StackSim {
       });
     }
     if (on !== null) {
-      a.landed = true; a.landedAt = this.landedAt = this.tick;
+      a.landed = true; a.landedAt = this.landedAt = this.tick; a.stood = a.pos.y;
       this.lookAgain = Math.round(this.tick + this.P.lookAgain * this.P.hz);
-      this.active = null; this.judging.push({ piece: a, peak: 0 });
+      this.active = null; this.judging.push({ piece: a, peak: 0, strain: 0 });
       this.pile = Math.max(this.pile, a.pos.y + extents(a.spec, a.rot).hi);
       this.events.push({ type: 'land', piece: a, impact: Math.min(1, speed / 7), x: hx, y: hy });
-      if (!this.over && !this.held) this.takeNext();
+      if (!this.over && !this.held) this.give();
     }
   }
 
   /** Gives every landed piece its verdict in its own time, in the order they landed, while the next one may already be on its way. */
   private judge(): void {
-    for (const j of this.judging) j.peak = Math.max(j.peak, this.balance.danger);
+    for (const j of this.judging) { j.peak = Math.max(j.peak, this.balance.danger); j.strain = Math.max(j.strain, this.strain); }
     while (this.judging.length) {
-      const { piece, peak } = this.judging[0]!, since = (this.tick - piece.landedAt) / this.P.hz;
+      const { piece, peak, strain } = this.judging[0]!, since = (this.tick - piece.landedAt) / this.P.hz;
       if (!piece.lost && !((this.settleQuiet > 0.12 * this.P.hz && since > 0.22) || since > 1.5)) return;
-      this.judging.shift(); this.settle(piece, peak);
+      this.judging.shift(); this.settle(piece, peak, strain);
     }
   }
-  private settle(a: Piece, peak: number): void {
+  private settle(a: Piece, peak: number, strain: number): void {
     if (a.lost) { this.streak = 0; return; }
     if (this.settleQuiet > 0.12 * this.P.hz) this.measure();        // however fast she stacks, a piece that has settled counts
     const clean = peak < RULES.alarmOn && a.supported;
@@ -337,7 +357,7 @@ export class StackSim {
       if (Math.abs(rotate(p.rot, [0, 1, 0])[1]) > 0.985) { p.hero = true; this.bonusCm += RULES.heroBonusCm; this.events.push({ type: 'bonus', reason: 'hero', cm: RULES.heroBonusCm, piece: p }); }
     }
     this.passWall();
-    if (peak > RULES.alarmOn) this.director.relief = true;
+    if (strain > RULES.alarmOn) this.director.relief = true;             // a pile that leans gets its easy piece whether or not it is on the move
   }
 
   private measure(): void {
@@ -353,13 +373,29 @@ export class StackSim {
   private passWall(): void { if (!this.passedWall && this.scoreCm >= RULES.wallTopCm) { this.passedWall = true; this.events.push({ type: 'milestone' }); } }
 
   // ---- balance -------------------------------------------------------------------------------------------------
-  /**
-   * For every piece, take everything that depends on it and ask: is the (velocity-extrapolated) centre of mass of that
-   * whole group still over the contacts holding it up, and how many degrees of tilt are left before it is not?
-   * This reads the real contacts and the real velocities. It adds no force and hides nothing.
-   */
   private analyse(): void {
-    const P = this.pieces, n = P.length, up: number[][] = P.map(() => []), rests: Array<Array<[number, number, number]>> = P.map(() => []);
+    const top = this.weigh();
+    this.signal();
+    if (!this.over) { this.watchAlarm(); this.watchCollapse(top); } else this.watchEnd(top);
+    if (this.held && this.tick - this.heldAt > 1) this.place();
+  }
+  /** The pile is asleep, so nothing about it can change. The meter still has to calm down. */
+  private doze(): void {
+    if (this.tick % 4) return;
+    this.stir = 0; this.signal();
+    if (!this.over) this.watchAlarm();
+  }
+  /**
+   * For every piece, take everything that depends on it and ask: where does the load of that whole group press on whatever holds it up, how far is that from the
+   * edge of it, and how many degrees of tilt are left before it gets there? On top of that goes how fast the group is moving, and so how far it will still travel.
+   *
+   * It is the load that is asked, not the centre of mass. On a slope the engine's friction does not take hold of both pieces at quite the same height, which props a
+   * leaning pile up a little at every level. A tall one can stand for ever with its mass a centimetre past the last contact, and going by mass one in twenty
+   * of the piles that stood still read as already falling. The load feels every force there is: it reaches the edge when the pile starts to turn over and not before.
+   * This reads the real contacts and the real velocities. It adds no force and hides nothing. Returns the top of what is held up.
+   */
+  private weigh(): number {
+    const P = this.pieces, n = P.length, up: number[][] = P.map(() => []), rests: Array<Array<[number, number, number]>> = P.map(() => []), loads: Array<Array<[number, number, number]>> = P.map(() => []);
     const roots: number[] = [];
     // The engine lists six times as many pairs as touch, and asking about one is what costs. So pairs are read by handle, and one whose parts are plainly apart is not asked about.
     const near = this.world.narrowPhase, bodies = this.world.bodies, box = this.boxes, gap = 0.02;
@@ -371,7 +407,7 @@ export class StackSim {
       p.top = p.pos.y + extents(p.spec, p.rot).hi;
       this.pile = Math.max(this.pile, p.top);
       const parts = partsOf(p.spec, p.pose, p.loose);
-      p.colliders.forEach((c, k) => { const [x, y, ex, ey] = span(parts[k]!, p.rot); box.set(c.handle, [p.pos.x + x, p.pos.y + y, ex + gap / 2, ey + gap / 2]); });
+      p.colliders.forEach((c, k) => { const [x, y, ex, ey] = span(parts[k]!, p.rot); box.set(c.handle, [p.pos.x + x, p.pos.y + y, ex + gap / 2, ey + gap / 2, ...row(p.rot, parts[k]!.rot)]); });
     }
     for (let i = 0; i < n; i++) {
       const p = P[i]!;
@@ -390,6 +426,10 @@ export class StackSim {
           if (upper < 0) return;
           if (lower < 0) roots.push(upper); else up[lower]!.push(upper);
           for (let q = 0; q < k; q++) { const s = m.solverContactPoint(q); if (s) { const at = toGame(s); rests[upper]!.push([lower, at.x, at.y]); } }
+          // Loads are listed in another order than the points above, so each is asked for its own.
+          const on = box.get(flipped ? o : c.handle); let load = 0, turn = 0;
+          for (let q = 0; q < m.numContacts(); q++) { const f = m.contactImpulse(q), at = f > 0 ? m.localContactPoint1(q) : null; if (at) { load += f; turn += f * (on ? on[0] + on[4] * at.x + on[5] * at.y + on[6] * at.z : at.x); } }
+          if (load) loads[upper]!.push([lower, load, turn]);
           const u = P[upper]!;
           if (lower >= 0 && !u.interlocked && u.kind === 'pad' && P[lower]!.kind === 'pad' && this.isWing(u, upper === i ? c.handle : o)) { u.interlocked = true; this.events.push({ type: 'interlock', piece: u }); }
         });
@@ -408,30 +448,53 @@ export class StackSim {
     const vel = P.map((p) => (p.body.isSleeping() ? 0 : p.body.linvel().x));
     const total = P.reduce((s, p) => s + (p.supported ? p.spec.mass : 0), 0) || 1;
     const seen = new Int32Array(n).fill(-1);
-    let worst = 0, dir = 0, spare = 90, cx = 0, cl = -BASE.halfWidth, cr = BASE.halfWidth;
+    let worst = 0, dir = 0, spare = 90, cx = 0, cl = -BASE.halfWidth, cr = BASE.halfWidth, light = 0, firm = 90, tips = 0;
     for (let i = 0; i < n; i++) {
       if (!P[i]!.supported) continue;
-      let m = 0, mx = 0, my = 0, mv = 0, l = Infinity, r = -Infinity, ys = 0, yn = 0;
+      let m = 0, mx = 0, my = 0, mv = 0, l = Infinity, r = -Infinity, ys = 0, yn = 0, load = 0, turn = 0;
       const todo = [i], members: number[] = [];
       while (todo.length) { const k = todo.pop()!; if (seen[k] === i) continue; seen[k] = i; members.push(k); for (const u of up[k]!) if (seen[u] !== i) todo.push(u); }
       for (const k of members) {
         const w = P[k]!.spec.mass; m += w; mx += w * com[k]![0]; my += w * com[k]![1]; mv += w * vel[k]!;
         for (const [low, x, y] of rests[k]!) if (low < 0 || seen[low] !== i) { l = Math.min(l, x); r = Math.max(r, x); ys += y; yn++; }
+        for (const [low, f, t] of loads[k]!) if (low < 0 || seen[low] !== i) { load += f; turn += t; }
       }
       if (!yn) continue;
-      const h = Math.max(0.5, my / m - ys / yn), x = mx / m + (mv / m) / Math.sqrt(-this.P.gravity / h);
-      const d = Math.min(x - l, r - x), theta = (Math.atan2(d, h) * 180) / Math.PI;
+      const h = Math.max(0.5, my / m - ys / yn), going = mv / m / Math.sqrt(-this.P.gravity / h), at = load ? Math.max(l, Math.min(r, turn / load)) : mx / m, x = at + going;
       // Losing one loose piece off the top is a nuisance. Losing half the stack is the run. Weight the reading to match.
-      const weight = 0.72 + 0.28 * Math.min(1, (m / total) * 2.5), p = P[i]!;
+      const share = Math.min(1, (m / total) * 2.5), weight = 0.7 + 0.3 * share, p = P[i]!;
       // A round tampon has no width under it, so it always reads as going over. Lying still with nothing on it, it is not: hold it under the alarm until it rolls or something lands on it.
       const lying = members.length === 1 && p.kind === 'tampon' && p.pose === 0 && Math.abs(p.spin) < RULES.rolling;
-      const danger = Math.min(lying ? RULES.lying : 1, weight * Math.max(0, Math.min(1, 1 - theta / RULES.thetaRef)));
-      if (danger > worst || (worst === 0 && theta < spare)) { worst = Math.max(worst, danger); spare = theta; dir = Math.sign(x - (l + r) / 2); cx = x; cl = l; cr = r; }
+      const theta = lying ? Math.max(0, tilt(x, l, r, h)) : tilt(x, l, r, h), lean = Math.min(lying ? RULES.lying : 1, risk(weight, theta));
+      if (theta < 0) tips = Math.max(tips, weight);
+      if (lean > worst || (worst === 0 && theta < spare)) { worst = Math.max(worst, lean); spare = theta; dir = Math.sign(x - (l + r) / 2); cx = x; cl = l; cr = r; }
+      // The pile may only doze off by the stricter reading, by weight, so that nothing here can ever change where a piece ends up.
+      const mass = tilt(mx / m + going, l, r, h), was = Math.min(lying ? RULES.lying : 1, risk(0.72 + 0.28 * share, mass));
+      if (was > light || (light === 0 && mass < firm)) { light = Math.max(light, was); firm = mass; }
     }
-    const b = this.balance, rate = worst > b.danger ? 0.4 : 0.07;
-    this.balance = { raw: worst, danger: b.danger + (worst - b.danger) * rate, dir: dir || b.dir, comX: cx, left: cl, right: cr, spare, supportedTop: top };
-    if (!this.over) { this.watchAlarm(); this.watchCollapse(top); } else this.watchEnd(top);
-    if (this.held && this.tick - this.heldAt > 1) this.place();
+    const b = this.balance; this.firm = firm; this.tips = tips; this.strain += (light - this.strain) * (light > this.strain ? 0.4 : 0.07);
+    this.balance = { ...b, lean: worst, dir: dir || b.dir, comX: cx, left: cl, right: cr, spare, supportedTop: top };
+    return top;
+  }
+  /**
+   * From how near its edge the pile stands to how worried anyone should be. A pile that stands still, however near, is at most `still` of the way up and in lime: nothing but the next
+   * piece can take it. The rest of the scale has to be earned. Either the lean is worse than the one she is used to, or some of it has been past its edge, and moving
+   * so that it can be seen, for longer than a landing shakes it, or something already has nothing under it. While that falls the reading holds, because the pile it has left behind is steadier than ever.
+   */
+  private signal(): void {
+    const b = this.balance, dt = 4 / this.P.hz, over = this.tips > 0 && this.stir > RULES.sways, clamp = (v: number): number => Math.max(0, Math.min(1, v)), spare = Math.max(-6, Math.min(12, b.spare));
+    if (over) this.heft = this.tips;
+    this.past = over ? Math.min(RULES.shock + RULES.sure, this.past + dt) : Math.max(0, this.past - 2 * dt);
+    this.off = this.pieces.some((p) => p.landed && !p.lost && !p.supported && !p.spent) ? this.off + dt : 0;
+    this.lately += (spare - this.lately) * 0.25;
+    const worse = clamp((this.used - this.lately - 2.5) / 2.5), gone = this.heft * clamp((this.past - RULES.shock) / RULES.sure);
+    let raw = RULES.still * b.lean + (1 - RULES.still) * Math.max(gone, 0.6 * worse);
+    if (this.off > 0.08) raw = Math.max(raw, b.danger, 0.88);
+    // She gets used to a worse lean in a second or two, sooner if nothing stirs, and to a better one at once.
+    this.used += ((spare - this.used) * dt) / (spare > this.used ? 0.3 : this.stir > 0.05 ? 2 : 0.8);
+    // Up at once, and down only after a moment at the top: a meter that twitches says nothing.
+    this.sagging = raw < b.danger - 0.01 ? this.sagging + dt : 0;
+    b.raw = raw; b.danger += (raw - b.danger) * (raw > b.danger ? 0.4 : this.sagging > 0.2 || b.danger < RULES.still ? 0.13 : 0);
   }
   private isWing(p: Piece, handle: number): boolean { const i = p.colliders.findIndex((c) => c.handle === handle); return i >= 0 && !!p.spec.parts[i]!.wing; }
 
@@ -453,33 +516,58 @@ export class StackSim {
     const fell = this.ref - top, slump = Math.max(RULES.slumpCm * CM, this.ref * RULES.slumpFraction), total = Math.max(RULES.collapseCm * CM, this.ref * RULES.collapseFraction);
     if (fell < slump) { this.below = this.deep = 0; return; }
     const dt = 4 / this.P.hz;
-    if (!this.below) this.fallAt = this.time;
     this.below += dt; this.deep = fell > total ? this.deep + dt : 0;
     if (this.deep > 0.12) {
-      // Never lose without being told twice, in time to do something about it. Otherwise it costs a warning, not the run.
-      const seen = this.lastWarn.filter((t) => this.time - t < RULES.warnMemory), early = this.strikes > 0 || seen.some((t) => this.fallAt - t > RULES.noticeSec);
+      // Never lose without being told twice, in time to do something about it: a warning for an earlier fall, or an alarm, that was over a second old when this one began.
+      const from = this.fallAt < 0 ? this.time : this.fallAt, early = (t: number): boolean => from - t > RULES.noticeSec;
+      const told = this.strikes - (early(this.lastStrike) ? 0 : 1) + this.lastWarn.filter((t) => early(t) && from - t < RULES.warnMemory).length;
       this.events.push({ type: 'collapse' });
       this.ref = top; this.below = this.deep = 0;
-      if (early && this.strikes + seen.length >= 2) this.finish('collapse'); else this.strike(null);
+      if (told >= 2) this.finish('collapse'); else this.strike(null);      // otherwise it costs a warning, not the run
     } else if (this.below > 0.5) { this.ref = top; this.below = this.deep = 0; this.strike(null); }
   }
+  /**
+   * One fall costs one warning, and nothing is handed out over a wreck. A fall is over when what is left of the pile has been still for a moment. It
+   * begins when something in it starts to drop, which is well before anything is lost: from the top of a tall one that takes more than a second.
+   */
+  private watchRest(sinks: boolean): void {
+    const hz = this.P.hz, since = this.time - this.lastStrike;
+    this.rest = this.stir < 0.15 ? this.rest + 1 : 0;
+    if (sinks) { this.sank = this.tick; if (++this.sinking > 0.05 * hz && this.fallAt < 0) this.fallAt = this.time - 0.05; }
+    else { this.sinking = 0; if (this.tick - this.sank > 0.5 * hz) this.fallAt = -1; }
+    const quiet = this.rest > RULES.quiet * hz;
+    if (this.warned && (quiet || since > RULES.fallMost)) { this.warned = false; this.ref = Math.min(this.ref, this.balance.supportedTop); this.below = this.deep = 0; for (const p of this.pieces) p.spent ||= p.stood - p.pos.y > 0.5; }      // it has been paid for: the height it took, and whatever it left hanging off the side or propped against it
+    if (quiet || this.time - this.since > RULES.wreckMost) this.wreck = false;
+    if (this.owes && !this.wreck) { this.owes = false; if (!this.held && !this.over) this.takeNext(); }
+  }
+  /** Is what is left of the pile on the move? */
+  private moving(): boolean { return this.pieces.some((p) => { if (!p.landed || p.lost) return false; const v = p.body.linvel(), w = p.body.angvel(); return Math.max(Math.hypot(v.x, v.y, v.z), Math.hypot(w.x, w.y, w.z) / 2) >= 0.15; }); }
+  /** What is left of the pile may be on the move, so the next piece can wait. */
+  private crash(on: boolean): void { if (on && !this.wreck) { this.wreck = true; this.since = this.time; } }
+  /** The next piece, now, or if a storey was already giving way when this one landed, as soon as that is over. */
+  private give(): void { this.crash(this.fallAt >= 0 && folding(this.pieces) > 0); this.owes = this.wreck; if (!this.wreck && !this.held && !this.over) this.takeNext(); }
 
   private lose(p: Piece): void {
     p.lost = true;
     this.unleash(p);
     if (p === this.active) this.active = null;
-    if (!this.over) { if (!this.held) this.takeNext(); this.strike(p); }
+    if (this.over) return;
+    if (p.spent) { if (!this.held) this.give(); return; }                // left over from a fall that has had its warning
+    // One piece that slipped off a pile that never stirred costs no time at all.
+    if (!this.warned) this.crash(this.moving());
+    if (!this.held) this.give();
+    this.strike(p);
   }
   private strike(p: Piece | null): void {
-    if (this.time - this.lastStrike < 2.2) return;   // several pieces going over together are one mistake
-    this.lastStrike = this.time;
+    if (this.warned) return;           // everything that goes over in one fall is one mistake
+    this.warned = true; this.crash(this.moving()); this.lastStrike = this.time;
     this.strikes++; this.streak = 0; this.director.relief = true;
     this.events.push({ type: 'strike', strikes: this.strikes, piece: p });
     if (this.strikes >= RULES.strikes) this.finish('strikes');
   }
   private finish(reason: 'collapse' | 'strikes'): void {
     if (this.over) return;
-    this.over = true; this.held = null;
+    this.over = true; this.held = null; this.owes = false;
     this.events.push({ type: 'over', reason });
     if (reason === 'collapse' || folding(this.pieces) > SHOW.going) this.fall();
   }

@@ -19,7 +19,7 @@ for (const skill of ['first', 'learning', 'expert'] as const) for (let s = from;
     let stir = 0;
     for (const p of sim.pieces) if (p.supported) stir = Math.max(stir, Math.abs(p.pos.x - p.prevPos.x) * sim.P.hz, Math.abs(p.pos.y - p.prevPos.y) * sim.P.hz);
     was = sim.balance.danger;
-    for (const [p, r] of open) { const b = sim.balance; r.worst = Math.max(r.worst, b.danger); if (++r.ticks <= 0.07 * sim.P.hz || r.called || r.nod) continue; const lean = Math.max(b.raw, b.danger); if (sure(p, r.worst, lean)) r.called = r.ticks; else if (r.ticks < 0.2 * sim.P.hz && tidy(p, r.worst, lean, r.before, stir)) r.nod = sim.tick; }
+    for (const [p, r] of open) { const b = sim.balance; r.worst = Math.max(r.worst, b.danger); if (++r.ticks <= 0.07 * sim.P.hz || r.called || r.nod) continue; const lean = Math.max(b.raw, b.danger); if (sure(p, r.worst, lean, b.spare)) r.called = r.ticks; else if (r.ticks < 0.2 * sim.P.hz && tidy(p, r.worst, lean, r.before, stir)) r.nod = sim.tick; }
   }, 70);
   sim.free();
 }

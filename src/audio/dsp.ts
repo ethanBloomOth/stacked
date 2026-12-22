@@ -153,12 +153,32 @@ export function whoosh(): Float32Array {
   return finish(filter(raw, 'bp', (t) => 500 + 2600 * t, 1.1), 0.4);
 }
 
+/**
+ * A warning. One knock, then two, then a single note that is held: nobody has to count the third. Each is lower than the last and louder, and
+ * the weight is between 600 and 2000 Hz, the part a phone can play loud. The low note under it is for headphones.
+ */
 export function warn(level: number): Float32Array {
-  const out = buf(0.7), base = level >= 3 ? 196 : level === 2 ? 233 : 262;
-  for (let k = 0; k < Math.min(3, level); k++) {
-    mode(out, k * 0.13, base, 0.09, 1); mode(out, k * 0.13, base * 1.414, 0.07, 0.6); mode(out, k * 0.13, base * 3.1, 0.03, 0.4);
+  const last = level >= 3, base = last ? 196 : level === 2 ? 233 : 262, out = buf(last ? 1.25 : 0.7);
+  if (!last) {
+    for (let k = 0; k < level; k++) {
+      const at = k * 0.15;
+      mode(out, at, base, 0.1, 0.7); mode(out, at, base * 1.414, 0.07, 0.4);
+      mode(out, at, base * 3, 0.085, 0.8 + 0.25 * k); mode(out, at, base * 4.243, 0.06, 0.5 + 0.2 * k); mode(out, at, base * 6.1, 0.03, 0.3);
+    }
+    press(out, 0.7 + 0.7 * level);
+    return finish(out, 0.6 + 0.12 * level);
   }
-  return finish(out, 0.75);
+  // Two reeds a tritone apart, sagging as the breath goes out of them.
+  const long = 0.92, notes = [base, base * 1.414], ph = [0, 0];
+  for (let i = 0; i < out.length; i++) {
+    const t = i / RATE, sag = 1 - 0.055 * Math.max(0, t - 0.5) ** 2 * 6, env = Math.min(1, t / 0.006) * (t < long ? 1 : Math.exp(-(t - long) * 22)) * (0.88 + 0.12 * Math.exp(-t * 9));
+    let v = 0;
+    notes.forEach((f, n) => { ph[n]! += (f * sag) / RATE; for (let h = 1; h <= 9; h++) v += (Math.sin(TAU * h * ph[n]!) / h ** 0.55) * (h * f > 560 && h * f < 1500 ? 1.5 : 0.6) * (n ? 0.7 : 1); });
+    out[i] = v * env;
+  }
+  mode(out, 0, 588, 0.06, 3); mode(out, 0, 1180, 0.03, 2);
+  press(out, 2.4);
+  return finish(out, 0.95);
 }
 
 /** Leaving the bathroom: a rising open fifth that lands on a wide major ninth. */

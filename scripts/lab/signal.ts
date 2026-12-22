@@ -1,0 +1,60 @@
+// Is the warning honest? Plays whole runs and measures how much of play is spent at each level, how often red comes true, how much notice every loss gave, and how
+// far apart the warnings are. usage: signal.ts <skill> <first seed> <runs> [seconds between pieces]. JSON=1 prints the raw numbers, and
+// signal.ts <file.json> ... adds up runs that were made side by side. SIM=<checkout> measures another build of the game.
+import { readFileSync } from 'node:fs';
+const files = process.argv.slice(2).filter((f) => f.endsWith('.json'));
+const SIM = process.env.SIM ?? new URL('../..', import.meta.url).pathname;
+const { R } = await import(`${SIM}/scripts/lab/rapier.ts`) as typeof import('./rapier');
+const { StackSim } = await import(`${SIM}/src/sim/world.ts`) as typeof import('../../src/sim/world');
+const { airOf, choose, handOf, letGo, rngOf } = await import(`${SIM}/scripts/lab/bots.ts`) as typeof import('./bots');
+type Skill = import('./bots').Skill;
+const skill = (process.argv[2] ?? 'first') as Skill, from = Number(files.length ? 1 : process.argv[3] ?? 1), n = Number(process.argv[4] ?? 10), think = Number(process.argv[5] ?? 1.2);
+interface Spell { sec: number; loss: boolean; seen: boolean; drops: number }
+const out = { skill, runs: 0, sec: 0, hot: 0, red: 0, spells: [] as Spell[], alarms: [0, 0, 0], cm: [] as number[], stack: [] as number[], bonus: 0, pieces: [] as number[], ends: { collapse: 0, strikes: 0, cap: 0 } as Record<string, number>, strikes: [] as Array<{ k: number; gap: number; early: boolean; ever: boolean; rise: number; first: number; alone: boolean }>, unwarned: 0, clean: 0, landings: 0, wait: [] as number[], swells: [] as number[] };
+for (let s = from; s < (files.length ? from : from + n); s++) {
+  const sim = new StackSim(R, s * 7717), rnd = rngOf(s), hand = handOf(s), hz = sim.P.hz, said: Array<{ t: number; type: string; k: number }> = [], trace: Array<[number, number]> = [];
+  let wait = think * hz, mood = false, big = -1, spell: (Spell & { at: number; was: Map<number, [number, number, number]> }) | null = null, empty = 0, fell = 0; const open: Array<Spell & { end: number }> = [];
+  while (!sim.over && sim.pieces.length < 110 && sim.time < 260) {
+    if (sim.canDrop && --wait <= 0) { const c = choose(sim, skill, rnd); for (let g = 0; sim.held!.pose !== c.pose && g < 4; g++) sim.rotateHeld(); sim.moveTo(c.x); letGo(sim, airOf(hand)); wait = think * hz * (0.7 + 0.6 * rnd.u()); if (spell) spell.drops++; }
+    sim.step();
+    if (!sim.held && sim.settled && !sim.over) empty++; else if (empty) { out.wait.push(empty / hz); empty = 0; }
+    const d = sim.balance.danger, now = sim.time;
+    if (sim.tick % 4 === 0) { trace.push([now, d]); out.sec += 4 / hz; if (d > 0.62) out.hot += 4 / hz; if (d > 0.84) out.red += 4 / hz; }
+    // How long the meter stands swollen, with its slack. A blink of it is a twitch, and tells nobody anything.
+    if (big < 0 && d > 0.62) big = now; else if (big >= 0 && d <= 0.59) { out.swells.push(now - big); big = -1; }
+    // The red frame as the screen draws it, with its slack.
+    const red: boolean = d > (mood ? 0.75 : 0.84);
+    if (red && !mood) { spell = { at: now, sec: 0, loss: false, seen: false, drops: 0, was: new Map(sim.pieces.filter((p) => p.landed && !p.lost).map((p) => [p.id, [p.pos.x, p.pos.y, Math.asin(Math.max(-1, Math.min(1, 2 * (p.rot.x * p.rot.y + p.rot.w * p.rot.z))))]])) }; }
+    // "Visibly had to recover": something that was standing there moved by 5 mm or 3 degrees while it was red.
+    if (spell && sim.tick % 8 === 0 && !spell.seen) for (const p of sim.pieces) { const w = spell.was.get(p.id); if (w && (Math.hypot(p.pos.x - w[0], p.pos.y - w[1]) > 0.05 || Math.abs(Math.asin(Math.max(-1, Math.min(1, 2 * (p.rot.x * p.rot.y + p.rot.w * p.rot.z)))) - w[2]) > 0.052)) spell.seen = true; }
+    if (spell && (!red || sim.over)) { const row = { sec: now - spell.at, loss: spell.loss, seen: spell.seen, drops: spell.drops, end: now }; out.spells.push(row); open.push(row); spell = null; }
+    mood = red;
+    for (const e of sim.drain()) {
+      if (e.type === 'land') { out.landings++; fell++; } if (e.type === 'settle' && e.clean) out.clean++;
+      if (e.type === 'alarm') { out.alarms[e.level]!++; said.push({ t: now, type: 'alarm', k: e.level }); }
+      if (e.type === 'strike' || e.type === 'over') { if (spell) spell.loss = true; for (const r of out.spells.slice(-3)) if ((r as Spell & { end: number }).end > now - 2 && open.includes(r as never)) r.loss = true; }
+      if (e.type === 'strike') {
+        const win = (a: number, b: number): number => trace.filter(([t]) => t > now - a && t <= now - b).reduce((m, [, v]) => Math.max(m, v), 0), before = said.filter((x) => x.type === 'strike').at(-1), base = trace.filter(([t]) => t > now - 7 && t <= now - 3).map(([, v]) => v).sort((a, b) => a - b);
+        out.strikes.push({ k: e.strikes, gap: before ? now - before.t : -1, early: win(3, 0.8) > 0.62, ever: win(3, 0) > 0.62, rise: win(3, 0) - (base[base.length >> 1] ?? 0), first: now - (trace.find(([t, v]) => t > now - 3 && v > 0.62)?.[0] ?? now), alone: !fell });
+        fell = 0;
+        said.push({ t: now, type: 'strike', k: e.strikes });
+      }
+      if (e.type === 'collapse') said.push({ t: now, type: 'collapse', k: 0 });
+      if (e.type === 'over') { out.ends[e.reason]!++; const told = said.filter((x) => x.type !== 'collapse' && now - x.t > 1.2 && now - x.t < (x.type === 'strike' ? 1e9 : 16)).length; if (told < 2) out.unwarned++; }
+    }
+    if (sim.over) mood = false;
+  }
+  if (!sim.over) out.ends.cap!++;
+  out.runs++; out.cm.push(sim.scoreCm); out.stack.push(Math.round(sim.heightCm)); out.bonus += sim.bonusCm; out.pieces.push(sim.pieces.length); sim.free();
+}
+if (files.length) report(files.map((f) => JSON.parse(readFileSync(f, 'utf8')))); else if (process.env.JSON) console.log(JSON.stringify(out)); else report([out]);
+function report(parts: Array<typeof out>): void {
+  const all = <T>(f: (o: typeof out) => T[]): T[] => parts.flatMap(f), sum = (f: (o: typeof out) => number): number => parts.reduce((a, o) => a + f(o), 0), q = (a: number[], f: number): number => [...a].sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(f * a.length))] ?? NaN, pc = (a: number, b: number): string => `${((100 * a) / Math.max(1, b)).toFixed(0)}%`;
+  const runs = sum((o) => o.runs), sec = sum((o) => o.sec), sp = all((o) => o.spells), st = all((o) => o.strikes), g = st.filter((x) => x.k === 3).map((x) => x.gap), g2 = st.filter((x) => x.k === 2).map((x) => x.gap), cm = all((o) => o.cm);
+  console.log(`${parts[0]!.skill}: ${runs} runs, ${sec.toFixed(0)} s. Over 0.62 ${((100 * sum((o) => o.hot)) / sec).toFixed(1)}% of play, over 0.84 ${((100 * sum((o) => o.red)) / sec).toFixed(1)}%. Alarms ${(sum((o) => o.alarms[1]!) / runs).toFixed(1)} and ${(sum((o) => o.alarms[2]!) / runs).toFixed(1)} a run`);
+  console.log(`  red frame ${(sp.length / runs).toFixed(1)} a run, median ${q(sp.map((x) => x.sec), 0.5).toFixed(2)} s, longest ${Math.max(0, ...sp.map((x) => x.sec)).toFixed(1)} s, over 5 s ${sp.filter((x) => x.sec > 5).length}, most pieces let go inside one ${Math.max(0, ...sp.map((x) => x.drops))}. Followed by a loss ${pc(sp.filter((x) => x.loss).length, sp.length)}, by a loss or something that visibly moved ${pc(sp.filter((x) => x.loss || x.seen).length, sp.length)}`);
+  const sw = all((o) => o.swells); console.log(`  meter swells ${(sw.length / runs).toFixed(1)} a run, ${(sw.length / (sec / 60)).toFixed(1)} a minute, median ${q(sw, 0.5).toFixed(2)} s, under 0.3 s ${pc(sw.filter((x) => x < 0.3).length, sw.length)}`);
+  console.log(`  ${st.length} strikes: reading over 0.62 some time 3 to 0.8 s before ${st.filter((x) => x.early).length}, at any time before ${st.filter((x) => x.ever).length}, median notice ${q(st.map((x) => x.first), 0.5).toFixed(1)} s, rose by at least 0.2 ${st.filter((x) => x.rise > 0.2).length}`);
+  console.log(`  warning 1 to 2: median ${q(g2, 0.5).toFixed(1)} s, under 4 s ${pc(g2.filter((x) => x < 4).length, g2.length)} | 2 to 3: ${g.length}, median ${q(g, 0.5).toFixed(1)} s, under 4 s ${pc(g.filter((x) => x < 4).length, g.length)} | with nothing landed in between ${st.filter((x) => x.k > 1 && x.alone).length} | ends: collapse ${sum((o) => o.ends.collapse!)}, warnings ${sum((o) => o.ends.strikes!)}, still up ${sum((o) => o.ends.cap!)}, not told twice ${sum((o) => o.unwarned)}`);
+  console.log(`  score p10 ${q(cm, 0.1)} median ${q(cm, 0.5)} p90 ${q(cm, 0.9)} max ${Math.max(...cm)}, bonus ${(sum((o) => o.bonus) / runs).toFixed(1)} cm a run, clean ${pc(sum((o) => o.clean), sum((o) => o.landings))} of landings, pieces median ${q(all((o) => o.pieces), 0.5)}. Hand empty over a wreck ${all((o) => o.wait).filter((x) => x > 0.05).length} times, longest ${Math.max(0, ...all((o) => o.wait)).toFixed(1)} s`);
+}
