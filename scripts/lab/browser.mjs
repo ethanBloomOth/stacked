@@ -24,7 +24,7 @@ export async function open({ device = 'pro', url = process.env.URL ?? 'http://lo
 }
 /** Fast-forwards a planned stack in the live game: [[kind, x, pose], ...]. Needs a VITE_LAB build. */
 export const plan = (page, steps) => page.evaluate((steps) => {
-  const s = window.__stacked; if (s.mode !== 'play') s.begin();
+  const s = window.__stacked; if (s.mode !== 'play') document.querySelector('.cover .go').click();
   for (const [kind, x, pose] of steps) {
     const sim = s.sim; let g = 0;
     while (!sim.canDrop && !sim.over && g++ < 600) sim.step();

@@ -23,12 +23,15 @@ export function choose(sim: StackSim, skill: Skill, rnd: { u(): number; g(): num
     return { x: cx * 0.8 + err, pose: h.pose };
   }
   const tilt = deck ? Math.abs(Math.asin(clamp(rotate(deck.rot, [1, 0, 0])[1], -1, 1))) * 57.3 : 0;
+  // A deck lying across a tampon only has that tampon's width under it, and anyone who has played twice can see it.
+  const narrow = !!deck && live.some((p) => p.kind === 'tampon' && p.top < deck.top && p.top > deck.top - 0.9 && Math.abs(rotate(p.rot, [0, 1, 0])[1]) < 0.5);
+  const wide = narrow ? 0.27 : 0.47;
   if (h.kind === 'tampon') {
     const level = tilt < (skill === 'expert' ? 2.5 : 5), on = (x: number) => clamp(x, cx - 0.6, cx + 0.6);
-    if (up.length === 1) return { x: on(up[0]!.pos.x + (up[0]!.pos.x > 0 ? -0.95 : 0.95)) + err, pose: 1 };
+    if (up.length === 1) return { x: on(up[0]!.pos.x + (up[0]!.pos.x > cx ? -2 : 2) * wide) + err, pose: 1 };
     if (up.length >= 2) return { x: up.reduce((s, p) => s + p.pos.x, 0) / up.length + err, pose: 1 };
-    if (level && sim.next.kind === 'tampon' && (skill === 'expert' || rnd.u() < 0.7)) return { x: on(com > 0 ? -0.47 : 0.47) + err, pose: 1 };
-    return { x: clamp(-com * 0.6, cx - 0.4, cx + 0.4) + err, pose: 2 };
+    if (level && sim.next.kind === 'tampon' && (skill === 'expert' || rnd.u() < 0.7)) return { x: on(cx + (com > cx ? -wide : wide)) + err, pose: 1 };
+    return { x: cx + 0.17 + err, pose: 2 };
   }
   if (up.length) return { x: up.reduce((s, p) => s + p.pos.x, 0) / up.length + err, pose: 0 };
   return { x: clamp(-com * 0.8, cx - 0.35, cx + 0.35) + err, pose: h.kind === 'pad' ? 0 : h.pose };

@@ -228,6 +228,7 @@ export class StackSim {
     if (!((this.settleQuiet > 0.12 * this.P.hz && since > 0.22) || since > 1.5)) return;
     this.active = null;
     if (a.lost) { this.streak = 0; return; }
+    if (this.settleQuiet > 0.12 * this.P.hz) this.measure();        // however fast she stacks, a piece that has settled counts
     const clean = this.peakDanger < RULES.alarmOn && a.supported;
     this.streak = clean ? this.streak + 1 : 0;
     this.events.push({ type: 'settle', piece: a, clean, streak: this.streak });
