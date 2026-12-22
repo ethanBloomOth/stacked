@@ -1,44 +1,76 @@
 import * as THREE from 'three';
 import type { Loader } from '../boot/loader';
-import { BASE, CM, RULES } from '../sim/params';
-import { CANVAS, CARD, HOUSE, LIME } from './palette';
+import { rng } from '../sim/director';
+import { LIME } from './palette';
+import { buildFloor, buildWall } from './room/bathroom';
+import { buildMachine } from './room/machine';
+import { buildMotes, buildSky, Tiles } from './room/open';
+import { buildEnvironment, cleanShadows, clocks, cloudTexture, KEY, RIM, WALL_TOP } from './room/shared';
 import wallAvif from '../assets/wall.avif';
 import wallWebp from '../assets/wall.webp';
+
+const HALF_W = 2.5, HALF_H = 4.8, MAP_W = 768, MAP_H = 1536;   // what the shadow map covers, and its texels
+const TEXEL_X = (HALF_W * 2) / MAP_W, TEXEL_Y = (HALF_H * 2) / MAP_H;
 
 /** The bathroom, the machine you stack on, the light, and the open dark above the wall. */
 export class Room {
   readonly group = new THREE.Group();
-  readonly key = new THREE.DirectionalLight(0xffffff, 2.1);
+  readonly key = new THREE.DirectionalLight(0xffffff, 2.75);
+  private rim = new THREE.DirectionalLight(LIME, 1.35);
+  private tiles: Tiles;
+  private stale = false;
+  private right = new THREE.Vector3(); private up = new THREE.Vector3();
+
   static prepare(loader: Loader): () => Promise<Room> {
     const t = loader.task(50790);
     return async () => {
-      const room = new Room();
       const load = (u: string) => new THREE.TextureLoader().loadAsync(u);
-      const tex = await load(wallAvif).catch(() => load(wallWebp));
-      tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
-      const top = RULES.wallTopCm * CM + 0.5, h = top + BASE.height, w = h * (2000 / 1278);
-      const wall = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex }));
-      wall.position.set(0.6, top - h / 2, -BASE.halfDepth - 0.4);
-      room.group.add(wall);
+      const photo = await load(wallAvif).catch(() => load(wallWebp));
+      photo.colorSpace = THREE.SRGBColorSpace; photo.anisotropy = 4;
+      const room = new Room(photo);
       loader.finish(t);
       return room;
     };
   }
-  private constructor() {
-    const body = new THREE.Mesh(new THREE.BoxGeometry(BASE.halfWidth * 2, BASE.height - 1, BASE.halfDepth * 2), new THREE.MeshStandardMaterial({ color: CARD, roughness: 0.5 }));
-    body.position.y = -(BASE.height - 1) / 2; body.receiveShadow = body.castShadow = true;
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 20), new THREE.MeshStandardMaterial({ color: HOUSE, roughness: 0.6 }));
-    floor.rotation.x = -Math.PI / 2; floor.position.y = -BASE.height; floor.receiveShadow = true;
-    this.group.add(body, floor);
-    this.key.position.set(-3, 9, 6); this.key.castShadow = true;
-    this.key.shadow.mapSize.set(1024, 1024); this.key.shadow.bias = -0.0006; this.key.shadow.normalBias = 0.012; this.key.shadow.radius = 4;
-    const c = this.key.shadow.camera; c.left = -4; c.right = 4; c.top = 5; c.bottom = -5; c.near = 1; c.far = 24;
-    const rim = new THREE.DirectionalLight(LIME, 1.6); rim.position.set(5, 3, -5);
-    this.group.add(this.key, this.key.target, rim, new THREE.HemisphereLight(0xffffff, CANVAS, 0.55));
+  private constructor(photo: THREE.Texture) {
+    cleanShadows();
+    const rand = rng(41), cloud = cloudTexture();
+    this.tiles = new Tiles(cloud, rand);
+    this.group.add(buildMachine(cloud), buildWall(photo, cloud, rand), buildFloor(cloud), this.tiles.mesh, buildSky(cloud), buildMotes(rand));
+
+    this.key.castShadow = true;
+    const s = this.key.shadow, c = s.camera;
+    s.mapSize.set(MAP_W, MAP_H); s.bias = -0.0008; s.normalBias = 0.018; s.radius = 1.8;
+    c.left = -HALF_W; c.right = HALF_W; c.bottom = -HALF_H; c.top = HALF_H; c.near = 1; c.far = 26;
+    this.right.crossVectors(THREE.Object3D.DEFAULT_UP, KEY).normalize(); this.up.crossVectors(KEY, this.right);
+    this.group.add(this.key, this.key.target, this.rim, this.rim.target);
+    this.aim(0);
   }
+  /** Reflections for anything shiny. Build it once, after the renderer exists. */
+  environment(renderer: THREE.WebGLRenderer): THREE.Texture { return (this.env ??= buildEnvironment(renderer)); }
+  env: THREE.Texture | null = null;
+  /** 0 in the bathroom, 1 out in the open. */
+  get altitude(): number { return clocks.uAlt.value; }
+
   /** Light and shadow travel with the stack top. `t` is seconds. */
-  update(_dt: number, topY: number, _t: number): void {
-    this.key.target.position.set(0, topY - 1, 0); this.key.position.set(-3, topY + 8, 6);
+  update(dt: number, topY: number, t: number): void {
+    clocks.uTime.value = t;
+    clocks.uTop.value += (topY - clocks.uTop.value) * Math.min(1, dt * 3);
+    const out = THREE.MathUtils.smoothstep(topY, WALL_TOP - 2, WALL_TOP + 2.5);
+    clocks.uAlt.value += (out - clocks.uAlt.value) * Math.min(1, dt * 1.6);
+    this.rim.intensity = 1.35 + 0.4 * clocks.uAlt.value;
+    if (this.stale && clocks.uTop.value < 0.6) { this.stale = false; this.tiles.reset(); }
+    if (!this.stale) this.tiles.update(topY);
+    this.aim(topY);
   }
-  reset(): void {}
+  /** The view is still up in the dark when a new run starts, so the wall mends itself only once it is out of sight. */
+  reset(): void { this.stale = true; }
+
+  /** The shadow camera only ever moves by whole texels of its own map, so shadow edges stay put while it climbs. */
+  private aim(topY: number): void {
+    const t = this.key.target.position.set(0, topY - 1.9, -0.2), a = t.dot(this.right), b = t.dot(this.up);
+    t.addScaledVector(this.right, Math.round(a / TEXEL_X) * TEXEL_X - a).addScaledVector(this.up, Math.round(b / TEXEL_Y) * TEXEL_Y - b);
+    this.key.position.copy(KEY).multiplyScalar(13).add(t);
+    this.rim.target.position.copy(t); this.rim.position.copy(RIM).multiplyScalar(10).add(t);
+  }
 }
