@@ -134,6 +134,8 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
   /** There is a piece in the hand and it has not been let go of. */
   function mine(): boolean { return !!hand && hand === sim.held && !lift; }
   function forget(): void { input.cancel(); lift = 0; air = 0; drawn = 0; blown = false; Object.assign(ahead, none); }
+  /** The phone was turned or put away. A finger still down is forgotten. What it had already let go of was let go of for good, and falls on from where it had got to. */
+  function pause(): void { input.cancel(); Object.assign(ahead, none); if (lift) lift = 2; last = 0; }
   /** Runs before each frame's physics: takes up a new piece, and moves on one that has been let go. */
   function hands(dt: number): void {
     if (sim.held !== hand) {
@@ -151,7 +153,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
   function fall(t: number): number { const f = Math.max(0, t - dip); return hand ? Math.min(sunk(Math.min(t, dip)) + PUSH * f - (sim.P.gravity / 2) * f * f, Math.max(0, hand.y - hand.ghostY - 0.03)) : 0; }
   function sunk(t: number): number { return (PUSH / 2) * t; }
   /** Nothing can call it back any more: it was let go for good, or it is about to touch. */
-  function gone(dt: number): boolean { return !!hand && air > 0 && sim.canDrop && ((lift === 2 && turned.angleTo(grip!.rot as Quaternion) < 0.02) || fall(air + dt) > hand.y - hand.ghostY - 0.1); }
+  function gone(dt: number): boolean { return !!hand && air > 0 && sim.canDrop && ((lift === 2 && air >= dip && turned.angleTo(grip!.rot as Quaternion) < 0.02) || fall(air + dt) > hand.y - hand.ghostY - 0.1); }
   /**
    * The simulation takes it over where the fall has got to and as fast as it is going, just as if it had been there since
    * the lift. Pieces are drawn between their last two ticks, so it joins with both, and the eye sees one unbroken fall.
@@ -320,8 +322,8 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
   }
 
   app.addEventListener('pointerdown', () => { if (mode === 'fall' && clock - Math.max(ended, fell) > FALL.skip) skip = true; });       // seen enough
-  addEventListener('stacked:mode', () => { forget(); last = 0; if (document.documentElement.dataset.turned !== undefined) audio.suspend(); else audio.resume(); });
-  document.addEventListener('visibilitychange', () => { last = 0; forget(); if (document.hidden) audio.suspend(); else audio.resume(); });
+  addEventListener('stacked:mode', () => { pause(); if (document.documentElement.dataset.turned !== undefined) audio.suspend(); else audio.resume(); });
+  document.addEventListener('visibilitychange', () => { pause(); if (document.hidden) audio.suspend(); else audio.resume(); });
 
   // Compile every shader while the bar is still up, so the first drop never stutters.
   await stage.renderer.compileAsync(stage.scene, stage.camera); await did(10);
