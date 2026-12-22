@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BASE } from '../sim/params';
 import { FRONT } from './fx';
 import type { Stage } from './stage';
 
@@ -10,12 +11,14 @@ const SPAN = 3.45, SEE = 1.3, FOV = 24, YAW = 0.3, PITCH = 0.12, RADIUS = 8, EVE
 export class Inset {
   /** 0 to 1. The DOM frame should wear the same opacity. */
   alpha = 0;
+  /** True from the moment the machine's top has sunk to the bottom edge of the screen. Whoever was standing on it can stand on this. */
+  open = false;
   private cam = new THREE.PerspectiveCamera(FOV, 1, 1, 60);
   private target = new THREE.WebGLRenderTarget(1, 1, { samples: 4, stencilBuffer: false });
   private u = { map: { value: this.target.texture }, box: { value: new THREE.Vector4() }, size: { value: new THREE.Vector3() }, a: { value: 0 } };
   private quad: THREE.Mesh;
   private wait = 0;
-  private foot = new THREE.Vector3();
+  private spot = new THREE.Vector3();
 
   constructor(stage: Stage) {
     // Tagged this way three writes display-ready colour here, exactly as it does to the canvas. That keeps one shader per
@@ -37,7 +40,8 @@ export class Inset {
 
   /** Call after the main render, so the shadow map is already done and is only read here. */
   render(stage: Stage, rect: Rect, topY: number, dt: number): void {
-    const gone = topY > 2 && this.foot.set(0, 0, 0).project(stage.camera).y < -1.02;
+    // Measured where Pip stands: she leaves with her feet still showing, and only goes back once there is room for her.
+    const y = this.spot.set(BASE.halfWidth - 0.05, 0, -0.4).project(stage.camera).y * stage.height / 2, gone = this.open = topY > 2 && y < (this.open ? 70 : 22) - stage.height / 2;
     this.alpha += ((gone ? 1 : 0) - this.alpha) * (1 - Math.exp(-dt * (gone ? 5 : 9)));
     if (!gone && this.alpha < 0.01) { this.alpha = 0; this.quad.visible = false; this.wait = 0; return; }
     const r = stage.pixelRatio, w = Math.round(rect.width * r), h = Math.round(rect.height * r);

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { clocks, GLSL, WALL_TOP, WALL_Z } from './shared';
-import { FIRST, PITCH } from './bathroom';
+import { FIRST, PITCH, WALL_LEFT } from './bathroom';
 
 const SKY = /* glsl */`
 /* What you see where there is nothing: open plum dark, lit from below by whatever is behind that wall. */
@@ -16,7 +16,7 @@ vec3 sky(vec3 eye, vec3 rd, sampler2D cloud, float grain) {
   float shaft = texture2D(cloud, vec2(a.x * 0.105 - up * 0.014 + drift, 0.17)).r;
   shaft = smoothstep(0.38, 0.72, shaft + 0.08 * sin(a.x * 3.1 + uTime * 0.13) * exp(-up * 0.5));
   float wide = exp(-pow((a.x + 0.4) * 0.30, 2.0));
-  float g = (exp(-up * 1.7) * 0.85 + exp(-up * 0.42) * 0.40 * shaft) * (0.3 + 0.7 * wide);
+  float g = (exp(-up * 1.7) * 0.85 + exp(-up * 0.42) * 0.40 * shaft) * (0.3 + 0.7 * wide) * dawn();
   // Lime over plum goes khaki if you only add it, so the plum steps back as the lime comes up.
   col *= 1.0 - 0.9 * smoothstep(0.0, 0.42, g);
   col += LIME * 0.80 * g * g * smoothstep(0.0, 0.5, g);
@@ -86,7 +86,7 @@ export class Tiles {
     const add = (h: number[], r: number[], c: number[], scale: number, wrap: number, when: number, turn = axis(), id = rand(), at = [0, 0]): void => {
       home.push(...h); rest.push(...r); cut.push(...c); rel.push(when); spin.push(...turn); misc.push(scale, wrap, id); local.push(...at);
     };
-    for (let i = 0; FIRST + (i + 0.5) * PITCH < 6.5; i++) {
+    for (let i = 0; FIRST + (i + 0.5) * PITCH < WALL_LEFT + 11.85; i++) {
       const x = FIRST + (i + 0.5) * PITCH, kind = rand(), stub = kind < 0.34, gone = kind > 0.84;
       add([x, WALL_TOP + 0.868, WALL_Z - 0.045], [x + (rand() - 0.5) * 5, WALL_TOP + 2.4 + rand() * 6, WALL_Z - 1.5 - rand() * 5], stub ? [-1.5 + rand() * 0.9, (rand() - 0.5) * 1.6, 0, 0] : [0, 0, 0, 0], 1, 0, HELD);
       this.at.push(stub ? Infinity : gone ? -1 : 1.4 + rand() * 4.4);
@@ -150,13 +150,13 @@ export class Tiles {
           vec3 base = mix(CARD * 1.3, vec3(0.0190, 0.0092, 0.0132) * (0.6 + 0.8 * cloud.r), vGlaze);
           vec3 col = base * (0.35 + 2.6 * max(dot(n, KEY), 0.0) * pool);
           col += vHome * vGlaze * glint(vW, vec2(vSeed - 0.5, cloud.g - 0.5) * 0.07 + vec2(vFace.x * 0.09, 0.0));
-          col += shiny * (vec3(0.24, 0.175, 0.212) * smoothstep(0.80, 0.995, dot(r, KEY)) + PLUM * 0.12 * max(r.y + 0.3, 0.0));
+          col += shiny * dawn() * (vec3(0.24, 0.175, 0.212) * smoothstep(0.80, 0.995, dot(r, KEY)) + PLUM * 0.12 * max(r.y + 0.3, 0.0));
           // The leak lights undersides near the wall; the rim finds an edge anywhere.
-          float leak = exp(-max(vW.y - WALL_TOP, 0.0) * 0.5) * smoothstep(0.0, 1.4, WALL_Z - vW.z);
+          float leak = exp(-max(vW.y - WALL_TOP, 0.0) * 0.5) * smoothstep(0.0, 1.4, WALL_Z - vW.z) * dawn();
           float lit = max(-n.y * 0.75 - n.z * 0.45, 0.0) * leak;
           col = col * (1.0 - 0.7 * smoothstep(0.0, 0.3, lit)) + LIME * 0.9 * lit * lit;
           float graze = pow(1.0 - abs(dot(v, n)), 3.0), rake = max(dot(n, RIM), 0.0) * smoothstep(-0.9, 0.9, vFace.y + vFace.x * 2.0);
-          col += LIME * (0.75 * rake * rake * max(vEdge, (1.0 - vGlaze) * 0.35) + 0.35 * graze * rake);
+          col += LIME * (0.75 * rake * rake * max(vEdge, (1.0 - vGlaze) * 0.35) + 0.35 * graze * rake) * dawn();
           float fog = 1.0 - exp(min(vW.z + 2.4, 0.0) * 0.115);
           gl_FragColor = vec4(mix(col, sky(cameraPosition, v, uCloud, 0.0) * 1.15, fog), 1.0);
           FINISH
