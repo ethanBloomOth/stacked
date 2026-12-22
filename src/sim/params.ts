@@ -28,7 +28,7 @@ export const FRICTION = { pad: 0.8, wing: 1.15, tampon: 0.35, liner: 0.75, machi
 export const BASE = { halfWidth: 1.5, halfDepth: 0.95, height: 5.0 };
 export const RULES = {
   hover: 0.85,                       // clear air between stack top and the held piece
-  reach: 1.95,
+  reach: 1.95, edge: 2.25,           // how far the middle of a piece may be steered to either side, and how far any part of it may. The second is where the narrowest screen ends
   again: 0.08,                       // seconds after a contact before the next piece may be let go. The last one is still judged in its own time
   strikes: 3,
   streakLength: 5,

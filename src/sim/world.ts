@@ -154,13 +154,19 @@ export class StackSim {
     h.ghostY = h.y - (Number.isFinite(toi) ? toi : h.y + BASE.height);
     h.ghostOn = h.ghostY + e.lo > -0.3;
   }
-  moveTo(x: number): void { if (this.held) { this.held.x = Math.max(-RULES.reach, Math.min(RULES.reach, x)); this.place(); } }
+  /** How far to either side the held piece can be steered. The longer it is, the sooner it meets the edge of the screen. */
+  get reach(): number {
+    if (!this.held) return RULES.reach;
+    const e = extents(SPECS[this.held.kind], this.held.rot);
+    return Math.min(RULES.reach, RULES.edge - Math.max(-e.left, e.right));
+  }
+  moveTo(x: number): void { if (this.held) { const r = this.reach; this.held.x = Math.max(-r, Math.min(r, x)); this.place(); } }
   rotateHeld(): void {
     const h = this.held;
     if (!h || this.over) return;
     h.pose = (h.pose + 1) % SPECS[h.kind].poses.length;
     h.rot = this.orient(h);
-    this.place();
+    this.moveTo(h.x);                  // lying down it may be too long for where it stood
     this.events.push({ type: 'rotate', kind: h.kind });
   }
   /** Lets go. `down` is how fast it is already falling, for a fall that began in the hand. */

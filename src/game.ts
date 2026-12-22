@@ -9,7 +9,7 @@ import { Stage } from './render/stage';
 import { PERCH, Rig } from './render/camera';
 import { Products } from './render/products';
 import { Room } from './render/room';
-import { Fx, HOP, Weight, falling, hoist, sure } from './render/fx';
+import { Fx, HOP, Weight, falling, hoist, sure, tidy } from './render/fx';
 import { Inset } from './render/inset';
 import { Sound } from './audio/engine';
 import { Input } from './input';
@@ -24,6 +24,7 @@ const readBest = (): number => { try { return Number(localStorage.getItem(BEST))
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 const PUSH = 0.8;                     // the speed the simulation lets go with
 const BEAT = 0.07;                    // seconds after a contact that belong to the contact alone
+const SEEN = 0.2;                     // and by now the next piece has been on screen a tenth of a second, so a tap can be meant for it, and a nod to the last one comes too late
 const AFTER = 0.13;                   // seconds a clean landing's ring has to itself before the next outline sets off towards it
 const STIR = 0.08;                    // world units a second. A pile creaks while something in it moves faster than this. One that leans and holds does so in silence
 const HUSH = 0.1;                     // a quick tap falls this long in silence, so a tap that turns out to be a turn never says it dropped
@@ -68,9 +69,9 @@ export async function start(loader: Loader): Promise<void> {
   // Every fall begins in the hand, `air` seconds of it so far, `from` this height, so it moves on the very next frame. It
   // need not ask whether the pile is ready: the simulation takes a new piece long before a fall could reach it. `grip` is the hand's piece as it is drawn, turning.
   // `ahead` is aim for a piece that is not in the hand yet, `sent` the aim of one that was let go before it even arrived.
-  let lift: 0 | 1 | 2 = 0, air = 0, from = 0, drawn = 0, tuck = 0, blown = false, hand: Held | null = null, grip: Held | null = null;
+  let lift: 0 | 1 | 2 = 0, air = 0, tip = 1, from = 0, drawn = 0, tuck = 0, blown = false, hand: Held | null = null, grip: Held | null = null;
   const ahead = { x: 0, turns: 0 }, sent = { x: 0, turns: 0 }, none = { x: 0, turns: 0 };
-  let hush = 0, wait = 0, worst = 0, shown = 0, slid = false, landed: Piece | null = null;
+  let hush = 0, wait = 0, was = 0, before = 0, worst = 0, shown = 0, slid = false, landed: Piece | null = null;
   const aim = {} as Held, turned = new Quaternion();
 
   function fresh(): StackSim { return new StackSim(RAPIER as unknown as Rapier, seed()); }
@@ -101,7 +102,7 @@ export async function start(loader: Loader): Promise<void> {
     lift: () => { buzz(6); if (!mine()) { if (!lift) Object.assign(sent, ahead); Object.assign(ahead, none); } lift ||= 1; },
     release: () => { if (lift) lift = 2; },
     miss: () => { if (mine()) nod = 0.16; },                  // it does nothing, but the piece felt it
-    ready: (seen) => !!sim.held && !lift && (!seen || hush > BEAT),
+    ready: (seen) => !!sim.held && !lift && (!seen || hush > SEEN),
   });
   /** There is a piece in the hand and it has not been let go of. */
   function mine(): boolean { return !!hand && hand === sim.held && !lift; }
@@ -109,7 +110,7 @@ export async function start(loader: Loader): Promise<void> {
   /** Runs before each frame's physics: takes up a new piece, and moves on one that has been let go. */
   function hands(dt: number): void {
     if (sim.held !== hand) {
-      hand = sim.held; grip = null;
+      hand = sim.held; grip = null; tip = 1;
       if (hand) { const a = lift ? sent : ahead; for (; a.turns > 0; a.turns--) sim.rotateHeld(); slid = a.x !== 0; if (slid) sim.moveTo(a.x); a.x = 0; grip = Object.assign(Object.create(hand) as Held, { rot: new Quaternion().copy(hand.rot as Quaternion) }); }
     }
     if (!hand || !lift) return;
@@ -134,7 +135,7 @@ export async function start(loader: Loader): Promise<void> {
     lift = 0; air = 0; drawn = 0; blown = false;
     weight.update(sim.pieces, acc / h, 0); products.sync(weight.shown, acc / h, 0);
   }
-  /** A clean landing is called as soon as it is as good as certain, while the cotton is still down. A doubtful one waits for the verdict. */
+  /** A clean landing is called as soon as it is as good as certain, while the cotton is still down. A doubtful one waits for the verdict. No `streak` is a nod: well placed, on a tower that leans too far to be clean. */
   function cheer(p: Piece, streak: number): void { landed = null; wait = Math.max(wait, hush + AFTER); audio.clean(streak); fx.clean(p, streak); }
 
   function begin(): void {
@@ -156,7 +157,7 @@ export async function start(loader: Loader): Promise<void> {
         const k = e.piece.kind;
         audio.land(k, e.impact, HOP); weight.land(e.piece, e.impact); fx.land(e.x, e.y, e.piece, e.impact);
         rig.thump(e.impact * e.piece.spec.mass); buzz(k === 'pad' ? 16 : k === 'liner' ? 5 : [7, HOP * 1000 - 7, 4]);
-        landed = e.piece; hush = worst = shown = 0; wait = 0.2; slid = false;
+        landed = e.piece; before = was; hush = worst = shown = 0; wait = 0.2; slid = false;
         hud.next(sim.next.kind, sim.next.pose); break;
       }
       case 'settle':
@@ -168,7 +169,7 @@ export async function start(loader: Loader): Promise<void> {
         if (clock > big) hud.say(pick(e.reason === 'hero' ? copy.HERO : copy.STREAK));
         break;
       case 'height': hud.height(e.cm); if (!told && best > 0 && e.cm > best) { told = true; hud.say(pick(copy.RECORD)); pip.mood('delighted', 1800); } break;
-      case 'alarm': if (e.level === 2) { audio.alarm(); buzz([20, 40, 20]); pip.mood('braced', 1600); hud.say(pick(copy.CRITICAL)); } else { buzz(12); pip.mood('nervous', 1600); pip.mutter(pick(copy.NERVOUS)); } break;
+      case 'alarm': before = -1; if (e.level === 2) { audio.alarm(); buzz([20, 40, 20]); pip.mood('braced', 1600); hud.say(pick(copy.CRITICAL)); } else { buzz(12); pip.mood('nervous', 1600); pip.mutter(pick(copy.NERVOUS)); } break;
       case 'strike': audio.strike(e.strikes); hud.strikes(e.strikes); fx.strike(e.piece?.pos.x ?? sim.balance.dir, e.strikes); rig.rattle(0.7); buzz([30, 50, 30]); pip.mood('unimpressed', 1800); hud.say(pick(copy.STRIKE[Math.min(2, e.strikes - 1)]!), 2200); break;
       case 'milestone': big = clock + 2.6; audio.milestone(); audio.altitude(1); fx.milestone(sim.best); rig.lift(); pip.mood('milestone', 2600); hud.say(pick(copy.MILESTONE), 2600); break;
       case 'collapse': rig.rattle(1); break;
@@ -197,7 +198,7 @@ export async function start(loader: Loader): Promise<void> {
     clock += dt; if (beat > 0) beat -= dt; else slowmo += (1 - slowmo) * (1 - Math.exp(-dt * 1.5));
     let moving = false;
     if (mode === 'play' || mode === 'fall') {
-      hush += dt;
+      hush += dt; was = sim.balance.danger;
       if (mode === 'play') hands(dt);
       acc += dt * (mode === 'fall' ? slowmo : 1);
       const h = 1 / sim.P.hz;
@@ -208,7 +209,6 @@ export async function start(loader: Loader): Promise<void> {
       for (const e of sim.drain()) on(e);
       if (mode === 'fall' && (endIn -= dt) <= 0) finish();
       worst = Math.max(worst, sim.balance.danger);
-      if (mode === 'play' && landed && sim.tick - landed.landedAt > BEAT * sim.P.hz && sure(landed, worst, Math.max(sim.balance.raw, sim.balance.danger))) cheer(landed, sim.streak + 1);
       weight.update(sim.pieces, acc / h, dt);
       moving = products.sync(weight.shown, acc / h, dt);
       let roll = 0, shift = 0;
@@ -216,6 +216,10 @@ export async function start(loader: Loader): Promise<void> {
         if (!p.supported) continue;
         const go = Math.abs(p.pos.x - p.prevPos.x) / h; shift = Math.max(shift, go, Math.abs(p.pos.y - p.prevPos.y) / h);
         if (p.kind === 'tampon' && p.pose === 0) roll = Math.max(roll, go);
+      }
+      if (mode === 'play' && landed && sim.tick - landed.landedAt > BEAT * sim.P.hz) {
+        const lean = Math.max(sim.balance.raw, sim.balance.danger);
+        if (sure(landed, worst, lean)) cheer(landed, sim.streak + 1); else if (hush < SEEN && tidy(landed, worst, lean, before, shift)) cheer(landed, 0);
       }
       audio.roll(Math.min(1, roll / 1.6));
       if (shift > STIR) stirred = clock;
@@ -235,10 +239,10 @@ export async function start(loader: Loader): Promise<void> {
     const follow = Math.max(1e-3, 1 - Math.exp(-dt * 20)), lead = air ? drawn + (down - drawn) / follow : down; drawn = air ? down : drawn + (down - drawn) * follow;
     // After a tall landing the camera is still on its way up. Until it gets there the next piece waits just under the number, and falls from there if it is let go.
     if (!air) tuck = held ? Math.max(0, held.y + hoist(held) + (held.kind === 'tampon' && held.pose === 1 ? 0.53 : 0.12) - rig.ceiling) : 0;
-    products.setHeld(held && grip, x + slip, bob - lead - tuck, tilt);
+    products.setHeld(held && grip, x + slip, bob - lead - tuck, tilt, tip += ((air ? 0 : 1) - tip) * (1 - Math.exp(-dt * 16)));      // it levels out from the moment of the lift, and tips back if a second tap catches it
     if (slid) shown = 1; else if (shown || (hush > wait && (!landed || hush > 0.3))) shown = Math.min(1, shown + dt / 0.13);      // held back while a reward may still be coming, so two lime shapes never cross
     const show = held && !lift && (slid ? hush > 0.05 : shown > 0) ? Object.assign(aim, held) : null;
-    if (show) show.ghostY = held!.ghostY + (held!.y - held!.ghostY) * (1 - shown) ** 3;
+    if (show) show.ghostY = held!.ghostY + Math.max(0, held!.y - tuck - held!.ghostY) * (1 - shown) ** 3;
     products.setGhost(show);
     if (going) join();
     const b = sim.balance;

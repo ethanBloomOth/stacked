@@ -10,7 +10,7 @@ for (const [period, hold, n, drag] of JSON.parse(runs)) {
     const lifts = [], drops = [], offs = [], lands = [], real = S.sim.drop.bind(S.sim), base = S.sim.pieces.length, held = S.products.setHeld, land = S.audio.land;
     const off = () => { if (offs.length === drops.length) offs.push(performance.now()); };
     S.sim.drop = () => { off(); drops.push([performance.now(), S.sim.held?.x]); return real(); };
-    S.products.setHeld = function (h, x, y, t) { if (h && lifts.length > drops.length && y < -0.06) off(); return held.call(this, h, x, y, t); }; S.audio.land = function (...a) { lands.push(performance.now()); return land.apply(this, a); };
+    S.products.setHeld = function (h, x, y, ...rest) { if (h && lifts.length > drops.length && y < -0.06) off(); return held.call(this, h, x, y, ...rest); }; S.audio.land = function (...a) { lands.push(performance.now()); return land.apply(this, a); };
     let i = 0;
     const go = () => {
       if (i++ >= n || S.sim.over) return setTimeout(() => { S.products.setHeld = held; S.audio.land = land; ok({ lifts: lifts.length, drops: drops.length, off: offs.map((t, k) => Math.round(t - lifts[k])).join(' '), down: lands.map((t, k) => Math.round(t - lifts[k])).join(' '), x: drops.map((d) => +d[1].toFixed(2)), want: +(drag * S.rig.perPixel * 1.12).toFixed(2), strikes: S.sim.strikes, cm: S.sim.scoreCm, fell: S.sim.pieces.length - base }); }, 1500);
