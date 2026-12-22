@@ -143,6 +143,7 @@ export function cotton(kind: 'pad' | 'liner', relief: THREE.Texture, print = fal
         const vec3 BOUNCE = vec3(1.42, 1.45, 1.42);
         /* A shadow falling on white: the faint light that leaks in where two sheets touch is cut off, so the edge is one clean line. */
         float firm(float s) { return smoothstep(0.55, 1.0, s); }
+        float across(float from, float to) { return saturate((vAcross - from) * 9.0) * saturate((to - vAcross) * 9.0); }
         const vec3 BARE = vec3(0.595, 0.568, 0.615), BACKED = vec3(0.735, 0.715, 0.750), PRESSED = vec3(0.440, 0.425, 0.437);`)
       .replace('#include <normal_fragment_maps>', `
         vec3 relief = texture2D(uRelief, vMap, 0.35).rgb; vec2 slope = (relief.rg - 0.50196) * 3.2;
@@ -162,8 +163,8 @@ export function cotton(kind: 'pad' | 'liner', relief: THREE.Texture, print = fal
         open = mix(vKit.x, 1.0, 0.8 * flat_) * mix(1.0, relief.b, mix(keep.y, 1.0, level) * (1.0 - 0.8 * press * (1.0 - near)));
         // Shade gathers in the two seams of a cushion: right under whatever lies on top, and along its own foot. Under a cover no direct light
         // gets in at all. The shadow map cannot see a gap that thin, and would let it through as a row of dashes.
-        vec2 cover = mix(vec2(vOver.y, vRoof.y), vAlong > 0.0 ? vec2(vOver.z, vRoof.z) : vec2(vOver.x, vRoof.x), smoothstep(0.40, 0.50, abs(vAlong)));
-        under = vSeal * (1.0 - vKit.y) * saturate((vAcross - cover.x) * 9.0) * saturate((cover.y - vAcross) * 9.0)
+        // What is blended from the middle to an end is the shade, not where it stops: that may be nowhere, and would sweep over the edge of the pad in a millimetre.
+        under = vSeal * (1.0 - vKit.y) * mix(across(vOver.y, vRoof.y), vAlong > 0.0 ? across(vOver.z, vRoof.z) : across(vOver.x, vRoof.x), smoothstep(0.30, 0.62, abs(vAlong)))
           * saturate(saturate((vAlong - vOver.w) * 8.0) + saturate((vRoof.w - vAlong) * 8.0) - step(vOver.w, vRoof.w));
         open *= (1.0 - under * (0.12 + 0.78 * smoothstep(0.5, 0.86, vHigh))) * (1.0 - 0.45 * (1.0 - vKit.y) * level * (1.0 - smoothstep(0.15, 0.6, vHigh)));`)
       .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace(/(getShadow\( directional[^;]+) : 1\.0;/, 'firm($1) : 1.0;'))
