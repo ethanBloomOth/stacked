@@ -153,7 +153,7 @@ export class Fx {
   land(x: number, y: number, p: Piece, impact: number): void {
     const f = foot(p), k = Math.max(0.35, impact);
     if (p.kind === 'tampon') {
-      for (let i = 0; i < 9; i++) { const s = i & 1 ? 1 : -1; this.put(MOTE, WHITE, x + s * 0.05, y + 0.02, f.hz + 0.02, s * (0.5 + R() * 1.7) * k, 0.1 + R() * 0.7, 0.2 + R() * 0.5, 0.2 + R() * 0.2, 0.011 + R() * 0.012, 0, 2, 7); }
+      for (let i = 0; i < 14; i++) { const s = i & 1 ? 1 : -1; this.put(MOTE, WHITE, x + s * (0.05 + R() * 0.05), y + 0.02, f.hz + 0.02, s * (0.7 + R() * 2.6) * k, 0.15 + R() * 1.1, 0.2 + R() * 0.5, 0.24 + R() * 0.2, 0.014 + R() * 0.015, 0, 2, 7); }
       return;
     }
     this.last = p;
