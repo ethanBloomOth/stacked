@@ -10,7 +10,7 @@ export interface Choice { x: number; pose: number }
 export function choose(sim: StackSim, skill: Skill, rnd: { u(): number; g(): number }): Choice {
   const h = sim.held!, top = sim.balance.supportedTop;
   const live = sim.pieces.filter((p) => p.supported && !p.lost);
-  const up = live.filter((p) => p.kind === 'tampon' && Math.abs(rotate(p.rot, [0, 1, 0])[1]) > 0.97 && p.top > top - 0.12);
+  const up = live.filter((p) => p.kind === 'tampon' && Math.abs(rotate(p.rot, [0, 1, 0])[1]) > 0.97 && p.top > top - 0.04);
   const deck = live.filter((p) => p.kind !== 'tampon').sort((a, b) => b.top - a.top)[0];
   const cx = deck ? deck.pos.x : 0;
   const m = live.reduce((s, p) => s + p.spec.mass, 0) || 1, com = live.reduce((s, p) => s + p.spec.mass * p.pos.x, 0) / m;

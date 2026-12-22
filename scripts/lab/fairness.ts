@@ -2,6 +2,9 @@
 import { R } from './rapier';
 import { StackSim, type SimEvent } from '../../src/sim/world';
 import { play, type Skill } from './bots';
+import { MIX } from '../../src/sim/director';
+import { RULES } from '../../src/sim/params';
+Object.assign(MIX, JSON.parse(process.env.MIX ?? '{}')); Object.assign(RULES, JSON.parse(process.env.RULES ?? '{}'));
 const skill = (process.argv[2] ?? 'first') as Skill, from = Number(process.argv[3] ?? 1), n = Number(process.argv[4] ?? 10), json = process.argv[5] === 'json', phys = JSON.parse(process.env.PHYS ?? '{}');
 const out = [];
 for (let s = from; s < from + n; s++) {
