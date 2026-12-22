@@ -156,10 +156,10 @@ export class Products {
   /** The room's reflections, for the plastic. */
   dress(env: THREE.Texture | null): void { this.plastic.envMap = env; this.plastic.needsUpdate = true; }
   /** Draws the next-piece pictures. Call once while loading, after `dress`. */
-  shoot(renderer: THREE.WebGLRenderer): void {
+  async shoot(renderer: THREE.WebGLRenderer, rest: () => Promise<void>): Promise<void> {
     const ink = { pad: cotton('pad', this.relief, true), tampon: pearl(true), liner: cotton('liner', this.relief, true) };
     ink.tampon.envMap = this.plastic.envMap;
-    this.thumbs = drawThumbs(renderer, (k, q, standing) => {
+    this.thumbs = await drawThumbs(renderer, rest, (k, q, standing) => {
       const mesh = new THREE.InstancedMesh(this.shapes[k], ink[k], 1), s = new Soft(k);
       if (standing) { s.drop.x = -CORD.r; s.trail[1]!.x = 8; }
       this.q.copy(q); this.p.set(0, 0, 0); this.write(k, 0, s);
