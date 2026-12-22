@@ -32,7 +32,7 @@ const BEAT = 0.34;                       // seconds the frame holds still before
 const EYE = -2.8, CLEAR = 14;            // title: the camera's own height, about knee high, and the least air around the machine in CSS px
 const NEAR = 1.06, WIDE = 3.5;           // at that angle the nearest corner is drawn this much bigger, and the machine is this wide
 const TALL = BASE.height * NEAR, SIGHT = 9.65; // its height on screen, and how far above its foot the wall still covers the frame
-const YAW = 0.37, PIP = 76, REACH = 28;  // its angle, and the CSS px Pip needs above the crown and to either side of her feet
+const YAW = 0.37, PIP = 84, REACH = 28;  // its angle, and the CSS px Pip needs above the crown and to either side of her feet
 /** Where Pip stands on the title machine, in the room's own units. */
 export const PERCH = new THREE.Vector3(BASE.halfWidth - 0.11, -0.015, BASE.halfDepth - 0.03);
 const BESIDE = PERCH.x * Math.cos(YAW) - PERCH.z * Math.sin(YAW) + 0.1;   // how far right of the machine's middle that looks. Near things are drawn bigger
@@ -123,13 +123,18 @@ export class Rig {
       const left = edge! + CLEAR, span = right - left;
       if (span < width * 0.3) continue;
       // As wide as it could be here, with all of her on screen, and how far left she would then come.
-      const wide = left ? Math.min(span / WIDE, (width - REACH - 10 - left) / (WIDE / 2 + BESIDE)) : width / 4.9, pip = (left ? left + (wide * WIDE) / 2 : width / 2) + BESIDE * wide - REACH;
-      let crown = CLEAR, foot = height;
-      for (const [r, y] of over) if (r! + CLEAR > left) crown = Math.max(crown, y! + (r! > pip ? PIP : CLEAR));
+      const wide = left ? Math.min(span / WIDE, (width - REACH - 10 - left) / (WIDE / 2 + BESIDE)) : width / 4.9;
+      let crown = CLEAR, foot = height, fits = wide, unit = wide;
       for (const [r, y] of under) if (r! + CLEAR > left) foot = Math.min(foot, y! - CLEAR);
       // Never so small that the top of the wall comes into view. It may grow a little into the air around it for that; a spot that
       // needs more is the last resort. The middle is worth a tenth.
-      const fits = Math.min(wide, (foot - crown) / TALL), unit = Math.max(fits, crown / (SIGHT - TALL)), tall = unit * TALL;
+      // A smaller machine also brings her in from the right, perhaps under one more row, so it is asked once per row.
+      for (let i = 0; i < 3; i++) {
+        const pip = (left ? left + (unit * WIDE) / 2 : width / 2) + BESIDE * unit - REACH;
+        for (const [r, y] of over) if (r! + CLEAR > left) crown = Math.max(crown, y! + (r! > pip ? PIP : CLEAR));
+        fits = Math.min(wide, (foot - crown) / TALL); unit = Math.max(fits, crown / (SIGHT - TALL));
+      }
+      const tall = unit * TALL;
       const score = unit > fits * 1.05 ? fits / unit / 1e3 : left ? fits : fits * 1.1;
       if (score <= best) continue;
       best = score; g.unit = unit; g.top = Math.min(crown + (foot - crown - tall) / 2, unit * SIGHT - tall);
