@@ -1,5 +1,5 @@
 // Does the camera keep its promises? Cranks the real game frame by frame at 60 Hz with real touches and measures what is drawn, from the models' own vertices.
-//   drag    a pad to full reach, a rest, a lift: how far past its margin does it ever get, and does the world ever move under a still thumb or a falling piece?
+//   drag    a piece to full reach, a rest, a lift: is it ever off the screen, does it answer the thumb as well at the edge as in the middle, and does the room ever move for it?
 //   climb   a pad, then an upright tampon with another behind it: the camera's lag and overshoot, and the new piece's crown against the last line of the readout
 //   window  climbs through the height where the base window opens, then loses a storey: when does it open and close, and does it ever blink?
 //   fall    real topples, pads walked out over the edge with real lifts: where the pile is on screen from a second and a half before the verdict, and does the view ever close in again?
@@ -60,6 +60,7 @@ const drop = (page, kind, pose, x, after = 110, next = null) => page.evaluate(([
   return new Promise((ok) => setTimeout(() => { frame(2); finger('pointerup', mid); ok({ log: [...frame(after)], foot: S.hud.foot }); }, 240));
 }, [kind, pose, x, after, next]);
 
+const innerStep = (w) => (w * 0.55) / 21;
 let bad = 0; const say = (ok, ...a) => { if (!ok) bad++; console.log(ok ? 'ok ' : 'BAD', ...a); };
 for (const device of devices) {
   const { browser, page, errors } = await boot(device), { width: W, height: H } = page.viewportSize(), want = (s) => what === 'all' || what === s;
@@ -71,10 +72,12 @@ for (const device of devices) {
       frame(33); const lift = log.length; finger('pointerup', mid + way * innerWidth * 0.55); const n = s.pieces.length; frame(80);
       return { log: [...log], lift, n, x: s.pieces[n]?.pos.x };
     }, [kind, way]);
-    const past = (b) => (b ? (way > 0 ? b[2] - (W - 14) : 0 - b[0]) : -1e3), touch = r.log.findIndex((l, i) => i >= r.lift && l.n > r.n && l.landed), end = touch < 0 ? r.lift + 14 : touch;
-    const held = Math.max(...r.log.slice(0, r.lift).map((l) => past(l.held))), falling = Math.max(...r.log.slice(r.lift, end).map((l) => past(l.n > r.n ? l.last : l.held))), still = r.log.slice(29, r.lift).map((l) => l.base[0]), air = r.log.slice(r.lift, end).map((l) => l.base[0]), range = (a) => Math.max(...a) - Math.min(...a), after = r.log.slice(end).map((l) => l.base[0]);
-    const pan = r.log.map((l) => l.base[0]), speed = Math.max(...pan.slice(1).map((v, i) => Math.abs(v - pan[i]))) * 60, goal = after.at(-1), home = after.findIndex((v) => Math.abs(v - goal) < 4) / 60, back = Math.max(...after.slice(1).map((v, i) => Math.abs(v - after[i]))) * 60;
-    say(held < 0 && falling < 0 && range(still) < 2 && range(air) < 2, device.padEnd(8), `drag ${String(n).padStart(2)} pieces, ${kind} ${way > 0 ? 'right' : 'left '}`, `past the edge: held ${f1(held)} falling ${f1(falling)} px. World slides ${f1(range(pan))} px, up to ${f1(speed)} px/s; ${f1(range(still))} under a still thumb, ${f1(range(air))} during the fall; home ${f1(home)} s after contact, up to ${f1(back)} px/s`);
+    const past = (b) => (b ? (way > 0 ? b[2] - W : -b[0]) : -1e3), touch = r.log.findIndex((l, i) => i >= r.lift && l.n > r.n && l.landed), end = touch < 0 ? r.lift + 14 : touch;
+    const held = Math.max(...r.log.slice(0, r.lift).map((l) => past(l.held))), falling = Math.max(...r.log.slice(r.lift, end).map((l) => past(l.n > r.n ? l.last : l.held))), range = (a) => Math.max(...a) - Math.min(...a);
+    // Pixels it moves for each one the thumb does, by its leading edge: leaving the middle, and in the last stretch before it can go no further.
+    const px = innerStep(W), edge = r.log.slice(0, 21).map((l) => l.held[way > 0 ? 2 : 0] * way), rate = edge.slice(1).map((v, i) => (v - edge[i]) / px), going = rate.filter((v) => v > 0.75), first = going.slice(3, 7), last = going.slice(-5, -1), mean = (a) => a.reduce((m, v) => m + v, 0) / a.length, near = mean(first), far = mean(last);
+    const pan = range(r.log.slice(0, end).map((l) => l.base[0]));
+    say(held < 0 && falling < 0 && pan < 0.5 && Math.abs(far / near - 1) < 0.15, device.padEnd(8), `drag ${String(n).padStart(2)} pieces, ${kind} ${way > 0 ? 'right' : 'left '}`, `${f1(-held)} px short of the edge in the hand and ${f1(-falling)} as it falls. ${near.toFixed(2)} px a px of thumb leaving the middle, ${far.toFixed(2)} near the edge. The room moves ${pan.toFixed(1)} px`);
   }
   if (want('climb')) for (const [n, kind, pose, x, next] of [[8, 'pad', 0, 0, null], [28, 'pad', 0, 0, null], [9, 'tampon', 1, -0.55, { kind: 'tampon', pose: 1 }], [29, 'tampon', 1, -0.55, { kind: 'tampon', pose: 1 }]]) {
     await stand(page, tables(n)); const { log, foot } = await drop(page, kind, pose, x, 130, next), a = log[0], z = log.at(-1), hit = log.findIndex((l) => l.st > a.st + 0.02), t = (q) => Math.round((log.findIndex((l, i) => i >= hit && l.y - a.y > (z.y - a.y) * q) - hit) * 16.7), high = Math.max(...log.map((l) => l.y));
