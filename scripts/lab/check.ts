@@ -2,7 +2,7 @@
 // repeat exactly, and a stack set down with ordinary aim stands whether or not it had dozed off between drops.
 // Holds run with sleep off (sleepAfter 999), so creep has nowhere to hide.
 import type { PHYS } from '../../src/sim/params';
-import { aimed, build, lockShare, plans, strike, wild } from './stack';
+import { aimed, build, lockShare, onSlope, plans, strike, turned, wild } from './stack';
 // Every piece is let go the way the game does it, at its own moment of the fall. A bare drop makes every landing the same landing, and hid a real fault.
 // PHYS='{"prediction":0.005}' runs it on other settings. That one is the fault: it must fail.
 let ok = true;
@@ -34,6 +34,14 @@ for (const [n, runs, pace, rest] of [[20, 40, 'settled', 6], [20, 40, 'doze', 6]
 for (const seed of [40, 45, 50, 62]) {
   const a = lockShare(seed, 'learning', 50, 20, set);
   say(`played, seed ${seed}`, !a.short && a.locked < 1.5 * a.free + 1 && (!a.lost || a.freeLost > 0), `fifty by a bot, then 20 s hands off: moved ${a.locked.toFixed(2)} mm as locked, ${a.free.toFixed(2)} mm with depth let go, lost ${a.lost} and ${a.freeLost}`);
+}
+// A liner turned across, on a wings-out pad that leans. While it stood on its own curved ends it skated off: 54 of these 60, two of them for a warning, and one or
+// two liners in each of these runs, by 16 to 54 mm. Nothing here may slide. Change the physics or the bots and the runs are different ones: find some that fail with planar taken out of liner().
+{
+  const a = onSlope(60, 2, set);
+  say('turned liner', !a.slid && !a.warned, `${a.slid} of 60 slid on a wings-out pad leaning 5 to ${a.steepest.toFixed(0)} degrees, most ${a.most.toFixed(2)} mm, and ${a.warned} cost a warning under two more pads`);
+  const seeds = [17, 106, 123, 146, 148], runs = seeds.map((seed) => turned(seed, 45, 2, set)), slid = seeds.filter((_, i) => runs[i]!.slid), laid = runs.reduce((n, r) => n + r.laid, 0);
+  say('played, turning', !slid.length && laid >= seeds.length, `${laid} turned liners in ${seeds.length} runs by a bot that lays pads wings-out, on slopes up to ${Math.max(...runs.map((r) => r.steepest)).toFixed(0)} degrees: ${slid.length ? `slid in seeds ${slid.join(' ')}` : 'none slid'}, most ${Math.max(...runs.map((r) => r.most)).toFixed(2)} mm`);
 }
 // The two ways a thin part has gone through another: a wing that turns faster than it falls, and a long fall. Each of these fails with lookAhead or longFall off.
 for (const [name, scene, kind, pose, aim, n, high] of [

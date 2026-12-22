@@ -11,7 +11,8 @@ export interface Part {
   share: number;                     // fraction of the piece's mass
   wing?: boolean;
 }
-export interface Spec { kind: Kind; mass: number; parts: Part[]; planar?: Part[]; poses: Quat[]; poseNames: string[]; reach: number }
+/** parts: the true shape. planar: what it plays with when turned side-on. loose: what a turned one falls with once it is out of the stack, if that is not the true shape. */
+export interface Spec { kind: Kind; mass: number; parts: Part[]; planar?: Part[]; loose?: Part[]; poses: Quat[]; poseNames: string[]; reach: number }
 
 const I: Quat = { x: 0, y: 0, z: 0, w: 1 };
 export const axisAngle = (ax: 'x' | 'y' | 'z', deg: number): Quat => {
@@ -39,6 +40,12 @@ export const DIM = {
   tampon: { barrel: 7, radius: 0.725, tip: 1.15, plunger: 3.5, plungerRadius: 0.6 },
   liner: { length: 15, core: 9, width: 5.4, centre: 0.3, end: 0.24, rise: 0.14 },
 };
+
+/**
+ * How far back, and forward, the outline of a piece turned side-on is carried in depth. Inside the narrowest deck there is, a long pad's 3.25 cm either way,
+ * so an edge of one never rests on an edge of the other.
+ */
+const DEEP = 2.8 * CM;
 
 /**
  * A flat absorbent core with two ends that curve gently down and thin out, the way a real one sits.
@@ -78,23 +85,30 @@ export function tampon(d = DIM.tampon): Spec {
   ];
   // Standing up or lying across, the same outline is carried straight back in depth, out of the camera's sight, so the
   // piece has a real footing towards the player and only ever topples the way the player can see and aim.
-  const deep = 2.8 * CM, nose = 0.45 * CM, neck = d.tip * CM - nose;
+  const nose = 0.45 * CM, neck = d.tip * CM - nose;
   const planar: Part[] = [
-    { shape: 'box', half: [d.plungerRadius * CM, plug, deep], pos: [0, bottom + plug, 0], rot: I, friction: f, share: 0.2 },
-    { shape: 'box', half: [r, body, deep], pos: [0, bottom + plug * 2 + body, 0], rot: I, friction: f, share: 0.7 },
-    { shape: 'cyl', half: [nose, deep, 0], pos: [0, bottom + plug * 2 + body * 2 + neck, 0], rot: axisAngle('x', 90), friction: f, share: 0.1 },
+    { shape: 'box', half: [d.plungerRadius * CM, plug, DEEP], pos: [0, bottom + plug, 0], rot: I, friction: f, share: 0.2 },
+    { shape: 'box', half: [r, body, DEEP], pos: [0, bottom + plug * 2 + body, 0], rot: I, friction: f, share: 0.7 },
+    { shape: 'cyl', half: [nose, DEEP, 0], pos: [0, bottom + plug * 2 + body * 2 + neck, 0], rot: axisAngle('x', 90), friction: f, share: 0.1 },
   ];
   // Each step is one 90 degree turn: pointing at you (rolls), upright (hero), lying across (bridge).
   return { kind: 'tampon', mass: 0.55, parts, planar, poses: [axisAngle('x', 90), I, axisAngle('z', 90)], poseNames: ['roller', 'upright', 'bridge'], reach: 0.5 };
 }
 
 export function liner(d = DIM.liner): Spec {
-  return { kind: 'liner', mass: 0.2, parts: sheet(d.length, d.core, d.width, d.centre, d.end, d.rise, FRICTION.liner, 1), poses: [I, axisAngle('y', 90)], poseNames: ['long', 'across'], reach: 0.75 };
+  const f = FRICTION.liner, h = (d.centre * CM) / 2;
+  // Turned across, its curved ends point at the camera and away, and it used to rest on them. Each leans 2.7 degrees in depth, and the engine spends a contact's
+  // friction on a push in depth whenever the touch leans that way and the piece is locked there (see frame.ts). It is worst for something thin and long in depth, which
+  // hardly rolls out of the push: this one skated down slopes of 8 degrees that should hold it to 37. Flat ends are not enough. Dealt a turn of a degree, three flat boxes
+  // still slid at 19, and one box as long as the liner slid at 19 on a deck that itself leaned 2 degrees to the camera. One box this deep holds at 30 on all of them.
+  const flat = (deep: number): Part[] => [{ shape: 'box', half: [deep, h, (d.width * CM) / 2], pos: [0, h, 0], rot: I, friction: f, share: 1 }];
+  // Loose, it is its full length again but still flat. Given back its curved ends where it lay, they came back 1.4 mm inside the pad below and the whole pile jumped.
+  return { kind: 'liner', mass: 0.2, parts: sheet(d.length, d.core, d.width, d.centre, d.end, d.rise, f, 1), planar: flat(DEEP), loose: flat((d.length * CM) / 2), poses: [I, axisAngle('y', 90)], poseNames: ['long', 'across'], reach: 0.75 };
 }
 
 export const SPECS: Record<Kind, Spec> = { pad: pad(), tampon: tampon(), liner: liner() };
-/** The colliders a piece plays with. Only a tampon pointing at you keeps its round ones, because only it can roll. */
-export const partsOf = (spec: Spec, pose: number): Part[] => (pose && spec.planar) || spec.parts;
+/** The colliders a piece plays with. A tampon pointing at you keeps its round ones, because only it can roll, and a pad or a long liner its curved ends. */
+export const partsOf = (spec: Spec, pose: number, loose = false): Part[] => (pose && (loose ? spec.loose : spec.planar)) || spec.parts;
 
 /** Middle and half size, across and up, of one part of a piece turned by q, relative to the piece's origin. */
 export function span(p: Part, q: Quat): [x: number, y: number, ex: number, ey: number] {

@@ -1,7 +1,7 @@
-// Full runs. Reports the height spread, and every loss with what the player was told and how long before.
+// Full runs. Reports the height spread, and every loss with what the player was told and how long before. LAY=both also lays pads wings-out and turns liners.
 import { R } from './rapier';
 import { StackSim, type SimEvent } from '../../src/sim/world';
-import { play, type Skill } from './bots';
+import { play, type Lay, type Skill } from './bots';
 import { MIX } from '../../src/sim/director';
 import { RULES } from '../../src/sim/params';
 Object.assign(MIX, JSON.parse(process.env.MIX ?? '{}')); Object.assign(RULES, JSON.parse(process.env.RULES ?? '{}'));
@@ -9,7 +9,7 @@ const skill = (process.argv[2] ?? 'first') as Skill, from = Number(process.argv[
 const out = [];
 for (let s = from; s < from + n; s++) {
   const sim = new StackSim(R, s * 7717, phys), log: Array<{ t: number; e: SimEvent }> = [];
-  play(sim, skill, s, () => { for (const e of sim.drain()) log.push({ t: sim.time, e }); });
+  play(sim, skill, s, () => { for (const e of sim.drain()) log.push({ t: sim.time, e }); }, undefined, process.env.LAY as Lay | undefined);
   for (const e of sim.drain()) log.push({ t: sim.time, e });
   const over = log.find((l) => l.e.type === 'over'), ot = over?.t ?? sim.time;
   const warns = log.filter((l) => l.t <= ot && (l.e.type === 'alarm' || l.e.type === 'strike') );
