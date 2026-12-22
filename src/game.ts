@@ -69,7 +69,7 @@ export async function start(loader: Loader): Promise<void> {
   // Every fall begins in the hand, `air` seconds of it so far, `from` this height, so it moves on the very next frame. It
   // need not ask whether the pile is ready: the simulation takes a new piece long before a fall could reach it. `grip` is the hand's piece as it is drawn, turning.
   // `ahead` is aim for a piece that is not in the hand yet, `sent` the aim of one that was let go before it even arrived.
-  let lift: 0 | 1 | 2 = 0, air = 0, from = 0, drawn = 0, tuck = 0, blown = false, hand: Held | null = null, grip: Held | null = null;
+  let lift: 0 | 1 | 2 = 0, air = 0, tip = 1, from = 0, drawn = 0, tuck = 0, blown = false, hand: Held | null = null, grip: Held | null = null;
   const ahead = { x: 0, turns: 0 }, sent = { x: 0, turns: 0 }, none = { x: 0, turns: 0 };
   let hush = 0, wait = 0, was = 0, before = 0, worst = 0, shown = 0, slid = false, landed: Piece | null = null;
   const aim = {} as Held, turned = new Quaternion();
@@ -110,7 +110,7 @@ export async function start(loader: Loader): Promise<void> {
   /** Runs before each frame's physics: takes up a new piece, and moves on one that has been let go. */
   function hands(dt: number): void {
     if (sim.held !== hand) {
-      hand = sim.held; grip = null;
+      hand = sim.held; grip = null; tip = 1;
       if (hand) { const a = lift ? sent : ahead; for (; a.turns > 0; a.turns--) sim.rotateHeld(); slid = a.x !== 0; if (slid) sim.moveTo(a.x); a.x = 0; grip = Object.assign(Object.create(hand) as Held, { rot: new Quaternion().copy(hand.rot as Quaternion) }); }
     }
     if (!hand || !lift) return;
@@ -239,7 +239,7 @@ export async function start(loader: Loader): Promise<void> {
     const follow = Math.max(1e-3, 1 - Math.exp(-dt * 20)), lead = air ? drawn + (down - drawn) / follow : down; drawn = air ? down : drawn + (down - drawn) * follow;
     // After a tall landing the camera is still on its way up. Until it gets there the next piece waits just under the number, and falls from there if it is let go.
     if (!air) tuck = held ? Math.max(0, held.y + hoist(held) + (held.kind === 'tampon' && held.pose === 1 ? 0.53 : 0.12) - rig.ceiling) : 0;
-    products.setHeld(held && grip, x + slip, bob - lead - tuck, tilt);
+    products.setHeld(held && grip, x + slip, bob - lead - tuck, tilt, tip += ((air ? 0 : 1) - tip) * (1 - Math.exp(-dt * 16)));      // it levels out from the moment of the lift, and tips back if a second tap catches it
     if (slid) shown = 1; else if (shown || (hush > wait && (!landed || hush > 0.3))) shown = Math.min(1, shown + dt / 0.13);      // held back while a reward may still be coming, so two lime shapes never cross
     const show = held && !lift && (slid ? hush > 0.05 : shown > 0) ? Object.assign(aim, held) : null;
     if (show) show.ghostY = held!.ghostY + Math.max(0, held!.y - tuck - held!.ghostY) * (1 - shown) ** 3;
