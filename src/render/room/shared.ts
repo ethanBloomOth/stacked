@@ -24,9 +24,10 @@ export const SCREEN = { x: 0, y: -2.12, halfW: 0.97, halfH: 1.74, radius: 0.03 }
 /**
  * One set of clocks for every shader in the room, shared by reference. `uGone` is 0 while the wall is whole, then the seconds since it
  * let go. Everything about the fall is worked out from it, so running it backwards builds the wall again. `uTop` is where the top of the
- * stack really is. `uRead` is the height the player has been told, bonuses and all, and it alone decides what the sky looks like.
+ * stack really is. `uRead` is the height the player has been told, bonuses and all, and it alone decides what the sky looks like. `uLow` is
+ * how far up the machine's glass the bottom of the phone cuts it off, 0 to 1. The camera sets it.
  */
-export const clocks = { uTime: { value: 0 }, uAlt: { value: 0 }, uTop: { value: 0 }, uRead: { value: 0 }, uGone: { value: 0 } };
+export const clocks = { uTime: { value: 0 }, uAlt: { value: 0 }, uTop: { value: 0 }, uRead: { value: 0 }, uGone: { value: 0 }, uLow: { value: 0 } };
 /** The wall comes down, now. The camera calls this as it pulls back for the milestone, so the two are one moment. */
 export const letGo = (): void => { clocks.uGone.value ||= 1e-3; };
 
@@ -40,7 +41,7 @@ const vec3 CANVAS = vec3(0.0075, 0.0018, 0.0027), CARD = vec3(0.0160, 0.0052, 0.
 const vec3 PLUM = vec3(0.125, 0.040, 0.075);
 const vec3 KEY = ${v3(KEY)}, RIM = ${v3(RIM)};
 const float EDGE = ${f(EDGE)}, WALL_Z = ${f(WALL_Z)}, FLOOR_Y = ${f(FLOOR_Y)};
-uniform float uTime, uAlt, uTop, uRead, uGone;
+uniform float uTime, uAlt, uTop, uRead, uGone, uLow;
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 float hash1(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
 vec2 hash2(vec2 p) { vec3 q = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.xx + q.yz) * q.zy); }
@@ -65,11 +66,13 @@ vec3 seam(vec3 col, vec3 cell) {
 }
 float sdBox(vec2 p, vec2 b, float r) { vec2 d = abs(p) - b + r; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r; }
 /* Slow folds, the shape of the machine's picture. Roughly 0..1. The dark between two of them is bigger than the glass, so a tide of lime
-   lies along the bottom, bent by the same swirl, and a fold runs into it without a crease: the screen is a lamp, and never goes out. */
+   lies along the bottom, bent by the same swirl, and a fold runs into it without a crease: the screen is a lamp, and never goes out. That is the
+   bottom of what the phone still shows of it. The tide only comes up six tenths of the way, which keeps the picture as lime as it is with all
+   of the glass in view: any less and it goes out, any more and it is one flat green. */
 float folds(vec2 q, float t) {
   q += 0.34 * vec2(sin(q.y * 2.3 + t * 1.3), cos(q.x * 2.7 - t));
   float a = sin(q.y * 2.05 - q.x * 1.7 + 1.35 * sin(q.x * 1.5 + t * 0.8) - t * 1.6 + 0.6);
-  float fold = 0.34 + 0.34 * a + 0.15 * sin(q.x * 2.6 + q.y * 1.1 + t * 0.9 + a * 0.7), tide = min(0.92 - 0.52 * q.y, 0.86);
+  float fold = 0.34 + 0.34 * a + 0.15 * sin(q.x * 2.6 + q.y * 1.1 + t * 0.9 + a * 0.7), tide = min(0.92 - 0.52 * (q.y - uLow * 0.6 * 1.72), 0.86);
   float meet = max(1.0 - abs(fold - tide) * 5.0, 0.0);
   return max(fold, tide) + 0.05 * meet * meet;
 }
