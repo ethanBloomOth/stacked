@@ -64,7 +64,7 @@ export const CRITICAL = [
 ];
 export const STRIKE = [
   ['That’s one.', 'One down.\nLiterally.', 'Five second\nrule.', 'The floor\nhas one now.'],
-  ['Two. One more\nand bye.', 'Two.\nEarrings off.', 'Two gone.\nLast one, diva.'],
+  ['That’s two.\nBe so careful.', 'Two.\nEarrings off.', 'Two gone.\nLast one, diva.'],
   ['That’s three.', 'Three.\nFetch a mop.', 'Three.\nEveryone out.'],
 ];
 export const MILESTONE = ['Bye,\nbathroom.', 'No more tiles.', 'No walls.\nNo rules.'];
