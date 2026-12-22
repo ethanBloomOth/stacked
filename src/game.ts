@@ -217,7 +217,8 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
       case 'collapse': rig.rattle(1); break;
       case 'over': mode = 'fall'; ended = clock; endIn = 1.9; input.enabled = false; forget(); fx.unaim(); rig.cut('fall'); pip.mood('unimpressed', 4000); break;
       // The tower goes. Whatever warning led up to it is swallowed: every cross that is left comes down at once instead, and says why it is over.
-      case 'fall': fell = clock; owed = null; products.loosen(); rig.cut('fall', true); rig.rattle(1); light(sim.room + 0.9); audio.fall(); fx.collapse(sim.pieces); buzz([60, 40, 120]); pip.mood('collapse', FALL.peek * 900); break;
+      // Too late for a show if the wall is already on its way down in front of it: the run has been called, and she is by the verdict.
+      case 'fall': products.loosen(); if (mode === 'end') break; fell = clock; owed = null; rig.cut('fall', true); rig.rattle(1); light(sim.room + 0.9); audio.fall(); fx.collapse(sim.pieces); buzz([60, 40, 120]); pip.mood('collapse', FALL.peek * 900); break;
       case 'hit': {
         const f = e.force; din += f; if (e.piece === sim.last) downAt ||= clock; else if (f > 0.3) knocked = clock;
         audio.knock(e.piece.kind, f, e.piece === sim.last); fx.knock(e.piece, f); if (f > 0.3) rig.thump(f * 0.5); break;
@@ -239,7 +240,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
   }
   /** The fall from the moment it starts to the moment the wall comes down on it. */
   function ending(dt: number): void {
-    if (!fell) { if ((endIn -= dt) <= 0 || skip) finish(); return; }
+    if (!fell) { if (((endIn -= dt) <= 0 && !folding(sim.pieces)) || skip) finish(); return; }      // nor does the wall come down in the middle of something falling: if that is the tower going after all, she gets to see it
     const t = clock - fell; din *= Math.exp(-dt * 14);
     while (lit < RULES.strikes && t > (lit + 1) * FALL.cross) hud.strikes(++lit);
     if (!peeks && t > FALL.peek) { peeks = true; pip.mood('braced', 9000); }                 // she fell off her ledge at the first bang. Two eyes over the edge in time for the second
@@ -285,7 +286,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
       weight.update(sim.pieces, acc / h, dt);
       moving = products.sync(weight.shown, acc / h, dt);
       let roll = 0, shift = 0;
-      if (!sim.asleep) for (const p of sim.pieces) {
+      if (!sim.asleep && mode !== 'end') for (const p of sim.pieces) {
         if (!p.supported) continue;
         const go = Math.abs(p.pos.x - p.prevPos.x) / h; shift = Math.max(shift, go, Math.abs(p.pos.y - p.prevPos.y) / h);
         if (p.kind === 'tampon' && p.pose === 0) roll = Math.max(roll, go);
@@ -294,7 +295,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
         const lean = Math.max(sim.balance.raw, sim.balance.danger);
         if (sure(landed, worst, lean)) cheer(landed, sim.streak + 1); else if (hush < SEEN && tidy(landed, worst, lean, before, shift)) cheer(landed, 0);
       }
-      audio.roll(Math.min(1, roll / 1.6)); audio.slide(sim.flown ? 0 : ear.rush);
+      audio.roll(Math.min(1, roll / 1.6)); audio.slide(sim.flown || mode === 'end' ? 0 : ear.rush);      // loops: they hold the last thing they were told, so the frame that ends a run is the one that stops them
       if (shift > STIR) stirred = clock;
       audio.creak(mode === 'play' && clock - stirred < 0.4 ? sim.balance.danger : 0);
     }
