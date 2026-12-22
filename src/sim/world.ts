@@ -73,8 +73,9 @@ export class StackSim {
     ip.numSolverIterations = P.solverIterations;
     ip.numInternalPgsIterations = P.pgsIterations;
     ip.contact_natural_frequency = P.contactHz;
-    ip.normalizedAllowedLinearError = P.allowedError;
-    ip.normalizedPredictionDistance = P.prediction;
+    ip.lengthUnit = P.lengthUnit;
+    ip.normalizedAllowedLinearError = P.allowedError / P.lengthUnit;
+    ip.normalizedPredictionDistance = P.prediction / P.lengthUnit;
     ip.maxCcdSubsteps = P.ccdSubsteps;
     const base = w.createRigidBody(R.RigidBodyDesc.fixed());
     const top = w.createCollider(R.ColliderDesc.cuboid(BASE.halfWidth, BASE.height / 2, BASE.halfDepth).setTranslation(0, -BASE.height / 2, 0).setFriction(FRICTION.machine).setRestitution(0).setContactSkin(P.skin), base);
@@ -165,6 +166,10 @@ export class StackSim {
     const body = this.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(h.x, h.y, 0).setRotation(h.rot).setLinvel(0, -0.8, 0)
       .enabledTranslations(true, true, false).setCcdEnabled(true).setSoftCcdPrediction(h.kind === 'tampon' ? 0 : P.softCcd).setCanSleep(false).setLinearDamping(P.linearDamping).setAngularDamping(P.angularDamping));
     const colliders = this.solid(body, spec, partsOf(spec, h.pose), id);
+    // Wake the stack now, not at the touch. The engine finds contacts before it wakes what was hit, so a sleeping stack
+    // takes its first tick of the blow with nothing holding it up. The fall gives its contacts time to load again.
+    this.asleep = false;
+    for (const p of this.pieces) p.body.wakeUp();
     const pos = { x: h.x, y: h.y, z: 0 };
     const piece: Piece = { id, kind: h.kind, spec, pose: h.pose, body, colliders, pos, rot: h.rot, prevPos: pos, prevRot: h.rot, landed: false, lost: false, loose: false, supported: false, droppedAt: this.tick, landedAt: 0, order: ++this.order, top: h.y, hero: false, interlocked: false, restX: 0, restY: 0, restTurn: 0 };
     this.pieces.push(piece);
