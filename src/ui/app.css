@@ -117,6 +117,8 @@ button{position:relative;pointer-events:auto;touch-action:manipulation}
 .go:active{background:var(--lime-hover);transform:translateY(3px) scale(.985)}
 .quiet{height:48px;font-size:16px;color:var(--muted);padding:0 4px;text-align:left;transition:opacity .1s}
 .quiet:active{opacity:.6}
+/* On its way out it is a picture. A thumb that lands on it is already playing. */
+.cover.gone,.cover.gone button{pointer-events:none}
 .cover{position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;padding:calc(var(--st) + 20px) calc(var(--sr) + 24px) calc(var(--sb) + 18px) calc(var(--sl) + 24px)}
 @media (max-height:700px){.go{height:66px;font-size:27px}}
 

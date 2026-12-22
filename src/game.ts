@@ -283,7 +283,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
       if (shift > STIR) stirred = clock;
       audio.creak(mode === 'play' && clock - stirred < 0.4 ? sim.balance.danger : 0);
     }
-    if (coming && hand && hand.y - under(hand) - hand.ghostY > 0.4) coming = false;      // the first piece comes in once there is air for it between the number and the machine
+    if (coming && hand && hand.y - under(hand) - hand.ghostY > 0.4) { coming = false; hush = shown = 0; }      // the first piece comes in once there is air for it between the number and the machine
     // The contact has the stage to itself for a beat. Then the next piece, then its outline, which travels down from it to where it will land.
     const held = mode === 'play' && hand === sim.held && !coming && (hush > BEAT || slid || lift) ? hand : null;
     if (held) { const px = x; x += (held.x - x) * (1 - Math.exp(-dt * 90)); vx += ((x - px) / dt - vx) * Math.min(1, dt * 12); moving = true; }

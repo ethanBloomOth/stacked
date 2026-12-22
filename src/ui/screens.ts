@@ -94,7 +94,7 @@ export class Screens {
   private close(): void {
     const el = this.open!;
     this.open = null; clearInterval(this.idle);
-    el.classList.add('gone'); el.style.pointerEvents = 'none';
+    el.classList.add('gone');
     setTimeout(() => el.remove(), reduced() ? 0 : 340);
   }
 }
