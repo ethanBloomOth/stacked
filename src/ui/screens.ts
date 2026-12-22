@@ -25,10 +25,12 @@ export class Screens {
   readonly spot = { x: 0, y: 0 };
   private open: HTMLElement | null = null;
   private idle = 0;
+  /** Lays the open screen out again when the window changes under it, as it does when a browser bar comes or goes. */
+  private refit: (() => void) | null = null;
   /** The lockup, wherever it can be had without asking the network. */
   private logo = logo;
 
-  constructor(private host: HTMLElement) {}
+  constructor(private host: HTMLElement) { addEventListener('resize', () => this.refit?.()); }
 
   /** The loading screen goes up like a roller door and the room is simply there behind it. Returns exactly how its Pip was standing, so the real one takes over mid-breath. */
   reveal(): Stance {
@@ -70,11 +72,14 @@ export class Screens {
     this.wire(el, muted, this.onAgain);
 
     const digits = new Digits(true), score = el.querySelector<HTMLElement>('.score')!, spot = el.querySelector<HTMLElement>('.spot')!;
-    const { width } = lay(r.cm), size = Math.min((innerWidth - 48 - 46) / width, (innerHeight * (innerHeight < 500 ? 0.17 : innerHeight < 600 ? 0.195 : 0.232)) / CAP);
+    const { width } = lay(r.cm);
     score.prepend(digits.el);
-    digits.el.style.fontSize = `${size}px`; digits.el.style.width = `${width * size}px`;
-    const box = spot.getBoundingClientRect(), wall = el.getBoundingClientRect().top;
-    this.spot.x = box.left + box.width / 2 - 2; this.spot.y = box.bottom - wall - 2;
+    (this.refit = () => {
+      const size = Math.min((innerWidth - 48 - 46) / width, (innerHeight * (innerHeight < 500 ? 0.17 : innerHeight <= 635 ? 0.195 : 0.232)) / CAP);
+      digits.el.style.fontSize = `${size}px`; digits.el.style.width = `${width * size}px`;
+      const box = spot.getBoundingClientRect(), wall = el.getBoundingClientRect().top;
+      this.spot.x = box.left + box.width / 2 - 2; this.spot.y = box.bottom - wall - 2;
+    })();
 
     const card = new Card(r.cm, line, this.logo), share = el.querySelector<HTMLButtonElement>('.share')!;
     share.onclick = () => { void card.send().then((saved) => { if (saved) { share.textContent = SHARE.saved; setTimeout(() => (share.textContent = END.share), 2000); } }); };
@@ -148,7 +153,7 @@ export class Screens {
   }
   private close(): void {
     const el = this.open!;
-    this.open = null; clearInterval(this.idle);
+    this.open = this.refit = null; clearInterval(this.idle);
     el.classList.add('gone');
     setTimeout(() => el.remove(), reduced() ? 0 : 340);
   }

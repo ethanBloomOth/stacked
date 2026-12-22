@@ -165,11 +165,11 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
    * the lift. Pieces are drawn between their last two ticks, so it joins with both, and the eye sees one unbroken fall.
    */
   function join(): void {
-    const h = 1 / sim.P.hz, t = air + h - acc, y = hand!.y, then = y - fall(t - h);
+    const h = 1 / sim.P.hz, t = air + h - acc, y = hand!.y, then = y - fall(t - h), v = PUSH - sim.P.gravity * Math.max(0, t - dip);
     weight.hold(y - sunk(dip), y - sunk(dip) - hand!.ghostY);
-    hand!.y = y - fall(t); sim.drop(PUSH - sim.P.gravity * Math.max(0, t - dip));
+    hand!.y = y - fall(t); sim.drop(v); acc -= sim.late;      // the sim takes a tampon over up to half a tick further on, or back, and the clock goes with it
     const p = sim.pieces.at(-1)!;
-    p.prevPos = { x: p.pos.x, y: then, z: 0 };
+    p.prevPos = { x: p.pos.x, y: then - v * sim.late, z: 0 };
     lift = 0; air = 0; drawn = 0; blown = false;
     weight.update(sim.pieces, acc / h, 0); products.sync(weight.shown, acc / h, 0);
   }

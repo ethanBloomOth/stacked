@@ -348,7 +348,7 @@ export class Pip {
   private burst(length: number, speed: number, ttl: number, red: boolean): void {
     for (let i = 0; i < (this.seated ? 6 : 5); i++) {
       const row = (i % 3) - 1, near = this.seated && i > 2 ? 0.45 : 1, short = this.seated ? row : i % 2, tilt = row * 0.5 + 0.12;
-      const a = (!this.seated ? -0.7 + i * 0.3 : i > 2 ? tilt : Math.PI - tilt) + (Math.random() - 0.5) * 0.1, d = (!this.seated ? 40 : i > 2 ? 30 : 34) * this.unit;
+      const a = (!this.seated ? (this.now === 'record' ? -0.42 : -0.7) + i * 0.3 : i > 2 ? tilt : Math.PI - tilt) + (Math.random() - 0.5) * 0.1, d = (!this.seated ? 40 : i > 2 ? 30 : 34) * this.unit;
       this.stroke(Math.cos(a) * d, Math.sin(a) * d * 1.08, a, length * (short ? 0.58 : 1) * (near + 1) / 2, short ? 6 : 8.5, speed * (short ? 0.8 : 1) * near * near, ttl, red);
     }
   }

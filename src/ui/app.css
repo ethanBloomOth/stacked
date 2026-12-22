@@ -177,7 +177,8 @@ button{position:relative;pointer-events:auto;touch-action:manipulation}
 .end .pair{display:flex;justify-content:space-between;align-items:baseline;height:52px;margin-top:12px}
 .end .share{color:var(--ink);font-size:20px;height:52px;padding-top:4px;width:calc(50% - 6px);text-align:center;border-radius:6px;box-shadow:inset 0 0 0 1px var(--hair)}
 .end .stat{animation:rise .4s var(--weight) backwards .38s}
-@media (max-height:600px){.go{height:60px}.end .plate{padding:10px 12px}.end .rank{margin-top:10px;height:26px;font-size:21px}.end.record .rank{height:35px;font-size:28px}.end .verdict{height:66px;font-size:min(22px,var(--fit))}}
+@media (max-height:600px){.go{height:60px}}
+@media (max-height:635px){.end .go{height:60px}.end .plate{padding:10px 12px}.end .rank{margin-top:10px;height:26px;font-size:21px}.end.record .rank{height:35px;font-size:28px}.end .verdict{height:66px;font-size:min(22px,var(--fit))}}
 /* The smallest phones there are, with Safari's bars showing: 454 px. Everything gives a little, so nothing touches. */
 @media (max-height:500px){.end{padding-top:calc(var(--st) + 14px)}.end .go{height:54px}.end .verdict,.end .verdict .spot{height:58px}}
 @media (prefers-reduced-motion:reduce){.hud *,.cover,.cover *{animation:none!important;transition:none!important}}

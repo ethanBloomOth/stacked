@@ -32,6 +32,12 @@ export interface Balance { danger: number; raw: number; dir: number; comX: numbe
 
 const FLOOR = -2, BASE_ID = -1;
 const ALL = 0xffffffff, CROWD = 0xfffeffff, CLEAR = 0xffff0001;        // who hits whom: everyone, a piece of the pile, and a piece that passes through the pile but not through the machine or the floor
+/** The corners of a barrel with flat sides. The middle of one side faces down when the piece is dealt as a roller. */
+function prism(p: Part): Float32Array {
+  const [r, h] = p.half, n = p.flats!, out: number[] = [];
+  for (let i = 0; i < n; i++) { const a = ((i + 0.5) / n) * 2 * Math.PI; for (const y of [-h, h]) out.push(r * Math.sin(a), y, r * Math.cos(a)); }
+  return new Float32Array(out);
+}
 /** How far a piece has turned in the plane of play. */
 const turnOf = (p: Piece): number => { const u = rotate(p.rot, [1, 0, 0]), v = Math.abs(u[2]) > 0.7 ? rotate(p.rot, [0, 0, 1]) : Math.abs(u[1]) > 0.7 ? rotate(p.rot, [0, 1, 0]) : u; return Math.abs(v[1]) < 0.7 ? v[1] : v[0]; };
 
@@ -67,6 +73,7 @@ export class StackSim {
   streak = 0;
   bonusCm = 0;
   best = 0;                          // best settled stack top, world units above the machine
+  late = 0;                          // seconds by which the last piece let go was moved on along its own fall, see inStep. Whoever draws it sets their clock back by as much
   balance: Balance = { danger: 0, raw: 0, dir: 0, comX: 0, left: -BASE.halfWidth, right: BASE.halfWidth, spare: 90, supportedTop: 0 };
   asleep = false;
   private R: Rapier;
@@ -144,7 +151,8 @@ export class StackSim {
     this.heldAt = this.tick;
     this.place();
   }
-  private orient(d: Deal): Quat { const s = SPECS[d.kind]; return mul(axisAngle('y', d.pose && s.planar ? 0 : d.yaw), s.poses[d.pose]!); }
+  /** Pads and long liners are dealt a turn of up to 3 degrees. A roller is not: it can only go the way it points, and nobody can see that it points a little into the screen, where the lock holds it. */
+  private orient(d: Deal): Quat { const s = SPECS[d.kind]; return mul(axisAngle('y', d.kind === 'tampon' || (d.pose && s.planar) ? 0 : d.yaw), s.poses[d.pose]!); }
   private shapesOf(parts: Part[]): RAPIER.Shape[] {
     const R = this.R;
     let s = this.shapes.get(parts);
@@ -154,7 +162,7 @@ export class StackSim {
   private solid(body: RAPIER.RigidBody, spec: Spec, parts: Part[], id: number): RAPIER.Collider[] {
     const { R, P } = this;
     return parts.map((p) => {
-      const d = p.shape === 'box' ? R.ColliderDesc.cuboid(...p.half) : p.shape === 'cyl' ? R.ColliderDesc.cylinder(p.half[1], p.half[0]) : R.ColliderDesc.cone(p.half[1], p.half[0]);
+      const d = p.flats ? R.ColliderDesc.convexHull(prism(p))! : p.shape === 'box' ? R.ColliderDesc.cuboid(...p.half) : p.shape === 'cyl' ? R.ColliderDesc.cylinder(p.half[1], p.half[0]) : R.ColliderDesc.cone(p.half[1], p.half[0]);
       const c = this.world.createCollider(d.setTranslation(...p.pos).setRotation(p.rot).setMass(spec.mass * p.share).setFriction(p.friction).setRestitution(0)
         .setFrictionCombineRule(p.wing ? R.CoefficientCombineRule.Max : R.CoefficientCombineRule.Average).setRestitutionCombineRule(R.CoefficientCombineRule.Min).setContactSkin(P.skin), body);
       this.owner.set(c.handle, id);
@@ -205,7 +213,8 @@ export class StackSim {
     if (!h || !this.canDrop) return false;
     // It has been falling in the hand, and the pile may have moved since the hand last looked. It can have fallen no further than whatever it meets.
     const low = h.y; this.place(); h.y = Math.max(low, h.ghostY);
-    this.active = this.enter(h, down);
+    this.late = h.kind === 'tampon' ? this.inStep(h, down) : 0;
+    this.active = this.enter(h, down - this.P.gravity * this.late);
     this.events.push({ type: 'drop', kind: h.kind });
     return true;
   }
@@ -226,6 +235,21 @@ export class StackSim {
     return piece;
   }
 
+  /**
+   * A tampon has to be met by touch (see softCcd), and one that ends a tick in the air within reach of `prediction` is not: it is seen coming, kicked, and a standing
+   * one goes over on a pad that looks level. It falls 4.5 mm a tick, so which it got was down to the millisecond she let go. So the fall is joined up to
+   * half a tick, 4 ms, sooner or later on its own path, never off it, and the touch comes in the middle of a tick. The same aim then lands the same way every time.
+   */
+  private inStep(h: Held, down: number): number {
+    const { P } = this, dt = 1 / P.hz, g = -P.gravity, gap = h.y - h.ghostY;
+    let y = 0, v = down, went = 0;
+    while (y < gap) { y += went = v * dt + (g * dt * dt * (1 + 1 / P.solverIterations)) / 2; v = (v + g * dt) / (1 + P.linearDamping * dt); }      // as the engine does it
+    if (went < 2 * P.prediction) return 0;                                // so slow that there is no blow
+    const late = (0.5 - (y - gap) / went) * dt;
+    h.y -= down * late + (g / 2) * late * late;
+    return late;
+  }
+
   // ---- one fixed tick ------------------------------------------------------------------------------------------
   step(): void {
     this.tick++;
@@ -243,6 +267,8 @@ export class StackSim {
       if (!p.lost && p.kind !== 'tampon') quick = Math.max(quick, tip + Math.min(go, tip));    // coming down flat, the engine sees far enough by itself
       if (p === a) {
         if (go > P.longFall && p.body.softCcdPrediction() < P.softCcd) p.body.setSoftCcdPrediction(P.softCcd);
+        // A flat of a roller's barrel touches at five points. The engine solves four, and of those further off than `prediction` only one: it landed on one end and pitched. So look as far.
+        if (go > P.longFall && a.kind === 'tampon' && !a.pose) quick = Math.max(quick, go);
         if (p.pos.y < -0.7) this.lose(p);
         continue;
       }
