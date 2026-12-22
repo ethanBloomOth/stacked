@@ -104,8 +104,8 @@ button{position:relative;pointer-events:auto;touch-action:manipulation}
 .say.on{opacity:1}
 .say::before{content:'';position:absolute;left:-6px;top:-6px;width:13px;height:7px;background:var(--card);clip-path:polygon(50% 0,100% 100%,0 100%);transform:translateX(var(--tail))}
 /* Two rows at most, as wide as the gap between the strikes and her. `node scripts/lab/lines.mjs` checks every line against it. */
-.say.over{font-size:min(15px,3.85vw);line-height:1.1;padding:.34em .55em .28em;transform-origin:calc(100% + 8px) 50%}
-.say.over::before{left:auto;right:-6px;top:calc(50% - 6px);width:7px;height:12px;clip-path:polygon(0 0,100% 50%,0 100%);transform:none}
+.say.over{font-size:min(15px,3.85vw);line-height:1.1;padding:.34em .55em .28em;transform-origin:100% 50%}
+.say.over::before{left:auto;right:-.4em;top:calc(50% - .4em);width:calc(.4em + 1px);height:.8em;clip-path:polygon(0 0,100% 50%,0 100%);transform:none}
 
 /* ---- the three screens ---- */
 /* The padding is what the capitals need to stand in the middle: the face hangs them that much high. */

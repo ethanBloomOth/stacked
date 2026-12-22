@@ -1,4 +1,5 @@
 import src from '../assets/pip.png';
+import { CRITICAL, NERVOUS } from './copy';
 import { play, reduced } from './motion';
 
 export type Mood = 'idle' | 'watching' | 'nervous' | 'braced' | 'delighted' | 'unimpressed' | 'milestone' | 'collapse';
@@ -25,11 +26,11 @@ const MOVES: Record<Mood, Move> = {
   // Tall. Up on her toes with her head right back, cranes a bit higher, drops onto her heels and goes up again.
   watching: { loop: 320, keys: [
     [0, 0, 0, 0, 1.1, .87], [170, 0, -4, 22, .85, 1.2, 'out'], [320, 0, 0, 15, .9, 1.14], [1100, 0, -1, 18, .87, 1.185], [2000, 0, 0, 16, .885, 1.16], [2110, 0, 0, 9, 1.08, .91, 'in'], [2290, 0, -2, 19, .86, 1.19, 'out'], [2480, 0, 0, 15, .9, 1.14]] },
-  // Paces, crouched. Four quick steps one way, a look, four quick steps back.
+  // Paces, crouched. Four quick steps one way, a look, four quick steps back. She turns short of her own words.
   nervous: { loop: 90, keys: [
-    [0, 0, 0, 0, 1, 1], [90, 14, 0, 6, 1.12, .84], [160, 9, -5, -13, 1, .96, 'out'], [230, 6, 0, -10, 1.1, .85, 'in'], [300, 3, -5, -15, 1, .96, 'out'], [370, 0, 0, -10, 1.1, .85, 'in'], [440, -3, -5, -15, 1, .96, 'out'], [510, -7, 0, -6, 1.15, .78, 'in'],
-    [610, -8, 0, -13, 1.03, .93, 'out'], [860, -8, 0, -11, 1.06, .89], [950, -9, 0, -14, 1.13, .83], [1020, -5, -5, 11, 1, .96, 'out'], [1090, -2, 0, 7, 1.1, .85, 'in'], [1160, 1, -5, 13, 1, .96, 'out'], [1230, 4, 0, 7, 1.1, .85, 'in'], [1300, 7, -5, 12, 1, .96, 'out'], [1370, 12, 0, 2, 1.15, .78, 'in'],
-    [1470, 12, 0, -12, 1.03, .93, 'out'], [1720, 12, 0, -10, 1.06, .89], [1810, 14, 0, 6, 1.12, .84]] },
+    [0, 0, 0, 0, 1, 1], [90, 14, 0, 3, 1.12, .84], [160, 10, -5, -12, 1, .96, 'out'], [230, 8, 0, -9, 1.1, .85, 'in'], [300, 5, -5, -13, 1, .96, 'out'], [370, 3, 0, -9, 1.1, .85, 'in'], [440, 0, -5, -12, 1, .96, 'out'], [510, -1, 0, -4, 1.15, .78, 'in'],
+    [610, -2, 0, -7, 1.03, .93, 'out'], [860, -2, 0, -7, 1.06, .89], [950, -2, 0, -6, 1.12, .84], [1020, 0, -5, 11, 1, .96, 'out'], [1090, 2, 0, 7, 1.1, .85, 'in'], [1160, 5, -5, 13, 1, .96, 'out'], [1230, 7, 0, 7, 1.1, .85, 'in'], [1300, 10, -5, 10, 1, .96, 'out'], [1370, 13, 0, 0, 1.15, .78, 'in'],
+    [1470, 13, 0, -12, 1.03, .93, 'out'], [1720, 13, 0, -10, 1.06, .89], [1810, 14, 0, 3, 1.12, .84]] },
   // Sees it and gets down behind her ledge, flat, eyes over the top.
   braced: { loop: 300, keys: [
     [0, 0, 0, 0, 1, 1], [80, 0, -7, 5, .89, 1.15, 'out'], [200, 0, 21, -3, 1.2, .72, 'in'], [300, 0, 12, 0, 1.14, .84], [640, 0, 13, -2.4, 1.17, .8], [980, 0, 12, 0, 1.14, .84]] },
@@ -39,10 +40,10 @@ const MOVES: Record<Mood, Move> = {
     [730, 0, -8, 5, .9, 1.13, 'out'], [860, 0, -20, 13, 1, 1.02, 'out'], [1010, 0, 0, 1, .94, 1.08, 'in'], [1060, 0, 0, 0, 1.13, .86, 'cut'], [1190, 0, 0, -2, .97, 1.04], [1310, 0, 0, 0, 1.01, .99], [1500, 0, 0, 0, 1, 1]] },
   // The air goes out of her and she slumps against the side of the phone. Stays there. One long sigh.
   unimpressed: { keys: [
-    [0, 0, 0, 0, 1, 1], [120, -3, -3, -7, .95, 1.08, 'out'], [330, 7, 0, 27, 1.14, .82, 'in'], [440, 4, 0, 20, 1.03, .95], [580, 6, 0, 24, 1.1, .86], [1250, 6, 0, 24, 1.1, .86], [1650, 5, 0, 21, 1.02, .94], [2050, 7, 0, 26, 1.15, .8], [2700, 6, 0, 24, 1.1, .86], [3400, 6, 0, 24.6, 1.12, .84]] },
+    [0, 0, 0, 0, 1, 1], [120, -1, -3, -6, .95, 1.08, 'out'], [330, 7, 0, 27, 1.14, .82, 'in'], [440, 4, 0, 20, 1.03, .95], [580, 6, 0, 24, 1.1, .86], [1250, 6, 0, 24, 1.1, .86], [1650, 5, 0, 21, 1.02, .94], [2050, 7, 0, 26, 1.15, .8], [2700, 6, 0, 24, 1.1, .86], [3400, 6, 0, 24.6, 1.12, .84]] },
   // Out the top of the room, so: a full backflip.
   milestone: { keys: [
-    [0, 0, 0, 0, 1, 1], [190, 0, 0, 7, 1.19, .74], [250, 0, -14, 0, .85, 1.2, 'out'], [540, 0, -60, -170, 1.02, .98, 'out'], [620, 0, -62, -215, 1.02, .98], [870, 0, -8, -352, .92, 1.1, 'in'], [920, 0, 0, -360, 1.2, .74, 'cut'], [1060, 0, -4, -366, .93, 1.09], [1190, 0, 0, -358, 1.05, .95],
+    [0, 0, 0, 0, 1, 1], [190, 3, 0, 7, 1.19, .74], [250, 5.5, -14, 0, .88, 1.14, 'out'], [540, 3, -60, -170, 1, .96, 'out'], [620, 3, -62, -215, 1, .96], [870, 1, -8, -352, .92, 1.1, 'in'], [920, 0, 0, -360, 1.2, .74, 'cut'], [1060, 0, -4, -366, .93, 1.09], [1190, 0, 0, -358, 1.05, .95],
     [1320, 0, 0, -360, 1, 1], [1430, 0, 0, -356, 1.14, .84], [1480, 0, -8, -362, .9, 1.14, 'out'], [1620, 0, -26, -371, 1, 1, 'out'], [1780, 0, 0, -359, .94, 1.08, 'in'], [1830, 0, 0, -360, 1.14, .85, 'cut'], [1980, 0, 0, -361, .98, 1.02], [2130, 0, 0, -360, 1, 1]] },
   // Jolts, hangs there a beat too long, and is gone over the edge. Then two eyes over the top.
   collapse: { keys: [
@@ -73,7 +74,7 @@ export class Pip {
   private air = document.createElement('canvas'); private ink = this.air.getContext('2d')!; private dirty = false;
   private strokes: Stroke[] = Array.from({ length: STROKES }, () => ({ x: 0, y: 0, vx: 0, vy: 0, angle: 0, length: 0, width: 0, life: 0, ttl: 0, red: false }));
   private cursor = 0; private beat = 0;
-  private sayer = document.createElement('div'); private card = document.createElement('p'); private hush = 0; private quiet = 9;
+  private sayer = document.createElement('div'); private card = document.createElement('p'); private hush = 0; private quiet = 9; private cry = false;
   private cardX = 0; private cardW = 0; private cardH = 0; private tail = 0;                       // the card: where its left edge is, its size and its pointer
   private next: { line: string; ms: number; wait: number } | null = null;
 
@@ -135,7 +136,7 @@ export class Pip {
     if (wait > 0) { this.next = { line, ms, wait }; return; }
     const c = this.card, w = this.W;
     for (const a of c.getAnimations()) a.cancel();
-    c.textContent = line; c.className = this.seated ? 'say on over' : 'say on'; this.quiet = 0;
+    c.textContent = line; c.className = this.seated ? 'say on over' : 'say on'; this.quiet = 0; this.cry = NERVOUS.includes(line) || CRITICAL.includes(line);
     // During a run it stands to her left, under the number and beside the strikes. On the title it hangs under her feet.
     this.cardW = c.offsetWidth; this.cardH = c.offsetHeight;
     this.cardX = (this.seated ? w - 84 * this.unit : w - 36) - this.cardW;
@@ -201,10 +202,11 @@ export class Pip {
       this.blend = Math.min(1, this.blend + dt * 11);
       this.sample();
     }
-    if (this.hush > 0 && (this.hush -= dt) <= 0) this.shush();
+    // A fright is over when she says so: what she cried out goes as soon as it has been read.
+    if (this.hush > 0 && ((this.hush -= dt) <= 0 || (this.cry && this.quiet > 1.1 && !this.scared))) this.shush();
 
-    // With the stack, and after the piece in the hand. On a spring, so she swings past and settles.
-    const lean0 = dir * Math.min(1, lean) * 9 + (this.seated && !scared ? this.eye * 9 : 0);
+    // With the stack, and after the piece in the hand. On a spring, so she swings past and settles. Her words are on her left: she stands up straight to say them.
+    const lean0 = Math.max(this.hush > 0 ? 0 : -6, dir * Math.min(1, lean) * 9 + (this.seated && !scared ? this.eye * 9 : 0));
     this.swing += ((lean0 - this.tilt) * 130 - this.swing * 13) * dt; this.tilt += this.swing * dt;
     const p = this.pose, way = this.way;
     // On her ledge a jump is as high as the room over her head, and what hangs there gives a little when she hits it.

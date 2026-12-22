@@ -2,7 +2,8 @@
 // where nobody broke it or runs past its margin. On the title it also runs Pip's whole idle and names any headline that comes within
 // 8 px of her or the machine: the sizes shorter than 1.75 are phones with a browser's bars showing. The third figure is that phone's
 // own pixel density, because she may be drawn bigger where the pixels are coarser. What she says during a run has to fit between
-// the third strike and her, under a two figure number and above whatever is in the hand. usage: lines.mjs [engine]   Needs a VITE_LAB build at $URL.
+// the third strike and her, under a two figure number and above whatever is in the hand, and in no mood, with the stack leaning
+// hard either way, may she walk into it. usage: lines.mjs [engine]   Needs a VITE_LAB build at $URL.
 import * as copy from '../../src/ui/copy.ts';
 import { hang } from '../../src/ui/type.ts';
 import { DEVICES, open } from './browser.mjs';
@@ -60,6 +61,17 @@ for (const [width, height, deviceScaleFactor] of SIZES) {
       const b = talk('speech', l), side = b.left - strike.right, under = b.top - base, over = s.hud.foot + 8 - b.bottom;
       for (const [k, v] of [['past the strikes', side], ['under the number', under], ['over the hand', over]]) slack[k] = Math.min(slack[k], v);
       if (side < 5 || under < 3 || over < 2 || l.split('\n').length > 2) out.push(`speech: ${l.replaceAll('\n', ' / ')} is ${side.toFixed(1)} px past the strikes, ${under.toFixed(1)} px under the number and ${over.toFixed(1)} px over the hand`);
+    }
+    // Her outline against her own card, every frame of every mood.
+    slack['her to her words'] = 1e3; talk('speech', speech[0]);
+    const words = box('.say');
+    for (const mood of ['idle', 'watching', 'nervous', 'braced', 'delighted', 'unimpressed', 'milestone']) for (const dir of [-1, 1]) {
+      const lean = mood === 'braced' ? 1 : mood === 'nervous' ? 0.83 : 0.5, step = () => { s.pip.eye = dir; s.pip.update(1 / 60, 0, 0, lean, dir, mood === 'watching'); };
+      s.pip.left = 0; s.pip.start('idle'); s.pip.hush = 99; for (let i = 0; i < 60; i++) step();
+      s.pip.mood(mood, 9000);
+      let gap = 1e3; for (let i = 0; i < 230; i++) { step(); const m = new DOMMatrix(img.style.transform); for (const p of body) { const q = m.transformPoint(p), y = q.y + size * 0.85; if (y < s.pip.ledge && y > words.top && y < words.bottom) gap = Math.min(gap, q.x + size * 0.54 - words.right); } }
+      slack['her to her words'] = Math.min(slack['her to her words'], gap);
+      if (gap < 3) out.push(`speech: ${mood}, leaning ${dir < 0 ? 'left' : 'right'}, she comes within ${gap.toFixed(1)} px of her own card`);
     }
     const next = box('.next'), shelf = box('.ledge'), lean = box('.lean'); slack['over her head'] = shelf.top - next.bottom - 0.667 * s.pip.size;
     if (slack['over her head'] < 6 || lean.top < shelf.bottom + 3 || lean.bottom > innerHeight - 40) out.push(`her place: ${slack['over her head'].toFixed(1)} px over her head, card ${next.height.toFixed(0)} px, meter ${lean.top.toFixed(0)} to ${lean.bottom.toFixed(0)}`);

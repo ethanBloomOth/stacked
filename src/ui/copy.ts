@@ -19,7 +19,7 @@ export const PERCH = ['Machine’s free.\nYou’re not busy.', 'I’ll move. Eve
 // During a run she talks in the gap between the strikes and her ledge: two rows at most, and none wider than 6.3em.
 export const OPEN = ['Pads first,\npanic later.', 'Go on then.', 'Take a pad.\nStack a pad.', 'Let’s make\na mess.', 'Big day\nfor cotton.', 'Wash your\nhands.'];
 export const STREAK = [
-  'Five clean.\nShow off.',
+  'Spotless.\nShow off.',
   'Neat freak.',
   'Look at you\ngo, diva.',
   'Did you\nmeasure that?',
