@@ -132,7 +132,7 @@ export class Hud {
   }
   /** Called every frame with a function from centimetres to screen y. Rules the left edge and marks the record. */
   world(yOf: (cm: number) => number): void {
-    const zero = yOf(0), pitch = zero - yOf(10), first = Math.max(1, Math.ceil((zero - this.H) / pitch)), low = this.H - this.bottom - 106 - 110 * Math.max(0, this.inOpacity);
+    const zero = yOf(0), pitch = zero - yOf(10), first = Math.max(1, Math.ceil((zero - this.H) / pitch)), low = this.H - this.bottom - 106 - (this.H < 700 ? 16 : 110) * Math.min(1, Math.max(0, this.inOpacity) * 5);
     // The record's line is wholly there or wholly not, with a little slack so it cannot flicker, and the figure it would strike out steps aside.
     const record = this.bestCm ? yOf(this.bestCm) : -1e3, slack = this.bestSeen ? 0 : 8, lit = record - this.floor > 14 + slack && this.H - record > 14 + slack;
     for (let k = 0; k < TICKS; k++) {

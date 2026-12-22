@@ -1,23 +1,26 @@
 import * as THREE from 'three';
 import { BASE } from '../sim/params';
+import type { Piece } from '../sim/world';
 import { FRONT } from './fx';
 import type { Stage } from './stage';
 
 /** CSS pixels, measured from the bottom left like a thumb would. */
 export interface Rect { left: number; bottom: number; width: number; height: number }
 const SPAN = 3.45, SEE = 1.3, FOV = 24, YAW = 0.3, PITCH = 0.12, RADIUS = 8, EVERY = 1 / 31;
+const LEAVE = -30, BACK = 60, SURE = 0.4;        // CSS px the machine's top stands above the bottom edge when the window opens, and when it may close, and the seconds it must stay up there first
+const FAINT = 0.25, AIR = 6, HOLD = 1.5;         // how much of it is left while a tier is behind it, how near counts, CSS px, and the seconds it stays back after, so a falling piece going past cannot blink it
 
 /** A small window onto the foundation, once it has scrolled away. The bottom of the stack is still what kills you. */
 export class Inset {
   /** 0 to 1. The DOM frame should wear the same opacity. */
   alpha = 0;
-  /** True from the moment the machine's top has sunk to the bottom edge of the screen. Whoever was standing on it can stand on this. */
+  /** True once the machine's top is well below the bottom of the screen, until it is back for good. Judged by what the camera shows, so a wobble in the stack cannot blink it. */
   open = false;
   private cam = new THREE.PerspectiveCamera(FOV, 1, 1, 60);
   private target = new THREE.WebGLRenderTarget(1, 1, { samples: 4, stencilBuffer: false });
   private u = { map: { value: this.target.texture }, box: { value: new THREE.Vector4() }, size: { value: new THREE.Vector3() }, a: { value: 0 } };
   private quad: THREE.Mesh;
-  private wait = 0;
+  private wait = 0; private back = 0; private near = 0;
   private spot = new THREE.Vector3();
 
   constructor(stage: Stage) {
@@ -35,15 +38,23 @@ export class Inset {
     this.quad.frustumCulled = false; this.quad.renderOrder = 30; this.quad.layers.set(FRONT); this.quad.visible = false;
     stage.scene.add(this.quad);
   }
-  /** The default window: 88 by 112, bottom left, clear of the home indicator. */
-  static rect(): Rect { return { left: 14, bottom: 96 + (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sb')) || 0), width: 88, height: 112 }; }
+  /** Lower left, clear of the home indicator. On a short phone it is smaller and lower, so the top three tiers are always above it. The hairline round it goes to the same place. */
+  static rect(): Rect {
+    const safe = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sb')) || 0, short = innerHeight < 700;
+    const r = { left: 14, bottom: safe + (short ? 20 : 96), width: short ? 72 : 88, height: short ? 92 : 112 }, line = document.querySelector<HTMLElement>('.hud .inset');
+    if (line) for (const k of ['left', 'bottom', 'width', 'height'] as const) line.style[k] = `${r[k]}px`;
+    return r;
+  }
 
-  /** Call after the main render, so the shadow map is already done and is only read here. */
-  render(stage: Stage, rect: Rect, topY: number, dt: number): void {
-    // Measured where Pip stands: she leaves with her feet still showing, and only goes back once there is room for her.
-    const y = this.spot.set(BASE.halfWidth - 0.05, 0, -0.4).project(stage.camera).y * stage.height / 2, gone = this.open = topY > 2 && y < (this.open ? 70 : 22) - stage.height / 2;
-    this.alpha += ((gone ? 1 : 0) - this.alpha) * (1 - Math.exp(-dt * (gone ? 5 : 9)));
-    if (!gone && this.alpha < 0.01) { this.alpha = 0; this.quad.visible = false; this.wait = 0; return; }
+  /** Call after the main render, so the shadow map is already done and is only read here. It steps back while any of `pieces` is behind it. */
+  render(stage: Stage, rect: Rect, _top: number, dt: number, pieces: readonly Piece[] = []): void {
+    const up = (this.spot.set(BASE.halfWidth - 0.05, 0, -0.4).project(stage.camera).y + 1) * stage.height / 2;
+    this.back = this.open && up > BACK ? this.back + dt : 0;
+    if (up < LEAVE) this.open = true; else if (this.back > SURE) this.open = false;
+    if (this.open && this.behind(stage, rect, pieces)) this.near = HOLD; else if (!this.back) this.near = Math.max(0, this.near - dt);      // on its way out it does not come forward again first
+    const to = !this.open ? 0 : this.near ? FAINT : 1;
+    this.alpha += (to - this.alpha) * (1 - Math.exp(-dt * (to ? 5 : 9)));
+    if (!to && this.alpha < 0.01) { this.alpha = 0; this.quad.visible = false; this.wait = 0; return; }
     const r = stage.pixelRatio, w = Math.round(rect.width * r), h = Math.round(rect.height * r);
     this.u.a.value = this.alpha; this.quad.visible = true;
     this.u.size.value.set(w / 2, h / 2, RADIUS * r);
@@ -51,6 +62,18 @@ export class Inset {
     if ((this.wait -= dt) > 0) return;
     this.wait = EVERY;
     this.draw(stage, w, h);
+  }
+  /** Is any piece drawn where the window is? */
+  private behind(stage: Stage, rect: Rect, pieces: readonly Piece[]): boolean {
+    const v = this.spot, right = rect.left + rect.width + AIR, high = rect.bottom + rect.height + AIR;
+    for (const p of pieces) {
+      // How far it reaches to the left, whichever way it is turned. A pad on its side still has its wings.
+      const q = p.rot, along = Math.abs(1 - 2 * (q.y * q.y + q.z * q.z)), wide = p.kind === 'pad' ? 0.81 + 0.39 * along : p.spec.reach * along + 0.07;
+      v.set(p.pos.x - wide, p.pos.y, p.pos.z).project(stage.camera);
+      const y = ((v.y + 1) / 2) * stage.height;
+      if (((v.x + 1) / 2) * stage.width < right && y > rect.bottom - AIR && y < high) return true;
+    }
+    return false;
   }
   /** Run once while loading so the target exists before it is needed. */
   warm(stage: Stage): void { this.draw(stage, 88, 112); }

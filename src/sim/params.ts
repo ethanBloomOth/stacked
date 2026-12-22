@@ -12,7 +12,9 @@ export const PHYS = {
   // rocks as it lands. Much lower and heavy stacks press into each other, because overlap is pushed out at 3 times this a second.
   lengthUnit: 0.2,
   allowedError: 0.0005,              // this and prediction are in world units, whatever lengthUnit is
-  prediction: 0.005,
+  // How near counts as touching. Never less than the 0.05 of lengthUnit above. The engine goes by the gap it last measured, so at half that, an end
+  // of a pad measured 0.65 mm up came down to rest with nothing holding it, looked level, and threw the next column set down there.
+  prediction: 0.01,
   ccdSubsteps: 2,
   softCcd: 0.12,                     // pads and liners look ahead one tick of fall, so thin wings are met before they are inside anything
   skin: 0,
@@ -38,6 +40,7 @@ export const RULES = {
   noticeSec: 1.2,                    // the first of the two warnings must be at least this old when the fall starts
   thetaRef: 9,                       // degrees of spare tilt that count as completely safe
   alarmOn: 0.62, alarmOff: 0.48,     // first warning
+  lying: 0.55, rolling: 1.5,         // the most a tampon lying still on top can read, and the spin, in radians a second (a centimetre a second), at which it is no longer still
   criticalOn: 0.84, criticalOff: 0.7,// second warning
   alarmHold: 0.7,                    // seconds the stack must be calm before an alarm clears
   alarmGap: 5,                       // and the least time before the same alarm may ring again
