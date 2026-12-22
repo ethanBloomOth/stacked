@@ -152,7 +152,7 @@ export async function start(loader: Loader): Promise<void> {
         fx.bonus(e.piece); hud.height(sim.scoreCm); hud.bonus(e.cm); pip.mood('delighted', 1800); break;
       case 'height': hud.height(e.cm); if (!told && best > 0 && e.cm > best) { told = true; hud.say(pick(copy.RECORD)); pip.mood('delighted', 1800); } break;
       case 'alarm': if (e.level === 2) { audio.alarm(); buzz([20, 40, 20]); pip.mood('braced', 1600); hud.say(pick(copy.CRITICAL)); } else { buzz(12); pip.mood('nervous', 1600); pip.mutter(pick(copy.NERVOUS)); } break;
-      case 'strike': audio.strike(e.strikes); hud.strikes(e.strikes); fx.strike(e.piece?.pos.x ?? sim.balance.dir); rig.rattle(0.7); buzz([30, 50, 30]); pip.mood('unimpressed', 1800); hud.say(pick(copy.STRIKE[Math.min(2, e.strikes - 1)]!), 2200); break;
+      case 'strike': audio.strike(e.strikes); hud.strikes(e.strikes); fx.strike(e.piece?.pos.x ?? sim.balance.dir, e.strikes); rig.rattle(0.7); buzz([30, 50, 30]); pip.mood('unimpressed', 1800); hud.say(pick(copy.STRIKE[Math.min(2, e.strikes - 1)]!), 2200); break;
       case 'milestone': big = clock + 2.6; audio.milestone(); audio.altitude(1); fx.milestone(sim.best); rig.lift(); pip.mood('milestone', 2600); hud.say(pick(copy.MILESTONE), 2600); break;
       case 'collapse': rig.rattle(1); break;
       case 'over': {

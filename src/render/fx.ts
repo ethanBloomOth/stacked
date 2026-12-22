@@ -194,11 +194,12 @@ export class Fx {
     for (let i = 0; i < 16; i++) this.put(MOTE, LIME, p.pos.x + spread(hero ? 0.2 : 0.95), y + R() * 0.6, spread(0.5), spread(0.25), 1 + R() * 1.6, spread(0.2), 0.8 + R() * 0.8, 0.012 + R() * 0.014, R() * 0.35, -0.2, 1.4, 0.1);
   }
   /** `x` only says which side it went. The mark is made where the player is looking. */
-  strike(x: number): void {
+  strike(x: number, n: number): void {
+    const tone = n < 3 ? WHITE : RED;                    // red is the last warning's alone
     const s = x < 0 ? -1 : 1, top = this.topY, px = s * 1.36, py = top < 2.6 ? 0.3 + top * 0.45 : top - 0.95;
-    this.put(CRACK, RED, px, py + 0.05, 0.4, 0, 0, 0, 0.6, 1.05, 0, 0, 1, 0, s * 0.3);
-    this.put(CRACK, RED, px, py - 0.1, 0.4, 0, 0, 0, 0.42, 0.55, 0.04, 0, 1, 0, s * -0.75);
-    for (let i = 0; i < 46; i++) this.spark(RED, px, py + spread(0.35), 0.3 + spread(0.3), s * (0.6 + R() * R() * 8), -1.4 + R() * 6, spread(1.6), 0.4 + R() * 0.55, 0.0045 + R() * 0.007, R() * 0.04, 11);
+    this.put(CRACK, tone, px, py + 0.05, 0.4, 0, 0, 0, 0.6, 1.05, 0, 0, 1, 0, s * 0.3);
+    this.put(CRACK, tone, px, py - 0.1, 0.4, 0, 0, 0, 0.42, 0.55, 0.04, 0, 1, 0, s * -0.75);
+    for (let i = 0; i < 46; i++) this.spark(tone, px, py + spread(0.35), 0.3 + spread(0.3), s * (0.6 + R() * R() * 8), -1.4 + R() * 6, spread(1.6), 0.4 + R() * 0.55, 0.0045 + R() * 0.007, R() * 0.04, 11);
   }
   /** Over the top of the wall and into the open. */
   milestone(y: number): void {
