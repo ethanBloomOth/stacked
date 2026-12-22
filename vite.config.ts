@@ -45,7 +45,7 @@ function gameBytes(): Plugin {
 
 export default defineConfig({
   plugins: [rapierGlue(), byteSizes(), gameBytes()],
-  optimizeDeps: { exclude: ['@dimforge/rapier3d'] },
+  optimizeDeps: { exclude: ['@dimforge/rapier3d', '@dimforge/rapier3d-simd'] },
   build: {
     target: ['es2022', 'safari16'],
     sourcemap: false,

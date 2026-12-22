@@ -163,7 +163,7 @@ export class StackSim {
     if (!h || !this.canDrop) return false;
     const { R, P } = this, spec = SPECS[h.kind], id = this.pieces.length;
     const body = this.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(h.x, h.y, 0).setRotation(h.rot).setLinvel(0, -0.8, 0)
-      .enabledTranslations(true, true, false).setCcdEnabled(true).setSoftCcdPrediction(P.softCcd).setCanSleep(false).setLinearDamping(P.linearDamping).setAngularDamping(P.angularDamping));
+      .enabledTranslations(true, true, false).setCcdEnabled(true).setSoftCcdPrediction(h.kind === 'tampon' ? 0 : P.softCcd).setCanSleep(false).setLinearDamping(P.linearDamping).setAngularDamping(P.angularDamping));
     const colliders = this.solid(body, spec, partsOf(spec, h.pose), id);
     const pos = { x: h.x, y: h.y, z: 0 };
     const piece: Piece = { id, kind: h.kind, spec, pose: h.pose, body, colliders, pos, rot: h.rot, prevPos: pos, prevRot: h.rot, landed: false, lost: false, loose: false, supported: false, droppedAt: this.tick, landedAt: 0, order: ++this.order, top: h.y, hero: false, interlocked: false, restX: 0, restY: 0, restTurn: 0 };

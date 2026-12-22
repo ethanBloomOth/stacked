@@ -1,7 +1,5 @@
 import * as RAPIER from '@dimforge/rapier3d';
-import wasmUrl from '@dimforge/rapier3d/rapier_wasm3d_bg.wasm?url';
-import wasmBytes from '@dimforge/rapier3d/rapier_wasm3d_bg.wasm?bytes';
-import { instantiateRapier } from './sim/rapier-glue';
+import { chooseEngine, instantiateRapier } from './sim/rapier-glue';
 import { StackSim, type Rapier, type SimEvent } from './sim/world';
 import { BASE, CM, RULES } from './sim/params';
 import { SPECS } from './sim/pieces';
@@ -26,15 +24,16 @@ const buzz = (p: number | number[]): void => { try { navigator.vibrate?.(p); } c
 
 export async function start(loader: Loader): Promise<void> {
   const app = document.getElementById('app')!;
+  const engine = chooseEngine();
   // Register all work first, so the bar's total is fixed before it moves.
-  const wasm = loader.task(wasmBytes), physics = loader.task(Math.round(wasmBytes * 0.12)), sound = loader.task(160_000), warm = loader.task(220_000);
+  const wasm = loader.task(engine.bytes), physics = loader.task(Math.round(engine.bytes * 0.12)), sound = loader.task(160_000), warm = loader.task(220_000);
   const loadProducts = Products.prepare(loader), loadRoom = Room.prepare(loader);
 
   const stage = new Stage(app);
   const audio = new Sound();
   const [products, room] = await Promise.all([
     loadProducts(), loadRoom(),
-    loader.fetch(wasmUrl, wasm).then((b) => instantiateRapier(b)).then(() => loader.finish(physics)),
+    loader.fetch(engine.url, wasm).then((b) => instantiateRapier(b)).then(() => loader.finish(physics)),
   ]);
   const jobs = audio.jobs();
   for (let i = 0; i < jobs.length; i++) { jobs[i]!(); loader.advance(sound, (sound.bytes * (i + 1)) / jobs.length); if (i % 6 === 5) await frame(); }

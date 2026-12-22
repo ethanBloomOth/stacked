@@ -18,7 +18,8 @@ registerHooks({
     return url.includes('@dimforge/rapier3d') && url.endsWith('.js') ? { ...r, format: 'module' } : r;
   },
 });
-const dir = new URL('../../node_modules/@dimforge/rapier3d/', import.meta.url);
+// RAPIER=<folder> compares another build of the engine against the one that ships.
+const dir = process.env.RAPIER ? new URL(`file://${process.env.RAPIER}/`) : new URL('../../node_modules/@dimforge/rapier3d-simd/', import.meta.url);
 const bg = await import(new URL('rapier_wasm3d_bg.js', dir).href);
 const { instance } = await WebAssembly.instantiate(readFileSync(fileURLToPath(new URL('rapier_wasm3d_bg.wasm', dir))), { './rapier_wasm3d_bg.js': bg });
 const mod = await import(new URL('rapier.js', dir).href);

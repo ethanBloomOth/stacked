@@ -4,13 +4,13 @@ export const PHYS = {
   gravity: -18,
   hz: 120,
   solverIterations: 4,
-  pgsIterations: 12,                 // many cheap passes, so an impact is shared evenly down a tall column
-  contactHz: 240,                    // how stiff a touch is. Any softer and fifty loaded contacts add up until the stack slowly buckles
+  pgsIterations: 16,                 // many cheap passes, so an impact is shared evenly down a tall column
+  contactHz: 60,                     // how stiff a touch is. Softer and tall stacks buckle, stiffer and a tampon's foot chatters as it lands
   allowedError: 0.0005,
-  prediction: 0.01,
+  prediction: 0.005,
   ccdSubsteps: 2,
-  softCcd: 0.12,                     // look ahead one tick of fall, so thin wings are met before they are inside anything
-  skin: 0.004,
+  softCcd: 0.12,                     // pads and liners look ahead one tick of fall, so thin wings are met before they are inside anything
+  skin: 0,
   linearDamping: 0.06,
   angularDamping: 3,
   sleepAfter: 0.5,                   // seconds. The whole stack may rest only if, over that long,

@@ -1,4 +1,4 @@
-// Guards friction under the depth lock every piece plays with. Rapier 0.20 and 0.21 lose friction when rotation is locked too.
+// Guards friction under the depth lock every piece plays with. Rapier 0.20 and 0.21 lose friction if x and y rotation are locked as well, so never add those locks.
 import { R, VERSION } from './rapier';
 let ok = true;
 for (const [deg, holds] of [[2, true], [20, true], [36, true], [42, false]] as const) {

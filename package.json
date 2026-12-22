@@ -11,7 +11,8 @@
     "check:physics": "tsx scripts/lab/friction.ts && tsx scripts/lab/check.ts"
   },
   "dependencies": {
-    "@dimforge/rapier3d": "0.19.3",
+    "@dimforge/rapier3d": "0.21.0",
+    "@dimforge/rapier3d-simd": "0.21.0",
     "qrcode-generator": "^2.0.4",
     "three": "^0.188.0"
   },
