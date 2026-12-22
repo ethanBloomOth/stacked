@@ -3,10 +3,9 @@ import { rng } from '../sim/director';
 import { buildFloor, buildWall } from './room/bathroom';
 import { buildMachine } from './room/machine';
 import { buildMotes, buildSky, buildTiles } from './room/open';
-import { buildEnvironment, cleanShadows, clocks, cloudTexture, FILL, grainTexture, KEY, levelShadows } from './room/shared';
+import { buildEnvironment, cleanShadows, clocks, cloudTexture, FILL, grainTexture, KEY, LAMP, levelShadows } from './room/shared';
 
-const HALF_W = 2.5, HALF_H = 4.8, MAP_W = 768, MAP_H = 1536;   // what the shadow map covers, and its texels
-const TEXEL_X = (HALF_W * 2) / MAP_W, TEXEL_Y = (HALF_H * 2) / MAP_H;
+const MAP_W = 768, MAP_H = 1536, TEXEL_X = (LAMP.halfW * 2) / MAP_W, TEXEL_Y = (LAMP.halfH * 2) / MAP_H;   // the shadow map, and the size of its texels
 
 const DOWN = 2.8;                      // seconds from the wall letting go to the last of it settled
 
@@ -20,7 +19,6 @@ export class Room {
   /** A white bounce from the player's side. The room only gives back plum, so this leans a hair the other way and shaded white stays white. */
   private fill = new THREE.DirectionalLight(new THREE.Color(0.90, 1.0, 0.95), 0.92);
   private mending = false;
-  private right = new THREE.Vector3(); private up = new THREE.Vector3();
 
   static async prepare(wall: Photo): Promise<Room> {
     const photo = new THREE.Texture(), hang = async (url: string): Promise<void> => {
@@ -40,8 +38,7 @@ export class Room {
     this.key.castShadow = true;
     const s = this.key.shadow, c = s.camera;
     s.mapSize.set(MAP_W, MAP_H); s.bias = -0.0001; s.normalBias = 0.012; s.radius = 1.8;
-    c.left = -HALF_W; c.right = HALF_W; c.bottom = -HALF_H; c.top = HALF_H; c.near = 1; c.far = 26;
-    this.right.crossVectors(THREE.Object3D.DEFAULT_UP, KEY).normalize(); this.up.crossVectors(KEY, this.right);
+    c.left = -LAMP.halfW; c.right = LAMP.halfW; c.bottom = -LAMP.halfH; c.top = LAMP.halfH; c.near = LAMP.near; c.far = LAMP.far;
     this.group.add(this.key, this.key.target, this.fill, this.fill.target);
     this.aim(0);
   }
@@ -66,8 +63,8 @@ export class Room {
 
   /** The shadow camera only ever moves by whole texels of its own map, so shadow edges stay put while it climbs. */
   private aim(topY: number): void {
-    const t = this.key.target.position.set(0, topY - 1.9, -0.2), a = t.dot(this.right), b = t.dot(this.up);
-    t.addScaledVector(this.right, Math.round(a / TEXEL_X) * TEXEL_X - a).addScaledVector(this.up, Math.round(b / TEXEL_Y) * TEXEL_Y - b);
+    const t = this.key.target.position.set(0, topY - 1.9, -0.2), a = t.dot(LAMP.right), b = t.dot(LAMP.up);
+    t.addScaledVector(LAMP.right, Math.round(a / TEXEL_X) * TEXEL_X - a).addScaledVector(LAMP.up, Math.round(b / TEXEL_Y) * TEXEL_Y - b);
     this.key.position.copy(KEY).multiplyScalar(13).add(t);
     this.fill.target.position.copy(t); this.fill.position.copy(FILL).multiplyScalar(10).add(t);
   }
