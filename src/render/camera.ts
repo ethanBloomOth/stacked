@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { BASE, PHYS, RULES } from '../sim/params';
 import type { Piece } from '../sim/world';
 import { FRONT, HOIST } from './fx';
-import { letGo } from './room/shared';
+import { clocks, letGo, SCREEN } from './room/shared';
 import type { Stage } from './stage';
 
 export type Shot = 'title' | 'play' | 'fall';
@@ -49,6 +49,7 @@ const OPEN = 5.25;                       // world units across at the start of a
 const EYE = -2.8, CLEAR = 14;            // title: the camera's own height, about knee high, and the least air around the machine in CSS px
 const NEAR = 1.06, WIDE = 3.5;           // at that angle the nearest corner is drawn this much bigger, and the machine is this wide
 const TALL = BASE.height * NEAR, SIGHT = 9.65; // its height on screen, and how far above its foot the wall photo still covers the frame
+const GLASS = BASE.halfDepth - 0.06;     // how far in front of the middle of the room the machine's screen is
 const YAW = 0.37, PIP = 84, REACH = 28;  // its angle, and the CSS px Pip needs above the crown and to either side of her feet
 /** Where Pip stands on the title machine, in the room's own units. */
 export const PERCH = new THREE.Vector3(BASE.halfWidth - 0.11, -0.015, BASE.halfDepth - 0.03);
@@ -114,6 +115,10 @@ export class Rig {
     c.lookAt(this.look);
     c.fov = n.fov; c.far = dist + 40; c.near = Math.max(1, Math.min(9, dist - 14));
     c.updateProjectionMatrix();
+
+    // The lime in the machine's screen lies along the bottom of whatever part of it is in the picture, and rises there a moment after the view does.
+    const low = (n.y - this.crownAt(0, n, -1, GLASS * Math.cos(n.yaw)) - SCREEN.y) / (2 * SCREEN.halfH) + 0.5;
+    clocks.uLow.value += (THREE.MathUtils.clamp(low, 0, 1) - clocks.uLow.value) * ease(dt, 1.6);
   }
   /** The whole machine, foot to crown, standing in whatever room the words leave it. It drifts a hair so the screen is never dead. */
   private title(tall: number, still: number): void {
@@ -233,10 +238,10 @@ export class Rig {
   private spanAt(top: number): number { return OPEN + 1.05 * (1 - Math.exp(-top / 7.5)); }
   /** Where the readout ends, -1 to 1 up the screen. */
   private under(): number { return 1 - (2 * (this.foot + AIR)) / this.stage.height; }
-  /** Look height that puts world height `y` exactly `at` that far up the screen, perspective included. */
-  private crownAt(y: number, p: Pose, at: number): number {
+  /** Look height that puts world height `y`, that far in `front` of the middle, exactly `at` that far up the screen, perspective included. */
+  private crownAt(y: number, p: Pose, at: number, front = 0): number {
     const t = at * Math.tan((p.fov * Math.PI) / 360), dist = p.w / (2 * Math.tan((p.fov * Math.PI) / 360) * this.stage.camera.aspect);
-    return y - (t * dist) / (Math.cos(p.pitch) + t * Math.sin(p.pitch));
+    return y - (t * dist + front * (Math.sin(p.pitch) - t * Math.cos(p.pitch))) / (Math.cos(p.pitch) + t * Math.sin(p.pitch));
   }
   /** A landing. 1 is a pad from full height; the frame dips with the stack and comes back, always by less than the cotton does. */
   thump(v: number): void { this.kick.v += v * 0.8; }
