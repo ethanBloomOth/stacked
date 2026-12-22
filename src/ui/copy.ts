@@ -16,58 +16,58 @@ export const START = { head: 'How high\ncan you\nget?', go: 'Stack it' };
 export const HOW: ReadonlyArray<readonly [string, string]> = [['Drag', 'to line it up.'], ['Double tap', 'to turn it.'], ['Let go', 'to drop it.']];
 export const PERCH = ['Machine’s free.\nYou’re not busy.', 'I’ll move. Eventually.', 'You going to\npress it or what?', 'It’s on the house.\nI’m on the machine.'];
 
-// During a run she talks in the gap between the stack and the edge of the phone: three rows at most, and none wider than 4.8em.
-export const OPEN = ['Pads first,\npanic later.', 'Go on\nthen.', 'Take what\nyou need.\nStack it.', 'Let’s make\na mess.', 'Big day\nfor cotton.', 'Wash your\nhands.'];
+// During a run she talks in the gap between the strikes and her ledge: two rows at most, and none wider than 6.3em.
+export const OPEN = ['Pads first,\npanic later.', 'Go on then.', 'Take a pad.\nStack a pad.', 'Let’s make\na mess.', 'Big day\nfor cotton.', 'Wash your\nhands.'];
 export const STREAK = [
   'Five clean.\nShow off.',
-  'Neat\nfreak.',
-  'Look at\nyou go,\ndiva.',
-  'Did you\nmeasure\nthat?',
-  'Not one\nwobble.\nRude.',
+  'Neat freak.',
+  'Look at you\ngo, diva.',
+  'Did you\nmeasure that?',
+  'Not one\nwobble. Rude.',
   'Tidy.\nToo tidy.',
   'Stop it.\nNo, don’t.',
-  'You’ve\ndone this\nbefore.',
-  'Who\ntaught you\nthat?',
+  'You’ve done\nthis before.',
+  'Who taught\nyou that?',
   'Smug\nsuits you.',
 ];
 export const HERO = [
   'Standing\novation.',
-  'Bold.\nUpright.\nCorrect.',
+  'Bold. Upright.\nCorrect.',
   'Structural.\nIconic.',
-  'The girls\nthat get it,\nget it.',
+  'The girls that\nget it, get it.',
   'Posture,\ndarling.',
-  'Upright.\nIn this\neconomy.',
-  'She’s\nholding up\neveryone.',
-  'Two extra.\nOn the\nhouse.',
+  'Upright. In\nthis economy.',
+  'She’s holding\nup everyone.',
+  'Two extra.\nOn the house.',
 ];
 /** The lime pill says "New best" at the same moment, here and on the end screen. She never repeats it. */
-export const RECORD = ['A record.\nObviously.', 'Higher\nthan ever,\ndiva.', 'Old you\nis furious.', 'Best yet.\nTake it\npersonally.'];
+export const RECORD = ['A record.\nObviously.', 'Higher than\never, diva.', 'Old you\nis furious.', 'Best yet. Take\nit personally.'];
 export const NERVOUS = [
-  'Bit of\na lean.',
+  'Bit of a lean.',
   'It’s fine.\nIt’s fine.',
   'Is it meant\nto do that?',
   'I’m not\ntouching it.',
   'She’s had\na few.',
-  'Someone\nhold its\nhand.',
+  'Someone hold\nits hand.',
   'That’s a lot\nof attitude.',
-  'I felt\nthat.',
+  'I felt that.',
 ];
 export const CRITICAL = [
-  'Nobody\nflush.',
-  'Diva.\nDiva.\nDiva.',
+  'Nobody flush.',
+  'Diva. Diva.\nDiva.',
   'Can’t look.\nLooking.',
-  'Don’t\nsneeze.',
-  'It’s\ngoing.',
+  'Don’t sneeze.',
+  'It’s going.',
   'Nobody\nbreathe.',
   'Hold me.',
-  'Everyone\nback away\nslowly.',
+  'Everyone back\naway slowly.',
 ];
 export const STRIKE = [
-  ['That’s\none.', 'One down.\nLiterally.', 'Five\nsecond\nrule.', 'The floor\nhas one\nnow.'],
-  ['Two.\nOne more\nand bye.', 'Two.\nEarrings\nare off.', 'Two gone.\nLast one,\ndiva.'],
-  ['That’s\nthree.', 'Three.\nFetch\na mop.', 'Three.\nEveryone\nout.'],
+  ['That’s one.', 'One down.\nLiterally.', 'Five second\nrule.', 'The floor\nhas one now.'],
+  ['Two. One more\nand bye.', 'Two.\nEarrings off.', 'Two gone.\nLast one, diva.'],
+  ['That’s three.', 'Three.\nFetch a mop.', 'Three.\nEveryone out.'],
 ];
-export const MILESTONE = ['Bye,\nbathroom.', 'No more\ntiles.', 'No walls.\nNo rules.'];
+export const MILESTONE = ['Bye,\nbathroom.', 'No more tiles.', 'No walls.\nNo rules.'];
 
 export const STAT = { count: '3 in 5', rest: 'Australian women use\nmakeshift solutions.' };
 export const END = {

@@ -1,8 +1,8 @@
 // Reads every line of copy back off the screen, in its real place, on every width of phone, and names any row that breaks
 // where nobody broke it or runs past its margin. On the title it also runs Pip's whole idle and names any headline that comes within
 // 8 px of her or the machine: the sizes shorter than 1.75 are phones with a browser's bars showing. The third figure is that phone's
-// own pixel density, because she may be drawn bigger where the pixels are coarser. What she says during a run has to fit beside the
-// stack, whose widest pad reaches 75.5% of the way across, and under the lean meter. usage: lines.mjs [engine]   Needs a VITE_LAB build at $URL.
+// own pixel density, because she may be drawn bigger where the pixels are coarser. What she says during a run has to fit between
+// the third strike and her, under a two figure number and above whatever is in the hand. usage: lines.mjs [engine]   Needs a VITE_LAB build at $URL.
 import * as copy from '../../src/ui/copy.ts';
 import { hang } from '../../src/ui/type.ts';
 import { DEVICES, open } from './browser.mjs';
@@ -51,13 +51,18 @@ for (const [width, height, deviceScaleFactor] of SIZES) {
     document.querySelectorAll('.how p').forEach((p, i) => check('how', p, how[i].join(' '), document.querySelector('.title .sound').getBoundingClientRect().left - 8));
     const talk = (where, l) => { s.pip.say(l, 9000); const card = document.querySelector('.say'); for (const a of card.getAnimations()) a.cancel(); check(where, card, l, card.getBoundingClientRect().right - parseFloat(getComputedStyle(card).paddingRight) + 1); s.pip.update(1 / 60, s.pip.ax, s.pip.ay, 0, 0); return card.getBoundingClientRect(); };
     for (const l of perch) { const b = talk('perch', l); if (b.left < 14 || b.right > innerWidth - 14) out.push(`perch: ${l} runs off the side`); }
-    s.pip.seat(true); for (let i = 0; i < 90; i++) s.pip.update(1 / 60, 0, 0, 0, 0);
-    slack['beside the stack'] = slack['under the meter'] = 1e3;
+    s.hud.show(true); for (let i = 0; i < 90; i++) s.pip.update(1 / 60, 0, 0, 0, 0);
+    s.hud.show(true); s.hud.height(188); s.hud.strikes(3); for (let i = 0; i < 200; i++) s.hud.update(1 / 60);
+    document.getAnimations().forEach((a) => a.finish?.());
+    const box = (q) => document.querySelector(q).getBoundingClientRect(), strike = box('.mark:last-child'), base = s.hud.foot - 47;
+    slack['past the strikes'] = slack['under the number'] = slack['over the hand'] = 1e3;
     for (const l of speech) {
-      const b = talk('speech', l), side = b.left - innerWidth * 0.755, over = b.top - innerHeight * 0.75;
-      slack['beside the stack'] = Math.min(slack['beside the stack'], side); slack['under the meter'] = Math.min(slack['under the meter'], over);
-      if (side < -1 || over < -1 || b.right > innerWidth - 4) out.push(`speech: ${l.replaceAll('\n', ' / ')} is ${side.toFixed(1)} px clear of the stack and ${over.toFixed(1)} px under the meter`);
+      const b = talk('speech', l), side = b.left - strike.right, under = b.top - base, over = s.hud.foot + 8 - b.bottom;
+      for (const [k, v] of [['past the strikes', side], ['under the number', under], ['over the hand', over]]) slack[k] = Math.min(slack[k], v);
+      if (side < 5 || under < 3 || over < 2 || l.split('\n').length > 2) out.push(`speech: ${l.replaceAll('\n', ' / ')} is ${side.toFixed(1)} px past the strikes, ${under.toFixed(1)} px under the number and ${over.toFixed(1)} px over the hand`);
     }
+    const next = box('.next'), shelf = box('.ledge'), lean = box('.lean'); slack['over her head'] = shelf.top - next.bottom - 0.667 * s.pip.size;
+    if (slack['over her head'] < 6 || lean.top < shelf.bottom + 3 || lean.bottom > innerHeight - 40) out.push(`her place: ${slack['over her head'].toFixed(1)} px over her head, card ${next.height.toFixed(0)} px, meter ${lean.top.toFixed(0)} to ${lean.bottom.toFixed(0)}`);
     const page = new DOMParser().parseFromString(await (await fetch('/')).text(), 'text/html'), b = document.importNode(page.getElementById('boot'), true);
     document.body.append(b);
     for (const [want, html] of boot) { b.querySelector('#boot-line').innerHTML = html; check('loading', b.querySelector('#boot-line'), want, edge); }

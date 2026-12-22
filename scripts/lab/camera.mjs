@@ -100,6 +100,9 @@ for (const device of devices) {
       const at = (q) => [...document.querySelectorAll(q)].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }).filter((b) => b[2] > b[0]);
       const hit = (a, b) => Math.min(a[2], b[2]) - Math.max(a[0], b[0]) > 0 && Math.min(a[3], b[3]) - Math.max(a[1], b[1]) > 0 ? Math.min(Math.min(a[2], b[2]) - Math.max(a[0], b[0]), Math.min(a[3], b[3]) - Math.max(a[1], b[1])) : 0;
       const note = (what, by, where) => { if (by > 0.5 && by > (out.get(what)?.[0] ?? 0)) out.set(what, [+by.toFixed(1), where]); };
+      // Pip on her ledge with the longest thing she ever says. Her picture is mostly air: she is the middle 54% of it by 67% above her feet.
+      S.pip.say('Everyone back\naway slowly.', 1e6);
+      const pip = () => { const p = S.pip, w = p.size * 0.27; return [[p.x - w, p.y - p.size * 0.667, p.x + w, p.y]]; };
       let seen = 0;
       for (const [kind, poses] of [['pad', 2], ['liner', 2], ['tampon', 3]]) for (let pose = 0; pose < poses; pose++) {
         Object.assign(s.held, { kind, pose }); s.held.rot = s.orient(s.held);
@@ -109,7 +112,7 @@ for (const device of devices) {
           const read = at('.num .digits>span').concat(at('.marks'), at('.under .cm')), card = at('.next'), lean = at('.lean'), figs = [...document.querySelectorAll('.tick')].filter((e) => Number(e.style.opacity) > 0.02).map((e) => { const r = e.lastElementChild.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; });
           for (const [who, b] of [['held', l.held], ['outline', ghost]]) if (b) {
             note(`${who} off screen`, Math.max(-b[0], b[2] - W, -b[1], b[3] - H), name);
-            for (const [what, list] of [['readout', read], ['next card', card], ['lean meter', lean], ['ruler', figs]]) for (const c of list) note(`${who} on ${what}`, hit(b, c), name);
+            for (const [what, list] of [['readout', read], ['next card', card], ['lean meter', lean], ['ruler', figs], ['Pip', pip()], ['ledge', at('.ledge')], ['her words', at('.say.on')]]) for (const c of list) note(`${who} on ${what}`, hit(b, c), name);
           }
           const tops = [...new Set(s.pieces.filter((p) => p.kind === 'pad').map((p) => Math.round(p.pos.y * 4)))].sort((a, b) => b - a).slice(0, 3), win = S.inset.alpha > 0.3 ? [14, H - parseFloat(document.querySelector('.hud .inset').style.bottom || 96) - document.querySelector('.hud .inset').offsetHeight, 14 + document.querySelector('.hud .inset').offsetWidth, H] : null;
           for (const p of s.pieces) if (p.kind === 'pad' && tops.includes(Math.round(p.pos.y * 4))) { const b = box('pad', p.pos, turned.set(p.rot.x, p.rot.y, p.rot.z, p.rot.w)); note('top three tiers off screen', Math.max(-b[0], b[2] - W, b[3] - H), name); if (win) note('top three tiers behind the window', hit(b, win), name); }

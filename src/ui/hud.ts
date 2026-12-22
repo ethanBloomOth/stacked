@@ -4,8 +4,9 @@ import { play, reduced } from './motion';
 
 const SEGMENTS = 21, DANGER = 13, HOT = 0.62, CRITICAL = 0.84;               // 13 / 21 is the 0.62 line
 const TICKS = 16;
-const MARGIN = 20, TOP = 13, CARD = 98, CARD_FOOT = 112;                     // where the number starts, and the room the next card takes, CSS px
+const MARGIN = 20, TOP = 13, CARD = 98, HANG = 16;                           // where the number starts, and the room the next card takes, CSS px
 const UNDER = 20, ROW = 27;                                                  // the air under the number, and the row that hangs there
+const BESIDE = 155;                                                          // clear of the third strike, from the margin
 const CROSS = 'M12 8.6 17.9 2.7 21.3 6.1 15.4 12 21.3 17.9 17.9 21.3 12 15.4 6.1 21.3 2.7 17.9 8.6 12 2.7 6.1 6.1 2.7Z';
 const SHOCK = Array.from({ length: 8 }, (_, i) => { const a = ((i + 0.5) * Math.PI) / 4, c = Math.cos(a), s = Math.sin(a); return `M${12 + c * 15} ${12 + s * 15}L${12 + c * 24} ${12 + s * 24}`; }).join('');
 
@@ -17,7 +18,7 @@ export class Hud {
   /** Pictures of the pieces, supplied by the renderer. Until they exist the card stays empty. */
   thumbs: ((kind: Kind, pose: number) => string) | null = null;
   /** Whoever does the talking. */
-  voice: { say(line: string, ms?: number): void; seat(on: boolean): void } | null = null;
+  voice: { say(line: string, ms?: number, wait?: number): void; seat(on: boolean): void; ledge: number; roof: number; bump: ((px: number) => void) | null } | null = null;
   /** The lowest line of the readout, CSS px from the top, with the number at its biggest. Whatever is in the hand belongs below it. */
   foot = 0;
 
@@ -30,7 +31,7 @@ export class Hud {
 
   private W = 0; private H = 0; private top = 0; private bottom = 0; private size = 0; private meterHeight = 0;
   private scale = 1; private scaleTo = 1; private kick = 0; private vkick = 0; private awake = true;
-  private taken = 0; private lit = 0; private mood = 0; private danger = -1; private inOpacity = -1; private floor = 0; private rest = 0; private beside = 0; private hung = 0;
+  private taken = 0; private lit = 0; private mood = 0; private danger = -1; private inOpacity = -1; private floor = 0; private rest = 0; private beside = 0; private hung = 0; private ledge = 0; private roof = 0; private clear = 0;
   private bestCm = 0; private bestSeen: boolean | null = null; private beaten = false;
 
   constructor(host: HTMLElement) {
@@ -42,6 +43,7 @@ export class Hud {
       <div class="read"><div class="num"></div><span class="plus"></span>
         <div class="under"><span class="cm">cm</span><div class="marks">${`<svg class="mark" viewBox="0 0 24 24"><path class="shock" d="${SHOCK}"/><path class="x" d="${CROSS}"/></svg>`.repeat(3)}</div></div></div>
       <div class="next"><span>Next</span><div class="slot"><img alt=""><img alt=""></div></div>
+      <div class="ledge"></div>
       <div class="lean"><div class="col">${'<i></i>'.repeat(SEGMENTS)}</div><div class="dir"><b></b></div></div>
       <div class="edge"></div>`;
     const $ = <T extends Element = HTMLElement>(s: string): T => this.el.querySelector<T>(s)!;
@@ -64,9 +66,15 @@ export class Hud {
     // As wide as the row allows, until the readout and everything above it would take more than 28% of the screen from the stack.
     this.size = Math.floor(Math.min(this.room / widest(199), (this.H * 0.28 - this.top - TOP - UNDER - ROW) / BASELINE));
     this.num.style.fontSize = `${this.size}px`; this.foot = this.top + TOP + this.size * BASELINE + UNDER + ROW;
+    // Pip's ledge is level with the foot of the readout. The card over her head gives her what she needs, and on the shortest phones the ledge gives the rest.
+    const pip = Math.min(83, this.W * 0.22) * 0.667 + 9, tall = Math.max(60, Math.min(82, this.foot - this.top - HANG - pip));
+    this.roof = this.top + HANG + tall; this.ledge = Math.round(Math.max(this.foot, this.roof + pip));
+    this.el.style.setProperty('--next', `${tall.toFixed(1)}px`); this.el.style.setProperty('--ledge', `${this.ledge}px`); this.house();
     this.meterHeight = this.meter.offsetHeight;
     this.refit(); this.scale = this.scaleTo; this.awake = true;
   }
+  /** Tells Pip where she lives. */
+  private house(): void { if (this.voice) { this.voice.ledge = this.ledge; this.voice.roof = this.roof; this.voice.bump = (px) => { this.card.style.translate = px ? `0 ${(-px).toFixed(1)}px` : ''; }; } }
   /** From the margin to a clear gutter before the card. */
   private get room(): number { return this.W - MARGIN - CARD - 16; }
   /** Sized so the hundreds fit from the start: passing a metre makes the number bigger, never smaller. Only from 200 up does it give. */
@@ -81,7 +89,7 @@ export class Hud {
   bonus(cm: number): void {
     this.vkick += 3.4; this.awake = true;
     this.plus.textContent = `+${cm}`;
-    this.rest = lay(this.digits.value).width * this.size * this.scaleTo + 9; this.beside = 0; this.hung = 1;
+    this.rest = lay(this.digits.value).width * this.size * this.scaleTo + 9; this.beside = 0; this.hung = 1; this.clear = this.rest + MARGIN + 44 > this.W - CARD ? performance.now() + 1000 : 0;
     play(this.plus, [{ opacity: 0, transform: 'translateY(14px) scale(.6)' }, { opacity: 1, transform: 'translateY(-1px) scale(1.12)', offset: 0.16 }, { opacity: 1, transform: 'none', offset: 0.26 }, { opacity: 1, transform: 'none', offset: 0.7 }, { opacity: 0, transform: 'translate(-26px,0) scale(.7)' }], 1100, 'linear');
   }
   next(kind: Kind, pose: number): void {
@@ -119,7 +127,8 @@ export class Hud {
     const way = dir < 0 ? 'left' : 'right';
     if (this.dir.dataset.way !== way) this.dir.dataset.way = way;
   }
-  say(line: string, ms?: number): void { this.voice?.say(line, ms); }
+  /** She waits for a bonus that is hanging where her words go. */
+  say(line: string, ms?: number): void { this.voice?.say(line, ms, Math.max(0, this.clear - performance.now()) / 1000); }
 
   /** The hairline round the little view of the base. 0 when the base is still on screen. */
   inset(opacity: number): void {
@@ -146,7 +155,7 @@ export class Hud {
     if (lit !== this.bestSeen) { this.bestSeen = lit; this.line.style.opacity = lit ? '1' : '0'; }
     this.line.style.transform = `translateY(${record.toFixed(1)}px)`;
   }
-  show(on: boolean): void { this.el.classList.toggle('off', !on); this.voice?.seat(on); }
+  show(on: boolean): void { this.el.classList.toggle('off', !on); this.clear = 0; this.house(); this.voice?.seat(on); }
 
   update(dt: number): void {
     if (!this.awake) return;
@@ -159,11 +168,11 @@ export class Hud {
     this.num.style.transform = `translateY(${(foot - s * px * BASELINE).toFixed(2)}px) scale(${s.toFixed(4)})`;
     this.under.style.transform = `translateY(${(foot + UNDER).toFixed(2)}px)`;
     // The bonus rides the last figure, on the number's own baseline: pushed out at once by anything that widens the number,
-    // eased back in as it narrows. While that puts it under the card, it hangs clear of the card.
+    // eased back in as it narrows. While there is no room for it there, it hangs beside the strikes.
     const edge = this.digits.right * px * s + 9, ease = this.awake ? 1 - Math.exp(-dt * 22) : 1;
     this.beside += (edge - this.beside) * (edge > this.beside ? 1 : ease);
     this.hung += ((Math.max(this.beside, this.rest) + MARGIN + 44 > this.W - CARD ? 1 : 0) - this.hung) * ease;
-    this.plus.style.translate = `${this.beside.toFixed(2)}px ${(foot + this.hung * Math.max(0, CARD_FOOT - TOP + 27 - foot)).toFixed(2)}px`;
+    this.plus.style.translate = `${(this.beside + (BESIDE - this.beside) * this.hung).toFixed(2)}px ${(foot + this.hung * (UNDER + ROW - 3)).toFixed(2)}px`;
     this.floor = this.top + TOP + foot + UNDER + ROW + 11;
   }
   reset(): void { this.taken = 0; this.kick = this.vkick = 0; this.height(0); this.strikes(0); this.lean(0, 1); }

@@ -2,7 +2,7 @@ import * as RAPIER from '@dimforge/rapier3d';
 import { Quaternion } from 'three';
 import { chooseEngine, instantiateRapier } from './sim/rapier-glue';
 import { StackSim, type Held, type Piece, type Rapier, type SimEvent } from './sim/world';
-import { BASE, CM, RULES } from './sim/params';
+import { CM, RULES } from './sim/params';
 import { SPECS } from './sim/pieces';
 import type { Loader } from './boot/loader';
 import { Stage } from './render/stage';
@@ -252,8 +252,8 @@ export async function start(loader: Loader): Promise<void> {
     bonus += (sim.bonusCm - bonus) * Math.min(1, dt * 5);
     stage.render(); inset.render(stage, box, top, dt, sim.pieces);
     hud.world(yOf); hud.inset(mode === 'play' ? inset.alpha : 0);
-    // Pip stands on the machine's front corner until it sinks out of reach, and by the verdict once it is over.
-    if (mode === 'end') { v.x = screens.spot.x; v.y = screens.spot.y; } else if (mode === 'title') onScreen(PERCH.x, PERCH.y, PERCH.z); else onScreen(BASE.halfWidth - 0.05, 0, -0.4);
+    // Pip stands on the machine on the title and by the verdict at the end. During a run she has a ledge of her own.
+    if (mode === 'end') { v.x = screens.spot.x; v.y = screens.spot.y; } else if (mode === 'title') onScreen(PERCH.x, PERCH.y, PERCH.z);
     pip.update(dt, v.x, v.y, mode === 'play' ? b.danger : 0, b.dir, mode !== 'end' && inset.open);
     if (mode === 'play') stage.adapt(ms);
     if (import.meta.env.VITE_LAB) lab.frame(ms);
