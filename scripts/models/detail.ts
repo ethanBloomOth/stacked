@@ -21,7 +21,16 @@ function crimps(loop: Loop, x: number, z: number, first: number, pitch: number, 
 function channel(loop: Loop, x: number, z: number, deep: number): number {
   if (Math.abs(loop.depth(x, z)) > 0.4) return 0;
   const { d, s } = loop.nearest(x, z), n = Math.round(loop.length / 0.24), step = loop.length / n, u = Math.abs(s / step - Math.round(s / step)) * step;
-  return -deep * (1 - smooth(0.02, 0.21, Math.abs(d))) - 0.03 * (1 - smooth(0.02, 0.105, u + Math.abs(d)));
+  return -deep * (1 - smooth(0.05, 0.23, Math.abs(d))) - 0.03 * (1 - smooth(0.02, 0.105, u + Math.abs(d)));
+}
+/** Cotton staples: short fine streaks that wander a little, laid every which way, so no part of the cover repeats another. */
+function fibres(x: number, z: number): number {
+  let y = 0;
+  for (let k = 0; k < 4; k++) {
+    const a = 0.3 + k * 0.81, c = Math.cos(a), s = Math.sin(a), u = x * c + z * s, v = z * c - x * s + 0.2 * noise(x * 0.7 + k * 19, z * 0.7);
+    y += Math.max(0, noise(u * 1.9 + k * 57, v * 15) - 0.1) ** 1.5;
+  }
+  return y;
 }
 const crinkle = (x: number, z: number, along: number, across: number): number => noise(x * along, z * across) * 0.6 + noise(x * along * 2.1 + 9, z * across * 2.3 + 4) * 0.4;
 
@@ -29,14 +38,15 @@ function padTop(x: number, z: number): number {
   const d = PAD.loop.depth(x, z), core = smooth(0.85, 1.35, d), az = Math.abs(z), wing = (1 - smooth(4.6, 5.2, Math.abs(x))) * smooth(-0.05, -0.3, d);
   let y = 0;
   if (core > 0) {
-    y += core * (0.03 * noise(x * 0.75, z * 0.95) + 0.012 * noise(x * 2.3, z * 2.3 + 7) - 0.026 * bell(lattice(x, z, 0.32, 0.277), 0.09));
+    const u = x + 0.05 * noise(x * 1.3, z * 1.3 + 21), w = z + 0.05 * noise(x * 1.3 + 33, z * 1.3);        // no two pinholes quite in line, or quite as deep
+    y += core * (0.034 * noise(x * 0.75, z * 0.95) + 0.014 * noise(x * 2.3, z * 2.3 + 7) + 0.013 * fibres(x, z) - 0.026 * (1 + 0.3 * noise(x * 3.7 + 5, z * 3.7)) * bell(lattice(u, w, 0.27, 0.234), 0.066));
     for (const c of PAD.channels) y += channel(c.loop, x, z, c.deep);
   }
   y += crimps(PAD.loop, x, z, 0.15, 0.23, 3, 0.07, 0.05);
   if (d < 1 && d > -0.3) y += 0.016 * noise(x * 2.2, z * 2.2 + 30) * (1 - smooth(0.7, 1, d));
   for (const f of [-5.25, 4.95]) y -= 0.034 * bell(x - f - 0.12 * noise(z * 0.7, f), 0.2) * smooth(-0.1, 1.2, d);       // where it was folded in its wrapper
   if (wing > 0) {
-    y += wing * (0.02 * crinkle(x, z, 1.1, 3.4) + 0.012 * crinkle(z + 5, x, 2.4, 3.1));
+    y += wing * (0.024 * crinkle(x, z, 1.1, 3.4) + 0.014 * crinkle(z + 5, x, 2.4, 3.1) + 0.008 * fibres(x, z));
     y += wing * 0.018 * box(x, az - WING.patch[2], WING.patch[0], WING.patch[1], 0.25, 0.05);
     y -= wing * 0.03 * bell(lattice(x, az, 0.2, 0.16), 0.05) * (bell(az - 7.72, 0.13) + bell(az - 4.32, 0.13));
   }
@@ -48,20 +58,20 @@ function padBack(x: number, z: number): number {
     + 0.03 * box(x, az - WING.patch[2], WING.patch[0] + 0.2, WING.patch[1] + 0.12, 0.3, 0.07) + crimps(PAD.loop, x, z, 0.15, 0.23, 3, 0.07, 0.025);
 }
 const FLOWERS: Array<[number, number, number, number]> = [];
-for (let i = -5; i <= 5; i++) for (const j of [-1, 0, 1]) { const x = i * 1.22 + (j ? 0.61 : 0), z = j * 0.98; FLOWERS.push([x + 0.14 * noise(i * 3.1, j * 5.3), z + 0.1 * noise(i * 2.3 + 8, j), noise(i + 0.5, j + 0.5) * 1.5, (i + j) & 1 ? 5 : 4]); }
+for (let i = -4; i <= 4; i++) for (const j of [-1, 0, 1]) FLOWERS.push([i * 1.42 + (j ? 0.71 : 0) + 0.12 * noise(i * 3.1, j * 5.3), j * 0.92 + 0.08 * noise(i * 2.3 + 8, j), noise(i + 0.5, j + 0.5) * 1.5, (i + j) & 1 ? 5 : 4]);
 function linerTop(x: number, z: number): number {
   const d = LINER.loop.depth(x, z), core = smooth(0.55, 0.9, d), az = Math.abs(z);
   let y = crimps(LINER.loop, x, z, 0.1, 0.17, 3, 0.055, 0.045);
   if (core <= 0) return y;
-  y += core * (0.02 * noise(x * 0.9 + 12, z * 1.1) + 0.007 * noise(x * 5, z * 5));
+  y += core * (0.02 * noise(x * 0.9 + 12, z * 1.1) + 0.012 * fibres(x, z));
   for (const [fx, fz, turn, petals] of FLOWERS) {
     const dx = x - fx, dz = z - fz, r = Math.hypot(dx, dz);
-    if (r > 0.45 || LINER.loop.depth(fx, fz) < 1.1) continue;
+    if (r > 0.6 || LINER.loop.depth(fx, fz) < 1.15) continue;
     const a = Math.atan2(dz, dx) + turn, k = (Math.PI * 2) / petals, off = (a - Math.round(a / k) * k) * r;
-    y -= 0.05 * Math.exp(-(((r - 0.2) / 0.1) ** 2) - (off / 0.06) ** 2);
+    y -= 0.082 * Math.exp(-(((r - 0.27) / 0.13) ** 2) - (off / 0.082) ** 2);
   }
-  const run = 1 - smooth(5.4, 6.1, Math.abs(x)), line = az - 1.62 - 0.22 * smooth(2, 6, Math.abs(x)) - 0.06 * Math.sin(x * 5.2);
-  return y - 0.05 * run * bell(line, 0.07);
+  const run = 1 - smooth(5.4, 6.1, Math.abs(x)), line = az - 1.66 - 0.24 * smooth(2, 6, Math.abs(x)) - 0.07 * Math.sin(x * 4.4);
+  return y - 0.08 * run * bell(line, 0.09);
 }
 const linerBack = (x: number, z: number): number => 0.01 * noise(x * 1.1 + 4, z * 1.3) + 0.03 * box(x, z, 6.1, 1.55, 0.25, 0.09) + crimps(LINER.loop, x, z, 0.1, 0.17, 3, 0.055, 0.02);
 

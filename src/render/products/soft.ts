@@ -17,7 +17,10 @@ class Spring {
 }
 
 const LIMP = 0.15;             // how far a wing tip hangs when nothing is under it, in world units
-const DROP = 0.58;                    // enough clear air for the whole string to hang
+const DROP = 0.66;                    // enough clear air for the whole string to hang
+export const CORD = { length: 0.68, r: 0.0125 };
+const COIL = 5.8;                     // how tightly loose string curls: the whole loop fits on a cushion
+const LOOSE = 0.8;                    // a run longer than the string: no edge in reach, so it lies curled where it falls
 
 /** Everything about one piece that is only for show: how squashed it is, where its wings and string are. */
 export class Soft {
@@ -27,15 +30,20 @@ export class Soft {
   readonly wings = [new Spring(300, 15, -LIMP, 0.17), new Spring(300, 15, -LIMP, 0.17)] as const;
   readonly ends = new Spring(420, 20, -0.004, 0.05);
   readonly sway = [new Spring(42, 2.6, -0.9, 0.9), new Spring(42, 2.6, -0.9, 0.9)] as const;
-  readonly drop = new Spring(260, 26, 0, 1);
+  readonly drop = new Spring(260, 26, -0.03, 1);
+  /** Where the string goes once it touches down: how far to the edge, how far it then falls, which way it heads, how tightly it curls. */
+  readonly trail = [new Spring(160, 24, 0, 1), new Spring(160, 24), new Spring(160, 24, -4, 4), new Spring(160, 24, 0, 6)] as const;
+  /** How much cotton is close behind each wing. Film shows what is behind it. */
+  readonly back = [new Spring(60, 16, 0, 1), new Spring(60, 16, 0, 1)] as const;
   flutter = 0;
   phase = 0;
   /** How far the picture was from the truth when the hand let go. It fades, so letting go never makes a piece jump. */
-  readonly slip = { x: 0, y: 0, tilt: 0 };
+  readonly slip = { x: 0, y: 0, tilt: 0, lean: 0 };
   private lx = NaN; private ly = 0; private vx = 0; private vy = 0;
 
   constructor(readonly kind: Kind) { this.settle(); }
-  settle(): void { for (const w of this.wings) { w.to = -LIMP * 0.75; w.rest(); } this.drop.to = DROP; this.drop.rest(); }
+  settle(): void { for (const w of this.wings) { w.to = -LIMP * 0.75; w.rest(); } this.drop.to = DROP; this.drop.rest(); this.head(LOOSE, 0, 0.95, COIL); for (const t of this.trail) t.rest(); }
+  head(run: number, fall: number, way: number, curl: number): void { const t = this.trail; t[0].to = run; t[1].to = fall; t[2].to = way; t[3].to = curl; }
   /** Carries the hand's motion over to the piece that was let go. */
   take(o: Soft): void {
     this.wings[0].copy(o.wings[0]); this.wings[1].copy(o.wings[1]); this.ends.copy(o.ends); this.sway[0].copy(o.sway[0]); this.sway[1].copy(o.sway[1]); this.drop.copy(o.drop);
@@ -44,8 +52,8 @@ export class Soft {
   /** Where the piece is drawn this frame. Returns true while anything is still moving. */
   step(x: number, y: number, dt: number): boolean {
     if (dt <= 0) return true;
-    const fade = Math.exp(-dt * 16), slip = this.slip, slipping = Math.abs(slip.x) + Math.abs(slip.y) + Math.abs(slip.tilt) > 2e-3;
-    if (slipping) { slip.x *= fade; slip.y *= fade; slip.tilt *= fade; } else slip.x = slip.y = slip.tilt = 0;
+    const fade = Math.exp(-dt * 16), slip = this.slip, slipping = Math.abs(slip.x) + Math.abs(slip.y) + Math.abs(slip.tilt) + slip.lean > 2e-3;
+    if (slipping) { slip.x *= fade; slip.y *= fade; slip.tilt *= fade; slip.lean *= fade; } else slip.x = slip.y = slip.tilt = slip.lean = 0;
     if (Number.isNaN(this.lx)) { this.lx = x; this.ly = y; }
     const vx = (x - this.lx) / dt, vy = (y - this.ly) / dt, ax = clamp(vx - this.vx, -6, 6), ay = clamp(vy - this.vy, -6, 6), speed = Math.hypot(vx, vy);
     this.lx = x; this.ly = y; this.vx = vx; this.vy = vy;
@@ -53,77 +61,112 @@ export class Soft {
       this.sway[0].v -= ax * 0.55; this.sway[1].v += ax * 0.12; this.sway[0].to = clamp(-vx * 0.08, -0.5, 0.5);
       for (const s of this.sway) s.step(dt);
       this.drop.step(dt);
-      return slipping || !(this.sway[0].calm && this.sway[1].calm && this.drop.calm);
+      let laid = this.drop.calm;
+      for (const t of this.trail) { t.step(dt); laid &&= t.calm; }
+      return slipping || !(laid && this.sway[0].calm && this.sway[1].calm);
     }
     // Falling air lifts the film; stopping throws it down.
     const lift = clamp(-vy * 0.03, -0.03, 0.15);
     for (const w of this.wings) { const to = w.to; w.to = to + lift; w.v -= ay * 0.42; w.step(dt); w.to = to; }
     this.ends.to = clamp(-vy * 0.007, 0, 0.03); this.ends.v -= ay * 0.06;
-    this.ends.step(dt); this.squash.step(dt); this.bulge.step(dt); this.load.step(dt);
+    this.ends.step(dt); this.squash.step(dt); this.bulge.step(dt); this.load.step(dt); this.back[0].step(dt); this.back[1].step(dt);
     this.flutter = Math.max(this.flutter * Math.exp(-dt * 4.5), Math.min(0.014, speed * 0.0045));
-    return slipping || !(this.flutter < 4e-4 && this.squash.calm && this.bulge.calm && this.load.calm && this.ends.calm && this.wings[0].calm && this.wings[1].calm);
+    return slipping || !(this.flutter < 4e-4 && this.squash.calm && this.bulge.calm && this.load.calm && this.ends.calm && this.wings[0].calm && this.wings[1].calm && this.back[0].calm && this.back[1].calm);
   }
 }
 
 /** What the probe needs to know about a piece. Matches the simulation's Piece. */
 interface Solid { id: number; kind: Kind; pos: { x: number; y: number; z: number }; rot: Quat; lost: boolean }
-export const gap = { below: 0, above: 0, onto: -1 };
+const gap = { below: 0, above: 0, onto: -1 };
+const near: Solid[] = [];             // what the piece being looked at could touch. Filled once, then probed many times.
 
 const FLAT = {
-  pad: { half: (DIM.pad.length / 2) * CM, core: (DIM.pad.core / 2) * CM, side: (DIM.pad.width / 2) * CM, top: DIM.pad.centre * CM, fall: DIM.pad.rise / ((DIM.pad.length - DIM.pad.core) / 2), wing: (DIM.pad.wingLength / 2) * CM, span: (DIM.pad.span / 2) * CM },
-  liner: { half: (DIM.liner.length / 2) * CM, core: (DIM.liner.core / 2) * CM, side: (DIM.liner.width / 2) * CM, top: DIM.liner.centre * CM, fall: DIM.liner.rise / ((DIM.liner.length - DIM.liner.core) / 2), wing: 0, span: 0 },
+  pad: { half: (DIM.pad.length / 2) * CM, core: (DIM.pad.core / 2) * CM, side: (DIM.pad.width / 2) * CM, top: DIM.pad.centre * CM, fall: DIM.pad.rise / ((DIM.pad.length - DIM.pad.core) / 2), wing: (DIM.pad.wingLength / 2) * CM, span: (DIM.pad.span / 2) * CM, waist: 0.41, lobe: 0.47 },
+  liner: { half: (DIM.liner.length / 2) * CM, core: (DIM.liner.core / 2) * CM, side: (DIM.liner.width / 2) * CM, top: DIM.liner.centre * CM, fall: DIM.liner.rise / ((DIM.liner.length - DIM.liner.core) / 2), wing: 0, span: 0, waist: 0.265, lobe: 0.335 },
 };
 const ROD = { half: ((DIM.tampon.barrel + DIM.tampon.plunger) / 2) * CM, r: DIM.tampon.radius * CM };
+const PUFF = 0.0075;                  // how far an unloaded cushion stands above its collider
 
-/** Clear air straight below and above a point, ignoring one piece. Reads positions only; allocates nothing. */
-function probe(all: readonly Solid[], x: number, y: number, z: number, self: number, softs: ReadonlyMap<number, Soft>): typeof gap {
+/**
+ * Clear air straight below and above a point, among the pieces in `near`. Only something solid counts as above: film is
+ * light enough to rest on film. Reads positions only; allocates nothing.
+ */
+function probe(x: number, y: number, z: number, softs: ReadonlyMap<number, Soft>): typeof gap {
   gap.below = Math.abs(x) < BASE.halfWidth && Math.abs(z) < BASE.halfDepth ? Math.max(0, y) : y + BASE.height; gap.above = 9; gap.onto = -1;
-  for (const p of all) {
-    if (p.id === self) continue;
+  for (const p of near) {
     const dx = x - p.pos.x, dy = y - p.pos.y, dz = z - p.pos.z;
     if (Math.abs(dx) > 1.3 || Math.abs(dz) > 1.3) continue;
     const { x: a, y: b, z: c, w } = p.rot, uy = 1 - 2 * (a * a + c * c);
-    let lo: number, hi: number;                                        // bottom and top of this piece at that column, from the point
+    let lo: number, hi: number, sag = 0, thin = false;                  // bottom and top of this piece at that column, from the point
     if (p.kind === 'tampon') {
       const ux = 2 * (a * b - w * c), uz = 2 * (b * c + w * a), ex = Math.abs(ux) * ROD.half + ROD.r, ey = Math.abs(uy) * ROD.half + ROD.r * Math.sqrt(Math.max(0, 1 - uy * uy)), ez = Math.abs(uz) * ROD.half + ROD.r;
       if (Math.abs(dx) > ex || Math.abs(dz) > ez) continue;
       lo = -ey - dy; hi = ey - dy;
     } else {
       if (Math.abs(uy) < 0.5) continue;
-      const d = FLAT[p.kind], lx = Math.abs((1 - 2 * (b * b + c * c)) * dx + 2 * (a * b + w * c) * dy + 2 * (a * c - w * b) * dz), ly = 2 * (a * b - w * c) * dx + uy * dy + 2 * (b * c + w * a) * dz, zz = 2 * (a * c + w * b) * dx + 2 * (b * c - w * a) * dy + (1 - 2 * (a * a + b * b)) * dz, lz = Math.abs(zz);
-      let top: number, bottom = 0;
-      if (lx < d.half && lz < d.side) { const drop = Math.max(0, lx - d.core) * d.fall; top = d.top - drop; bottom = Math.min(0, 0.018 - drop); }
-      else if (lx < d.wing && lz < d.span) { const t = Math.max(0, (lz - 0.4) / 0.41), hang = (softs.get(p.id)?.wings[zz > 0 ? 0 : 1].x ?? 0) * t * Math.sqrt(t); top = 0.026 + hang; bottom = 0.008 + hang; }
+      const d = FLAT[p.kind], lx = Math.abs((1 - 2 * (b * b + c * c)) * dx + 2 * (a * b + w * c) * dy + 2 * (a * c - w * b) * dz), ly = 2 * (a * b - w * c) * dx + uy * dy + 2 * (b * c + w * a) * dz, zz = 2 * (a * c + w * b) * dx + 2 * (b * c - w * a) * dy + (1 - 2 * (a * a + b * b)) * dz, lz = Math.abs(zz), drop = Math.max(0, lx - d.core) * d.fall;
+      let top: number, bottom: number;
+      if (lx < d.half && lz < d.side) { top = d.top + PUFF - drop; bottom = Math.min(0, 0.018 - drop); }
+      else if (lx < d.half && lz < Math.min(d.lobe, d.waist + 0.12 * lx)) { thin = true; top = 0.026 - drop; bottom = -0.01 - drop; }
+      else if (lx < d.wing && lz < d.span) { const t = Math.max(0, (lz - 0.4) / 0.41), tip = softs.get(p.id)?.wings[zz > 0 ? 0 : 1].x ?? 0; thin = true; sag = tip * t * Math.sqrt(t); top = 0.028 + sag; bottom = 0.002 + sag; }
       else continue;
       lo = (uy > 0 ? bottom - ly : ly - top) * Math.abs(uy); hi = (uy > 0 ? top - ly : ly - bottom) * Math.abs(uy);
     }
-    if ((lo + hi) / 2 < 0) { if (-hi < gap.below) { gap.below = Math.max(0, -hi); gap.onto = p.id; } } else if (lo < gap.above) gap.above = Math.max(0, lo);
+    // Which of two wings is on top goes by the pads they belong to, not by how low either happens to hang just now.
+    if ((lo + hi) / 2 < sag) { if (-hi < gap.below) { gap.below = Math.max(0, -hi); gap.onto = p.id; } } else if (!thin && lo < gap.above) gap.above = Math.max(0, lo);
   }
   return gap;
 }
 
+const ROWS = [[0.5, 0.119], [0.6, 0.341], [0.7, 0.626], [0.8, 0.964]] as const;    // how far out along a wing, and how much of the tip's hang that point has
+const ACROSS = [-0.35, -0.175, 0, 0.175, 0.35];                                     // closer together than anything narrow enough to slip between them
+const SKIN = 0.022;                                                                 // the film's own thickness and ripple, below the point it is probed from
+
 /** Looks around one resting piece and tells its film and string how far they may hang. */
 export function feel(s: Soft, p: Solid, all: readonly Solid[], softs: ReadonlyMap<number, Soft>): void {
   const { x: a, y: b, z: c, w } = p.rot, { x, y, z } = p.pos;
-  if (p.kind === 'tampon') {
-    s.drop.to = Math.min(DROP, probe(all, x - 2 * (a * b - w * c) * ROD.half, y - (1 - 2 * (a * a + c * c)) * ROD.half + 0.004, z - 2 * (b * c + w * a) * ROD.half, p.id, softs).below);
-    return;
-  }
+  near.length = 0;
   let above = 0;
-  for (const q of all) if (q.id !== p.id && !q.lost && q.pos.y > y + 0.01) above++;
-  s.load.to = probe(all, x, y + 0.04, z, p.id, softs).above < 0.06 ? 1 - Math.exp(-0.5 - above * 0.2) : 0;
+  for (const q of all) {
+    if (q.id === p.id) continue;
+    if (!q.lost && q.pos.y > y + 0.01) above++;
+    if (Math.abs(q.pos.x - x) < 2.4 && Math.abs(q.pos.y - y) < 1.6) near.push(q);
+  }
+  if (p.kind === 'tampon') { lay(s, x, y, z, -2 * (a * b - w * c), 2 * (a * a + c * c) - 1, -2 * (b * c + w * a), softs); return; }
+  s.load.to = probe(x, y + 0.04, z, softs).above < 0.06 ? 1 - Math.exp(-0.5 - above * 0.2) : 0;
   if (p.kind !== 'pad') return;
-  // Two feelers per wing, half way out and at the tip. A wing something stands on stays flat and carries it.
-  const zx = 2 * (a * c + w * b), zy = 2 * (b * c - w * a), zz = 1 - 2 * (a * a + b * b);
+  // A wing hangs until any part of it would touch, and lifts a little off whatever it lies on. One that something stands on stays flat and carries it.
+  const xx = 1 - 2 * (b * b + c * c), xy = 2 * (a * b + w * c), xz = 2 * (a * c - w * b), zx = 2 * (a * c + w * b), zy = 2 * (b * c - w * a), zz = 1 - 2 * (a * a + b * b);
   for (let i = 0; i < 2; i++) {
     const wing = s.wings[i as 0 | 1], k = i ? -1 : 1;
-    let most = LIMP;
-    for (const [out, share] of FEELERS) {
-      const g = probe(all, x + zx * out * k, y + zy * out * k + 0.014, z + zz * out * k, p.id, softs);
-      if (g.above < 0.045) most = 0;
-      most = Math.min(most, Math.max(0, g.below - 0.012) / share);
+    let most = LIMP, pinned = false, backed = 0;
+    for (const [reach, share] of ROWS) for (const u of ACROSS) {
+      const out = reach * k, g = probe(x + xx * u + zx * out, y + xy * u + zy * out + 0.014, z + xz * u + zz * out, softs);
+      pinned ||= g.above < 0.045;
+      most = Math.min(most, Math.max(share < 0.3 ? 0 : -0.03, (g.below - SKIN) / share));
+      if (g.onto >= 0 && g.below < 0.2) backed++;
     }
-    wing.to = -most; wing.lo = Math.min(wing.x, -most);
+    if (pinned) most = 0;
+    wing.to = -most; wing.lo = Math.min(wing.x, -most); s.back[i as 0 | 1].to = backed / (ROWS.length * ACROSS.length);
   }
 }
-const FEELERS = [[0.6, 0.35], [0.79, 0.93]] as const;
+/**
+ * Lays the string out from the plunger's open end, which points along (ox, oy, oz). If the thing it lands on has an edge
+ * in reach at the front, the string runs to it and the end hangs over, where it shows. Otherwise it lies in a curl.
+ */
+function lay(s: Soft, x: number, y: number, z: number, ox: number, oy: number, oz: number, softs: ReadonlyMap<number, Soft>): void {
+  const fx = x + ox * ROD.half, fy = y + oy * ROD.half, fz = z + oz * ROD.half, below = probe(fx, fy + 0.004, fz, softs).below - 0.004, sx = fx + ox * 0.045, sz = fz + oz * 0.045, top = fy - below + 0.03;
+  s.drop.to = Math.min(DROP, below - CORD.r);
+  const spare = CORD.length - Math.max(0, below) - 0.1;
+  for (const lane of LANES) {
+    const way = lane + s.phase * 0.1, dx = Math.sin(way), dz = Math.cos(way);
+    for (let d = 0.1; d < spare; d += 0.02) {
+      if (probe(sx + dx * d, top, sz + dz * d, softs).below < 0.1) continue;       // still over the cushion, or its thin rim
+      const fall = probe(sx + dx * (d + 0.07), top, sz + dz * (d + 0.07), softs).below - 0.03 - CORD.r;
+      if (fall > 0.05) { s.head(d - 0.06, Math.min(fall, 0.6), way, 0); return; }
+      break;
+    }
+  }
+  s.head(LOOSE, 0, 0.95 + s.phase * 0.15, COIL);
+}
+const LANES = [0.5, 1.15, -0.35];            // front right, then further round, then front left if a wing is in the way: angles from the viewer towards +x

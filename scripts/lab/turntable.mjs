@@ -23,6 +23,10 @@ const SHOTS = {
   'liner-quarter': { kind: 'liner', yaw: 0.6, pitch: 0.6, span: 1.7, w: 1400, h: 900 },
   'liner-game': { kind: 'liner', yaw: 0.3, pitch: 0.15, span: 1.8, w: 1400, h: 400 },
 };
+// Film over film and film over cushions, where wings used to cut through. film.ts measures the same layouts.
+const P = (x, pose = 0) => ['pad', x, pose], T = (x, pose = 2) => ['tampon', x, pose];
+const LAYERS = { bridge: [P(-0.4, 1), P(0.4, 1), P(0)], turn: [P(-0.4, 1), P(0.4, 1)], tilt: [T(0), P(0.1), P(-0.05)], cross: [P(0, 1), P(0), P(0, 1), P(0)] };
+for (const [name, stack] of Object.entries(LAYERS)) for (const [view, yaw, pitch] of [['game', 0.3, 0.15], ['above', 0.3, 0.7]]) SHOTS[`stack-${name}-${view}`] = { kind: 'pad', stack, yaw, pitch, w: 1400, h: view === 'game' ? 600 : 1000 };
 const browser = await chromium.launch({ channel: 'chromium', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] }), page = await browser.newPage({ viewport: { width: 1400, height: 1100 } });
 page.on('console', (m) => { if (!/vite/.test(m.text())) console.log('CONSOLE', m.text().slice(0, 1500)); });
 page.on('pageerror', (e) => console.log('ERROR', e.message));

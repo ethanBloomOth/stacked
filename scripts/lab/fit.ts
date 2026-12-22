@@ -65,7 +65,7 @@ for (let i = 0; i < pos.count; i++) {
   const y = pos.getY(i), r = Math.hypot(pos.getX(i), pos.getZ(i));
   lo = Math.min(lo, y); hi = Math.max(hi, y);
   if (y < foot + 0.03) flange = Math.max(flange, r);
-  if (y > base + 0.21 && y < base + T.barrel / 10 - T.tip / 10 - 0.02) barrel = Math.max(barrel, r);
+  if (y > base + 0.15 && y < base + T.barrel / 10 - T.tip / 10) barrel = Math.max(barrel, r);
   if (y > base - 0.01 && y < base + 0.05) lip = Math.max(lip, r);
 }
 const tip = partsOf(SPECS.tampon, 1).find((p) => p.shape === 'cyl')!, bvh = solid(shapes.tampon, 'tampon');
