@@ -19,6 +19,7 @@ class Spring {
 }
 
 const LIMP = 0.15;             // how far a wing tip hangs when nothing is under it, in world units
+const WIDE = 1.5;              // wider than any sheet, so a cover that wide leaves no edge bare
 const DROP = 0.66;                    // enough clear air for the whole string to hang
 /** Past its touchdown the string is a chain of short links, each dipping by its own angle, so it can follow any ground. */
 export const CORD = { length: 0.68, r: 0.0125, link: 0.064, links: 11 };
@@ -37,8 +38,8 @@ export class Soft {
   lane = 0;                           // which way of lying it settled on last. It keeps to that while it can
   /** How much cotton is close behind each wing. Film shows what is behind it. */
   readonly back = [new Spring(60, 16, 0, 1), new Spring(60, 16, 0, 1)] as const;
-  /** Whether a sheet as wide as this one lies right on top: at the -x end, the middle, the +x end. */
-  readonly over = [new Spring(90, 18, 0, 1), new Spring(90, 18, 0, 1), new Spring(90, 18, 0, 1)] as const;
+  /** How much of its width has a sheet lying right on top, from this z to that one: first where that starts at the -x end, the middle and the +x end, then where it stops. */
+  readonly over = Array.from({ length: 6 }, () => new Spring(90, 18, -WIDE, WIDE));
   flutter = 0;
   phase = 0;
   /** How far the picture was from the truth when the hand let go. It fades, so letting go never makes a piece jump. */
@@ -163,8 +164,14 @@ export function feel(s: Soft, p: Solid, all: readonly Solid[], softs: ReadonlyMa
   s.load.to = probe(x, y + 0.04, z, softs).above < 0.06 ? 1 - Math.exp(-0.5 - above * 0.2) : 0;
   const xx = 1 - 2 * (b * b + c * c), xy = 2 * (a * b + w * c), xz = 2 * (a * c - w * b), zx = 2 * (a * c + w * b), zy = 2 * (b * c - w * a), zz = 1 - 2 * (a * a + b * b);
   for (let i = 0; i < 3; i++) {
-    const { half, waist } = FLAT[p.kind], u = (i - 1) * 0.7 * half, v = waist - 0.1, g = probe(x + xx * u + zx * v, y + xy * u + zy * v + 0.03, z + xz * u + zz * v, softs);
-    s.over[i]!.to = g.roof && g.above < 0.08 ? 1 : 0;
+    // Asked along both sides and down the middle, because what lies on top may be off to one side.
+    const { half, waist } = FLAT[p.kind], u = (i - 1) * 0.7 * half, side = waist - 0.1;
+    let from = WIDE, to = -WIDE;
+    for (let k = -1; k < 2; k++) {
+      const v = k * side, g = probe(x + xx * u + zx * v, y + xy * u + zy * v + 0.03, z + xz * u + zz * v, softs);
+      if (g.roof && g.above < 0.08) { from = Math.min(from, k < 0 ? -WIDE : (k - 0.5) * side); to = k > 0 ? WIDE : (k + 0.5) * side; }
+    }
+    s.over[i]!.to = from < to ? from : 0; s.over[i + 3]!.to = from < to ? to : 0;
   }
   if (p.kind !== 'pad') return;
   // A wing hangs until any part of it would touch, and lifts a little off whatever it lies on. One that something stands on stays flat and carries it.

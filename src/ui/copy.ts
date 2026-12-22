@@ -10,7 +10,6 @@ export const LOADING_LINES = [
   'Lining up\nthe liners.',
   'Two seconds.\nRude.',
 ];
-export const FAILED = 'That did\nnot load.\nTap to\ngo again.';
 export const GATE = { head: 'Get your\nphone out,\ndiva.', line: 'Cute desk.\nWrong screen.' };
 export const START = { head: 'How high\ncan you\nget?', go: 'Stack it' };
 export const HOW: ReadonlyArray<readonly [string, string]> = [['Drag', 'to line it up.'], ['Double tap', 'to turn it.'], ['Let go', 'to drop it.']];
