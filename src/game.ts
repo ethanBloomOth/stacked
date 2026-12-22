@@ -47,11 +47,12 @@ export async function start(loader: Loader): Promise<void> {
   addEventListener('resize', () => { box = Inset.rect(); });
   hud.voice = pip; screens.onIdle = (line) => pip.say(line);
   const v = rig.look.clone(), onScreen = (x: number, y: number, z: number): void => { v.set(x, y, z).project(stage.camera); v.x = ((v.x + 1) / 2) * stage.width; v.y = ((1 - v.y) / 2) * stage.height; };
-  const yOf = (cm: number): number => { onScreen(0, cm * CM, 0); return v.y; };
+  // Bonus centimetres slide the ruler down the stack, so its top always reads as the score.
+  const yOf = (cm: number): number => { onScreen(0, (cm - bonus) * CM, 0); return v.y; };
 
   let sim = fresh();
   let mode: 'title' | 'play' | 'fall' | 'end' = 'title';
-  let acc = 0, last = 0, clock = 0, slowmo = 1, beat = 0, endIn = 0, x = 0, vx = 0, best = readBest(), told = false, still = 0, hello = 0;
+  let acc = 0, last = 0, clock = 0, slowmo = 1, beat = 0, endIn = 0, x = 0, vx = 0, best = readBest(), told = false, still = 0, hello = 0, bonus = 0;
 
   function fresh(): StackSim { return new StackSim(RAPIER as unknown as Rapier, seed()); }
   function seed(): number { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0]!; }
@@ -67,7 +68,7 @@ export async function start(loader: Loader): Promise<void> {
     audio.unlock(); audio.altitude(0);
     sim.free(); sim = fresh(); products.clear(); fx.reset(); room.reset(); hud.reset(); hud.record(best); hud.show(true);
     hud.next(sim.next.kind, sim.next.pose); hud.strikes(0);
-    mode = 'play'; rig.cut('play'); acc = 0; slowmo = 1; beat = 0; x = 0; told = false; input.enabled = true; pip.show(true); pip.mood('idle', 0);
+    mode = 'play'; rig.cut('play'); acc = 0; slowmo = 1; beat = 0; x = 0; told = false; bonus = 0; input.enabled = true; pip.show(true); pip.mood('idle', 0);
     clearTimeout(hello); hello = window.setTimeout(() => { if (mode === 'play') hud.say(pick(copy.OPEN)); }, 900);
   }
   screens.onStart = begin; screens.onAgain = begin; screens.onMute = (m) => audio.setMuted(m);
@@ -142,6 +143,7 @@ export async function start(loader: Loader): Promise<void> {
     hud.lean(mode === 'play' ? b.danger : 0, b.dir); hud.update(dt);
     still = moving ? 0 : still + 1;
     if (still < 3) stage.renderer.shadowMap.needsUpdate = true;
+    bonus += (sim.bonusCm - bonus) * Math.min(1, dt * 5);
     stage.render(); inset.render(stage, box, top, dt);
     hud.world(yOf); hud.inset(mode === 'play' ? inset.alpha : 0);
     // Pip stands on the machine's front corner until it sinks out of reach, and by the verdict once it is over.
