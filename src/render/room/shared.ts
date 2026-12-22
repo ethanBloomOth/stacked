@@ -1,0 +1,142 @@
+import * as THREE from 'three';
+import { BASE, CM, RULES } from '../../sim/params';
+
+/** The photo's top edge. The held piece clears it just as the stack reaches 42 cm. */
+export const WALL_TOP = RULES.wallTopCm * CM + RULES.hover;
+export const WALL_Z = -BASE.halfDepth - 0.4;
+export const FLOOR_Y = -BASE.height;
+
+/** Unit vectors pointing from the scene towards each light. */
+export const KEY = new THREE.Vector3(-0.42, 0.72, 0.56).normalize();
+export const RIM = new THREE.Vector3(0.83, -0.27, -0.5).normalize();
+
+/** Where the glass sits inside the machine's front, in world units. */
+export const SCREEN = { x: 0, y: -2.12, halfW: 0.97, halfH: 1.74, radius: 0.03 };
+
+/** One set of clocks for every shader in the room, shared by reference. */
+export const clocks = { uTime: { value: 0 }, uAlt: { value: 0 }, uTop: { value: 0 } };
+
+const v3 = (v: THREE.Vector3): string => `vec3(${v.x.toFixed(4)}, ${v.y.toFixed(4)}, ${v.z.toFixed(4)})`;
+const f = (n: number): string => n.toFixed(4);
+
+/** Helpers every shader here leans on. Colours are the palette in linear light. */
+export const GLSL = /* glsl */`
+const vec3 LIME = vec3(0.5271, 1.0, 0.1651), LIME_DEEP = vec3(0.1022, 0.2542, 0.0137);
+const vec3 CANVAS = vec3(0.0075, 0.0018, 0.0027), CARD = vec3(0.0160, 0.0052, 0.0097), COCOA = vec3(0.0395, 0.0070, 0.0015);
+const vec3 PLUM = vec3(0.125, 0.040, 0.075);
+const vec3 KEY = ${v3(KEY)}, RIM = ${v3(RIM)};
+const float WALL_TOP = ${f(WALL_TOP)}, WALL_Z = ${f(WALL_Z)}, FLOOR_Y = ${f(FLOOR_Y)};
+uniform float uTime, uAlt, uTop;
+float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+float hash1(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
+vec2 hash2(vec2 p) { vec3 q = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.xx + q.yz) * q.zy); }
+/* How much of the key light's pool reaches a point on the wall. It climbs with the stack until the wall runs out. */
+float poolAt(vec2 p) { vec2 c = (p - vec2(-0.6, clamp(uTop + 0.8, 0.8, 4.4))) * vec2(0.29, 0.21); return exp(-dot(c, c) * 1.2); }
+/* The key light's softbox seen in one glazed tile. Handmade tiles sit a hair off true and bow a little, so each catches it differently. */
+vec3 glint(vec3 at, vec2 lean) {
+  vec3 r = reflect(normalize(at - cameraPosition), normalize(vec3(lean, 1.0)));
+  vec2 k = (at.xy + r.xy / r.z * 9.0 - vec2(-4.5, uTop + 0.4)) * vec2(1.25, 0.26);
+  return vec3(0.066, 0.043, 0.055) * exp(-dot(k, k));
+}
+float sdBox(vec2 p, vec2 b, float r) { vec2 d = abs(p) - b + r; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r; }
+/* Slow folds, the shape behind both the machine's picture and the far sky. Roughly 0..1. */
+float folds(vec2 q, float t) {
+  q += 0.34 * vec2(sin(q.y * 2.3 + t * 1.3), cos(q.x * 2.7 - t));
+  float a = sin(q.y * 2.05 - q.x * 1.7 + 1.35 * sin(q.x * 1.5 + t * 0.8) - t * 1.6 + 0.6);
+  return 0.42 + 0.34 * a + 0.15 * sin(q.x * 2.6 + q.y * 1.1 + t * 0.9 + a * 0.7);
+}
+/* The machine's picture: lime rising out of plum. p runs 0..1 across, y up. The two colours break into grain where
+   they meet, so there is never a muddy middle. Reflections ask for no grain. */
+vec3 screenColour(vec2 p, float grain) {
+  float v = folds(p * vec2(1.05, 1.72), uTime * 0.11), g = grain * (hash2(floor(p * vec2(300.0, 540.0))).x - 0.5);
+  vec3 c = mix(CANVAS, CARD * 1.7, smoothstep(0.0, 0.40, v));
+  c = mix(c, LIME_DEEP * 0.8, smoothstep(0.40, 0.60, v + g * 0.20));
+  return mix(c, LIME, smoothstep(0.50, 0.86, v + g * 0.30));
+}
+/* Dark gradients band badly at eight bits, so every surface goes out with a little ordered noise. */
+#define FINISH gl_FragColor = linearToOutputTexel(gl_FragColor); gl_FragColor.rgb += (ign(gl_FragCoord.xy) - 0.5) / 255.0;
+`;
+
+/** Wide, soft lookups into the key light's shadow map, for surfaces well behind the stack. */
+export const SOFT_SHADOW = /* glsl */`
+#if NUM_DIR_LIGHT_SHADOWS > 0
+uniform sampler2DShadow directionalShadowMap[NUM_DIR_LIGHT_SHADOWS];
+#endif
+float softShadow(vec4 c, float spread) {
+  #if NUM_DIR_LIGHT_SHADOWS > 0
+  vec3 p = c.xyz / c.w;
+  vec2 e = min(p.xy, 1.0 - p.xy);
+  if (min(e.x, e.y) <= 0.0 || p.z >= 1.0) return 1.0;
+  float phi = ign(gl_FragCoord.xy) * 6.2832, s = 0.0;
+  for (int i = 0; i < 8; i++) {
+    float k = float(i) + 0.5, a = k * 2.39996 + phi;
+    s += texture(directionalShadowMap[0], vec3(p.xy + vec2(cos(a), sin(a) * 0.6) * sqrt(k * 0.125) * spread, p.z - 0.002));
+  }
+  return mix(1.0, s * 0.125, smoothstep(0.0, 0.06, min(e.x, e.y)));
+  #else
+  return 1.0;
+  #endif
+}
+`;
+
+/**
+ * Three's own filter spins five taps by a per-pixel noise, which shows as stipple on white. Nine still taps, each already
+ * smoothed over four texels by the hardware, give a clean penumbra for the same cost. Applies to every material.
+ */
+export function cleanShadows(): void {
+  const chunk = THREE.ShaderChunk as Record<string, string>, src = chunk.shadowmap_pars_fragment!, from = src.indexOf('// Use IGN to rotate'), to = src.indexOf(') * 0.2;', from);
+  if (from < 0 || to < 0) return;
+  const tap = (x: number, y: number, w: number): string => `texture( shadowMap, vec3( shadowCoord.xy + vec2( ${x}.0, ${y}.0 ) * radius, shadowCoord.z ) ) * ${w.toFixed(4)}`;
+  const taps = [-1, 0, 1].flatMap((y) => [-1, 0, 1].map((x) => tap(x, y, (x ? 0.29 : 0.42) * (y ? 0.29 : 0.42))));
+  chunk.shadowmap_pars_fragment = `${src.slice(0, from)}shadow = ${taps.join(' + ')};${src.slice(to + ') * 0.2;'.length)}`;
+}
+
+/** Tileable noise, built once. Red and green are two soft clouds; blue and alpha are the slope of a fine grain, for surface texture. */
+export function cloudTexture(size = 128): THREE.DataTexture {
+  const out = new Uint8Array(size * size * 4), lattice = new Float32Array(64 * 64), fine = new Float32Array(size * size);
+  let seed = 7;
+  const next = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < lattice.length; i++) lattice[i] = next();
+  const value = (x: number, y: number, n: number, o: number): number => {
+    const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+    const at = (a: number, b: number): number => lattice[(((b % n) + o) & 63) * 64 + (((a % n) + o * 3) & 63)]!;
+    return (at(xi, yi) * (1 - u) + at(xi + 1, yi) * u) * (1 - v) + (at(xi, yi + 1) * (1 - u) + at(xi + 1, yi + 1) * u) * v;
+  };
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    for (let c = 0; c < 2; c++) {
+      let s = 0;
+      for (let n = 4 + c, w = 0.5; n <= 40; n *= 2, w *= 0.5) s += value((x / size) * n, (y / size) * n, n, n + c * 17) * w;
+      out[(y * size + x) * 4 + c] = Math.min(255, s * 262);
+    }
+    fine[y * size + x] = value((x / size) * 56, (y / size) * 56, 56, 5);
+  }
+  const at = (x: number, y: number): number => fine[((y + size) % size) * size + ((x + size) % size)]!;
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    out[(y * size + x) * 4 + 2] = 127.5 + 127 * (at(x + 1, y) - at(x - 1, y)); out[(y * size + x) * 4 + 3] = 127.5 + 127 * (at(x, y + 1) - at(x, y - 1));
+  }
+  const t = new THREE.DataTexture(out, size, size);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true;
+  return t;
+}
+
+/** What shiny things see: a softbox where the key light is, a lime strip where the rim is, plum everywhere else. */
+export function buildEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
+  const scene = new THREE.Scene(), gen = new THREE.PMREMGenerator(renderer), made: THREE.Mesh[] = [];
+  const add = (geo: THREE.BufferGeometry, mat: THREE.Material): THREE.Mesh => { const m = new THREE.Mesh(geo, mat); made.push(m); scene.add(m); return m; };
+  const panel = (dir: THREE.Vector3, w: number, h: number, r: number, g: number, b: number): void => {
+    const m = add(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b), side: THREE.DoubleSide }));
+    m.position.copy(dir).multiplyScalar(10); m.lookAt(0, 0, 0);
+  };
+  add(new THREE.SphereGeometry(20, 24, 16), new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    vertexShader: 'varying vec3 vD; void main() { vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'varying vec3 vD; void main() { float y = normalize(vD).y * 0.5 + 0.5; gl_FragColor = vec4(mix(vec3(0.034, 0.011, 0.021), vec3(0.108, 0.056, 0.080), smoothstep(0.1, 0.95, y)), 1.0); }',
+  }));
+  panel(KEY, 3.3, 2.3, 5.4, 5.2, 5.1);
+  panel(new THREE.Vector3(-0.95, 0.12, -0.25).normalize(), 1.1, 7, 0.55, 0.34, 0.44);
+  panel(new THREE.Vector3(0.9, 0.0, -0.42).normalize(), 0.8, 8, 0.5271 * 2.4, 2.4, 0.1651 * 2.4);
+  const env = gen.fromScene(scene, 0.02, 0.5, 40).texture;
+  for (const m of made) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); }
+  gen.dispose();
+  return env;
+}

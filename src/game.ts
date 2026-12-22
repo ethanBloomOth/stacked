@@ -39,6 +39,7 @@ export async function start(loader: Loader): Promise<void> {
 
   const fx = new Fx(), rig = new Rig(stage), hud = new Hud(app), pip = new Pip(app), screens = new Screens(app);
   stage.scene.add(room.group, products.group, fx.group);
+  stage.scene.environment = room.environment(stage.renderer);
 
   let sim = fresh();
   let mode: 'title' | 'play' | 'fall' | 'end' = 'title';
