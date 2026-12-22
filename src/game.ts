@@ -41,6 +41,8 @@ export async function start(loader: Loader): Promise<void> {
   const fx = new Fx(), rig = new Rig(stage), hud = new Hud(app), pip = new Pip(app), screens = new Screens(app);
   stage.scene.add(room.group, products.group, fx.group);
   stage.scene.environment = room.environment(stage.renderer);
+  products.dress(stage.scene.environment); products.shoot(stage.renderer);
+  hud.thumbs = (k, p) => products.thumb(k, p);
   const inset = new Inset(stage); let box = Inset.rect();
   addEventListener('resize', () => { box = Inset.rect(); });
   hud.voice = pip; screens.onIdle = (line) => pip.say(line);
