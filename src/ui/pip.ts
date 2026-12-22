@@ -60,6 +60,8 @@ const LOOK: Move = { keys: [
   [0, 0, 31, 0, 1.1, .78], [60, 0, 34, 0, 1.14, .72, 'out'], [140, END, 31, 0, 1.1, .78], [290, END, 12, 0, .85, 1.2, 'out'], [410, END, 17, 0, .99, 1.02], [520, END, 15, 0, .92, 1.12], [900, END, 16, 0, .93, 1.11],
   [1010, END, 22, 0, 1.17, .73, 'in'], [1120, END, 15, 0, 1.15, .82]] };
 
+/** Seconds a line is up at least. Any less and nobody has read it. */
+const READ = 0.9;
 /** Seconds each mood is hers before anything smaller may take it off her. A fright cuts a reaction off on its landing, and once she is pacing she gets to the end of the ledge. */
 const HOLD: Record<Mood, number> = { idle: 0, watching: 0, nervous: 0.9, braced: 0.8, delighted: 0.64, unimpressed: 0.75, milestone: 1.32, collapse: 9 };
 const DOOR = 0.3;                                                            // seconds until the end screen's wall is down. `shutter` in app.css, and `speak` follows her landing
@@ -145,10 +147,11 @@ export class Pip {
   /** A piece has come down on the pile. */
   thud(): void { this.act(LOOK); }
 
-  /** Nothing to say is said with nothing. `wait` holds it back that many seconds. */
+  /** Nothing to say is said with nothing. `wait` holds it back that many seconds, and it always waits for the line before it to have been read. */
   say(line: string, ms = Math.max(1500, 700 + line.length * 42), wait = 0): void {
     this.next = null;
     if (!line) return;
+    if (this.hush > 0) wait = Math.max(wait, READ - this.quiet);
     if (wait > 0) { this.next = { line, ms, wait }; return; }
     const c = this.card, w = this.W;
     for (const a of c.getAnimations()) a.cancel();
@@ -159,8 +162,8 @@ export class Pip {
     c.style.left = `${this.cardX.toFixed(1)}px`; this.tail = 0; this.hush = ms / 1000;
     play(c, [{ opacity: 0, transform: 'scale(.5)' }, { opacity: 1, transform: 'scale(1.08)', offset: 0.45 }, { transform: 'scale(.98)', offset: 0.72 }, { opacity: 1, transform: 'none' }], 260, 'ease-out');
   }
-  /** Only if she has been quiet a while. For remarks that are not news. */
-  mutter(line: string): void { if (this.quiet > 4) this.say(line); }
+  /** Only if she has been quiet a while, and nothing worse comes up in the next breath. For remarks that are not news. */
+  mutter(line: string): void { if (this.quiet > 4) this.say(line, undefined, 0.2); }
   private shush(): void {
     this.hush = 0; this.card.classList.remove('on');
     for (const a of this.card.getAnimations()) a.cancel();                   // or an entrance still under way would bring it back
