@@ -27,6 +27,7 @@ export function overlap(sim: StackSim): { mm: number; who: string } {
  * Points where two pieces are touching but the engine is not holding them. It keeps the gap it last measured until a pair has moved 0.05 of lengthUnit, and
  * solves only gaps under the prediction distance, so an end that was measured just out of reach can come to rest with nothing under it. It looks level,
  * and it throws whatever lands there. The gap now is worked out from the engine's own two points and where the pieces are, not from the gap it stored.
+ * A point first seen from further off, while the engine was looking ahead, is one it is already solving, so it is held.
  */
 export function blind(sim: StackSim): { points: number; who: string } {
   const at = (p: StackSim['pieces'][0], i: number, v: { x: number; y: number; z: number }): number[] => {
@@ -37,8 +38,9 @@ export function blind(sim: StackSim): { points: number; who: string } {
   let points = 0, who = '';
   for (const a of live) for (const b of live) if (b.id < a.id && Math.abs(a.pos.y - b.pos.y) < 1.2) a.colliders.forEach((ca, i) => b.colliders.forEach((cb, j) => sim.world.contactPair(ca, cb, (m, flipped) => {
     const n = toGame(m.normal());
+    const held = new Set(Array.from({ length: m.numSolverContacts() }, (_, q) => m.solverContactDist(q)));
     for (let q = 0; q < m.numContacts(); q++) {
-      if (m.contactDist(q) < reach) continue;
+      if (m.contactDist(q) < reach || held.has(m.contactDist(q))) continue;
       const one = m.localContactPoint1(q), two = m.localContactPoint2(q);
       if (!one || !two) continue;
       const u = flipped ? at(b, j, one) : at(a, i, one), v = flipped ? at(a, i, two) : at(b, j, two);
@@ -101,6 +103,71 @@ export function lockShare(seed: number, skill: Skill = 'learning', n = 50, sec =
   };
   const a = go(false), b = go(true);
   return { locked: a.mm, free: b.mm, lost: a.lost, freeLost: b.lost, short: a.short };
+}
+/** All the movement and height energy in the pile, in units of mass times speed squared. A lost piece keeps what it had when it was lost. */
+function energy(sim: StackSim, left: Map<number, number>): number {
+  let sum = 0;
+  for (const p of sim.pieces) {
+    if (!p.lost) {
+      const b = p.body, v = b.linvel(), w = b.angvel(), e = b.effectiveAngularInertia().elements, m = p.spec.mass;
+      const turn = e[0]! * w.x * w.x + e[3]! * w.y * w.y + e[5]! * w.z * w.z + 2 * (e[1]! * w.x * w.y + e[2]! * w.x * w.z + e[4]! * w.y * w.z);
+      left.set(p.id, 0.5 * m * (v.x * v.x + v.y * v.y + v.z * v.z) + 0.5 * turn - m * sim.P.gravity * toGame(b.worldCom()).y);
+    }
+    sum += left.get(p.id) ?? 0;
+  }
+  return sum;
+}
+/** A die that repeats: the same seed always gives the same throws. */
+export const dice = (seed: number) => { let a = (seed * 2654435761) >>> 0; return (): number => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
+/**
+ * Drops one piece on a small laid scene, n times, somewhere within `aim` of the middle, let go as the game does. Nothing may stay inside anything (over 2 mm for
+ * a quarter of a second), end up underneath what it fell on, or give back more energy than went in: a pushed-out overlap makes energy from nothing.
+ * `high` is a longer fall than the hand's, in world units: a miss past the side of a tall stack.
+ */
+export function strike(scene: Step[], kind: Kind, pose: number, aim: number, n: number, high = 0, phys: Partial<typeof PHYS> = {}): { stuck: number; under: number; made: number; most: number; mm: number } {
+  const u = dice(n), out = { stuck: 0, under: 0, made: 0, most: 0, mm: 0 }, hand = { u };
+  for (let k = 0; k < n; k++) {
+    const sim = new StackSim(R, 1, phys), give = (g: Step): void => { Object.assign(sim.held!, { kind: g[0], pose: g[2], yaw: g[3] ?? 0 }); sim.held!.rot = (sim as unknown as { orient(d: unknown): never }).orient(sim.held); sim.moveTo(g[1]); };
+    for (const g of scene) { while (!(sim.canDrop && sim.settled)) sim.step(); give(g); sim.drop(); }
+    while (!(sim.canDrop && sim.settled)) sim.step();
+    for (let i = 0; i < 0.5 * sim.P.hz; i++) sim.step();
+    give([kind, (u() * 2 - 1) * aim, pose, kind === 'tampon' && pose ? 0 : (u() - 0.5) * 6]);
+    sim.held!.y += high; letGo(sim, airOf(hand));
+    const a = sim.pieces.at(-1)!, floor = sim.pieces.slice(0, -1).filter((p) => p.kind !== 'tampon'), left = new Map<number, number>();
+    let least = energy(sim, left), rise = 0, deep = 0, since = 0, below = false;
+    for (let i = 0; i < 400 && since < 1.2 * sim.P.hz; i++) {
+      sim.step(); const e = energy(sim, left); least = Math.min(least, e); rise = Math.max(rise, e - least);
+      if (!a.landed) continue;
+      since++; if (since % 5 === 0) { const mm = overlap(sim).mm; if (mm > 2) deep++; out.mm = Math.max(out.mm, mm); }
+      below ||= floor.some((p) => !p.lost && Math.abs(rotate(p.rot, [0, 1, 0])[1]) > 0.8 && Math.abs(a.pos.x - p.pos.x) < p.spec.reach * 0.5 && a.pos.y < p.pos.y - 0.02);
+    }
+    if (deep >= 6) out.stuck++; if (below) out.under++; if (rise > 5) out.made++; out.most = Math.max(out.most, rise); sim.free();
+  }
+  return out;
+}
+/** Drops at random and as fast as the game allows, up to n pieces: the roughest a stack gets. Counts pieces let go already inside another, and pairs that get stuck in each other. */
+export function wild(seed: number, n = 45, phys: Partial<typeof PHYS> = {}): { buried: number; crossed: number } {
+  const sim = new StackSim(R, seed * 7717, phys), hand = handOf(seed), u = dice(seed), looks = new Map<string, number>(), crossed = new Set<string>(); let buried = 0;
+  while (!sim.over && sim.pieces.length < n && sim.time < 400) {
+    if (sim.canDrop) {
+      const x = (u() + u() - 1) * (u() < 0.5 ? 0.8 : 1.95), pose = Math.floor(u() * (sim.held!.kind === 'tampon' ? 3 : 2));
+      for (let g = 0; sim.held!.pose !== pose && g < 4; g++) sim.rotateHeld();
+      sim.moveTo(x); letGo(sim, airOf(hand));
+      const a = sim.pieces.at(-1)!; let mm = 0;
+      for (const p of sim.pieces) if (p !== a && !p.lost) for (const c of a.colliders) for (const o of p.colliders) mm = Math.max(mm, -(c.contactCollider(o, 0)?.distance ?? 0) * 100);
+      if (mm > 1) buried++;
+    }
+    sim.step();
+    if (sim.tick % 6 || sim.asleep) continue;
+    const now = new Set<string>();
+    for (const p of sim.pieces.slice(-8)) if (!p.lost) for (const c of p.colliders) sim.world.contactPairsWith(c, (o) => {
+      const q = sim.pieces.find((z) => z !== p && !z.lost && z.colliders.some((k) => k.handle === o.handle));
+      if (q && -(c.contactCollider(o, 0)?.distance ?? 0) * 100 > 2) now.add([p.id, q.id].sort((i, j) => i - j).join(' in '));
+    });
+    for (const k of looks.keys()) if (!now.has(k)) looks.delete(k);
+    for (const k of now) { looks.set(k, (looks.get(k) ?? 0) + 1); if (looks.get(k) === 4) crossed.add(k); }
+  }
+  sim.free(); return { buried, crossed: crossed.size };
 }
 const each = (f: (i: number) => Step) => (n: number): Step[] => Array.from({ length: n }, (_, i) => f(i));
 export const plans: Record<string, (n: number) => Step[]> = {

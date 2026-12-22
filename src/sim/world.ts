@@ -62,6 +62,9 @@ export class StackSim {
   private passedWall = false;
   private order = 0;
   private heldAt = 0;
+  private quick = 0;                 // the fastest any corner of a turning pad or liner can be moving, in units a second
+  private lookAgain = -1;            // the tick at which leftovers of the last look ahead are cleared
+  private pile = 0;                  // highest point of anything landed and not lost, touching or not
   private coms = new Map<Kind, [number, number, number]>();
   private shapes = new Map<Part[], RAPIER.Shape[]>();
 
@@ -142,7 +145,8 @@ export class StackSim {
     const h = this.held;
     if (!h) return;
     const spec = SPECS[h.kind], e = extents(spec, h.rot);
-    h.y = Math.max(this.balance.supportedTop, 0) + RULES.hover - e.lo;
+    // Over the highest thing in the pile, not the highest thing held up. A stack that hops or tips loses its footing for a moment, and the hand went down inside it.
+    h.y = this.pile + RULES.hover - e.lo;
     let toi = Infinity;
     const parts = partsOf(spec, h.pose), shapes = this.shapesOf(parts);
     parts.forEach((p, i) => {
@@ -167,6 +171,8 @@ export class StackSim {
   drop(down = 0.8): boolean {
     const h = this.held;
     if (!h || !this.canDrop) return false;
+    // It has been falling in the hand, and the pile may have moved since the hand last looked. It can have fallen no further than whatever it meets.
+    const low = h.y; this.place(); h.y = Math.max(low, h.ghostY);
     const { R, P } = this, spec = SPECS[h.kind], id = this.pieces.length, at = toEngine(h.x, h.y, 0), v = toEngine(0, -down, 0);
     const body = this.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(at.x, at.y, at.z).setRotation(turnToEngine(h.rot)).setLinvel(v.x, v.y, v.z)
       .enabledTranslations(...IN_PLANE).setCcdEnabled(true).setSoftCcdPrediction(h.kind === 'tampon' ? 0 : P.softCcd).setCanSleep(false).setLinearDamping(P.linearDamping).setAngularDamping(P.angularDamping));
@@ -187,21 +193,29 @@ export class StackSim {
   // ---- one fixed tick ------------------------------------------------------------------------------------------
   step(): void {
     this.tick++;
-    const a = this.active, fall = a ? Math.abs(toGame(a.body.linvel()).y) : 0;
+    const { P } = this, a = this.active, fall = a ? Math.abs(toGame(a.body.linvel()).y) : 0;
     if (this.asleep && !a) return;
+    this.watchAhead();
     this.world.step();
-    let fastest = 0, spin = 0;
+    let fastest = 0, spin = 0, quick = 0;
     for (const p of this.pieces) {
       p.prevPos = p.pos; p.prevRot = p.rot;
       if (p.body.isSleeping()) continue;
       p.pos = toGame(p.body.translation()); p.rot = turnToGame(p.body.rotation());
-      if (p === a) { if (p.pos.y < -0.7) this.lose(p); continue; }
-      const v = p.body.linvel(), w = p.body.angvel(); p.spin = toGame(w).z;
-      fastest = Math.max(fastest, Math.hypot(v.x, v.y, v.z)); spin = Math.max(spin, Math.hypot(w.x, w.y, w.z));
+      const v = p.body.linvel(), w = p.body.angvel();
+      const go = Math.hypot(v.x, v.y, v.z), turn = Math.hypot(w.x, w.y, w.z), tip = turn * p.spec.reach;
+      if (!p.lost && p.kind !== 'tampon') quick = Math.max(quick, tip + Math.min(go, tip));    // coming down flat, the engine sees far enough by itself
+      if (p === a) {
+        if (go > P.longFall && p.body.softCcdPrediction() < P.softCcd) p.body.setSoftCcdPrediction(P.softCcd);
+        if (p.pos.y < -0.7) this.lose(p);
+        continue;
+      }
+      p.spin = toGame(w).z;
+      fastest = Math.max(fastest, go); spin = Math.max(spin, turn);
       if (!p.lost && p.pos.y < -0.7) this.lose(p);
     }
+    this.quick = quick;
     if (a) this.watchLanding(a, fall);
-    const { P } = this;
     this.settleQuiet = fastest < 0.22 && spin < 0.3 ? this.settleQuiet + 1 : 0;
     this.asleep = false;
     if (this.tick % 4 === 0) this.analyse();
@@ -216,18 +230,56 @@ export class StackSim {
     }
   }
 
+  /**
+   * Has the engine look for contacts as far ahead as the quickest corner of a turning pad or liner can travel in the next tick. Its own look-ahead follows
+   * only the middle of a piece, so a pad tipping over a roller put a wing, 2.6 mm thick and moving 7 mm a tick, right inside the pad below before anything
+   * held it. There it stuck, and pushing it out threw the pile about. Only for a real spin, a dozen ticks in a stack of fifty: one wide look
+   * makes the engine keep twice the pairs on its list from then on.
+   */
+  private watchAhead(): void {
+    const { P } = this;
+    const far = (this.quick * P.lookAhead) / P.hz, wide = far > P.lookFrom;
+    this.world.integrationParameters.normalizedPredictionDistance = (wide ? Math.min(P.lookMost, far) : P.prediction) / P.lengthUnit;
+    if (wide) this.lookAgain = Math.round(this.tick + P.lookAgain * P.hz);
+    else if (this.tick === this.lookAgain) this.refresh();
+  }
+  /**
+   * Looking far leaves contacts on file between parts that came to rest millimetres apart, and the engine keeps and solves every one until the pair
+   * moves. They hold nothing up, and cost as much as the ones that do. Being told its own place again is what makes the engine look at a part
+   * afresh. Only parts pressing on nothing are asked, so no force and no position changes: the stack moves exactly as it would have, to the last digit.
+   */
+  private refresh(): void {
+    for (const p of this.pieces) {
+      if (p.lost || p.kind === 'tampon') continue;
+      for (const c of p.colliders) {
+        let load = 0, stale = false;
+        this.world.contactPairsWith(c, (o) => this.world.contactPair(c, o, (m) => { for (let q = 0; q < m.numContacts(); q++) { load += m.contactImpulse(q); stale ||= m.contactDist(q) > this.P.prediction; } }));
+        if (stale && !load) c.setTranslationWrtParent(c.translationWrtParent()!);
+      }
+    }
+  }
+
+  /** The first point where two parts really meet, or -1. A contact on file may be one the engine only sees coming. */
+  private touching(m: RAPIER.TempContactManifold): number {
+    const n = m.numSolverContacts();
+    for (let q = 0; q < n; q++) if (m.solverContactDist(q) <= this.P.prediction) return q;
+    for (let q = 0; q < m.numContacts(); q++) if (m.contactImpulse(q) > 0) return n ? 0 : -1;
+    return -1;
+  }
   private watchLanding(a: Piece, speed: number): void {
     let on: number | null = null, hx = a.pos.x, hy = a.pos.y;
     for (const c of a.colliders) {
       this.world.contactPairsWith(c, (o) => {
         const id = this.owner.get(o.handle);
         if (id === undefined || id === FLOOR || id === a.id) return;
-        this.world.contactPair(c, o, (m) => { if (m.numSolverContacts() > 0) { const s = m.solverContactPoint(0); on = id; if (s) { const q = toGame(s); hx = q.x; hy = q.y; } } });
+        this.world.contactPair(c, o, (m) => { const q = this.touching(m); if (q < 0) return; const s = m.solverContactPoint(q); on = id; if (s) { const at = toGame(s); hx = at.x; hy = at.y; } });
       });
     }
     if (on !== null) {
       a.landed = true; a.landedAt = this.landedAt = this.tick;
+      this.lookAgain = Math.round(this.tick + this.P.lookAgain * this.P.hz);
       this.active = null; this.judging.push({ piece: a, peak: 0 });
+      this.pile = Math.max(this.pile, a.pos.y + extents(a.spec, a.rot).hi);
       this.events.push({ type: 'land', piece: a, impact: Math.min(1, speed / 7), x: hx, y: hy });
       if (!this.over && !this.held) this.takeNext();
     }
@@ -278,16 +330,26 @@ export class StackSim {
   private analyse(): void {
     const P = this.pieces, n = P.length, up: number[][] = P.map(() => []), rests: Array<Array<[number, number, number]>> = P.map(() => []);
     const roots: number[] = [];
+    const low: number[] = [];
+    this.pile = 0;
+    for (const p of P) {
+      p.supported = false;
+      if (p.lost || !p.landed) { low.push(0); continue; }
+      const e = extents(p.spec, p.rot);
+      p.top = p.pos.y + e.hi; low.push(p.pos.y + e.lo);
+      this.pile = Math.max(this.pile, p.top);
+    }
     for (let i = 0; i < n; i++) {
       const p = P[i]!;
-      p.supported = false;
       if (p.lost || !p.landed) continue;
       for (const c of p.colliders) this.world.contactPairsWith(c, (o) => {
         const j = this.owner.get(o.handle);
         if (j === undefined || j === FLOOR || j === i || (j >= 0 && (j < i || P[j]!.lost || !P[j]!.landed))) return;
+        // Most pairs the engine lists are only near. If one is wholly above the other there is nothing to ask, and asking is what costs.
+        if (j >= 0 ? low[j]! - p.top > 0.05 || low[i]! - P[j]!.top > 0.05 : low[i]! > 0.05) return;
         this.world.contactPair(c, o, (m, flipped) => {
+          if (this.touching(m) < 0) return;
           const k = m.numSolverContacts();
-          if (!k) return;
           const ny = toGame(m.normal()).y * (flipped ? -1 : 1);
           if (Math.abs(ny) < 0.35) return;
           const lower = ny > 0 ? i : j, upper = ny > 0 ? j : i;
@@ -305,7 +367,6 @@ export class StackSim {
       const i = stack.pop()!, p = P[i]!;
       if (p.supported) continue;
       p.supported = true;
-      p.top = p.pos.y + extents(p.spec, p.rot).hi;
       top = Math.max(top, p.top);
       stack.push(...up[i]!);
     }
