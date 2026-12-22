@@ -238,7 +238,7 @@ export async function start(loader: Loader): Promise<void> {
     products.setHeld(held && grip, x + slip, bob - lead - tuck, tilt);
     if (slid) shown = 1; else if (shown || (hush > wait && (!landed || hush > 0.3))) shown = Math.min(1, shown + dt / 0.13);      // held back while a reward may still be coming, so two lime shapes never cross
     const show = held && !lift && (slid ? hush > 0.05 : shown > 0) ? Object.assign(aim, held) : null;
-    if (show) show.ghostY = held!.ghostY + (held!.y - held!.ghostY) * (1 - shown) ** 3;
+    if (show) show.ghostY = held!.ghostY + Math.max(0, held!.y - tuck - held!.ghostY) * (1 - shown) ** 3;
     products.setGhost(show);
     if (going) join();
     const b = sim.balance;
