@@ -164,7 +164,7 @@ export function cotton(kind: 'pad' | 'liner', relief: THREE.Texture, print = fal
         // gets in at all. The shadow map cannot see a gap that thin, and would let it through as a row of dashes.
         vec2 cover = mix(vec2(vOver.y, vRoof.y), vAlong > 0.0 ? vec2(vOver.z, vRoof.z) : vec2(vOver.x, vRoof.x), smoothstep(0.40, 0.50, abs(vAlong)));
         under = vSeal * (1.0 - vKit.y) * saturate((vAcross - cover.x) * 9.0) * saturate((cover.y - vAcross) * 9.0)
-          * saturate(saturate((vAlong - vOver.w) * 14.0) + saturate((vRoof.w - vAlong) * 14.0) - step(vOver.w, vRoof.w));
+          * saturate(saturate((vAlong - vOver.w) * 8.0) + saturate((vRoof.w - vAlong) * 8.0) - step(vOver.w, vRoof.w));
         open *= (1.0 - under * (0.12 + 0.78 * smoothstep(0.5, 0.86, vHigh))) * (1.0 - 0.45 * (1.0 - vKit.y) * level * (1.0 - smoothstep(0.15, 0.6, vHigh)));`)
       .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace(/(getShadow\( directional[^;]+) : 1\.0;/, 'firm($1) : 1.0;'))
       .replace('#include <lights_lambert_pars_fragment>', `

@@ -123,8 +123,12 @@ button{position:relative;pointer-events:auto;touch-action:manipulation}
 @media (max-height:700px){.go{height:66px;font-size:27px}}
 
 .title{justify-content:space-between;pointer-events:none}
-.title::before{content:'';position:absolute;inset:0;background:linear-gradient(to bottom,rgba(21,6,9,.78),rgba(21,6,9,0) 38%),linear-gradient(to top,rgba(21,6,9,.8) calc(var(--sb) + 60px),rgba(21,6,9,.5) calc(var(--sb) + 112px),rgba(21,6,9,.34) calc(var(--sb) + 165px),rgba(21,6,9,0) calc(var(--sb) + 200px));transition:opacity .3s}
-.title>*{position:relative}
+.title::before,.title::after{content:'';position:absolute;inset:0;transition:opacity .3s}
+.title::before{background:linear-gradient(to bottom,rgba(21,6,9,.78),rgba(21,6,9,0) 38%)}
+.title::after{background:linear-gradient(to top,rgba(21,6,9,.8) calc(var(--sb) + 60px),rgba(21,6,9,.5) calc(var(--sb) + 112px),rgba(21,6,9,.34) calc(var(--sb) + 165px),rgba(21,6,9,0) calc(var(--sb) + 200px))}
+/* On a squarer screen the machine stands to the right of the controls, and nothing may dim its foot. */
+@media (min-aspect-ratio:16/25){.title::after{-webkit-mask:linear-gradient(to right,#000 38%,transparent 56%);mask:linear-gradient(to right,#000 38%,transparent 56%)}}
+.title>*{position:relative;z-index:1}
 /* As wide as the phone allows, unless that would run into the machine, whose top stands 29.6% down a short screen. Three rows of ink are 2.65em; the 38px is the 20 above them and 18 of air below. */
 .title .head{font-size:min(17vw,(max(29.6*var(--vh),50*var(--vh) - 37vw) - var(--st) - 38px)/2.65)}
 .title .pill{display:inline-block;font-size:24px;line-height:1;margin-top:18px}
@@ -138,7 +142,7 @@ button{position:relative;pointer-events:auto;touch-action:manipulation}
 .title .low{animation:rise .5s var(--weight) backwards .18s}
 @keyframes sink{from{transform:translateY(-46px);opacity:0}}
 @keyframes rise{from{transform:translateY(60px);opacity:0}}
-.title.gone::before{opacity:0}
+.title.gone::before,.title.gone::after{opacity:0}
 .title .top,.title .low{transition:transform .24s cubic-bezier(.6,0,1,.6),opacity .2s .04s}
 .title.gone .top{transform:translateY(-70px);opacity:0}
 .title.gone .low{transform:translateY(120px);opacity:0}
