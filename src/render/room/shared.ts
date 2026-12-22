@@ -13,6 +13,8 @@ export const EDGE = 1.25;
 
 /** Unit vectors pointing from the scene towards each light. */
 export const KEY = new THREE.Vector3(-0.42, 0.72, 0.56).normalize();
+/** What its shadow map covers, in world units, and which way the map's own right and up point. */
+export const LAMP = ((right: THREE.Vector3) => ({ halfW: 2.5, halfH: 4.8, near: 1, far: 26, right, up: new THREE.Vector3().crossVectors(KEY, right) }))(new THREE.Vector3().crossVectors(THREE.Object3D.DEFAULT_UP, KEY).normalize());
 export const RIM = new THREE.Vector3(0.83, -0.27, -0.5).normalize();
 export const FILL = new THREE.Vector3(0.58, -0.06, 0.81).normalize();
 
@@ -62,11 +64,14 @@ vec3 seam(vec3 col, vec3 cell) {
   return col * (1.0 - near) + LIME * 0.62 * cell.x * exp(-d * 40.0);
 }
 float sdBox(vec2 p, vec2 b, float r) { vec2 d = abs(p) - b + r; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r; }
-/* Slow folds, the shape of the machine's picture. Roughly 0..1. */
+/* Slow folds, the shape of the machine's picture. Roughly 0..1. The dark between two of them is bigger than the glass, so a tide of lime
+   lies along the bottom, bent by the same swirl, and a fold runs into it without a crease: the screen is a lamp, and never goes out. */
 float folds(vec2 q, float t) {
   q += 0.34 * vec2(sin(q.y * 2.3 + t * 1.3), cos(q.x * 2.7 - t));
   float a = sin(q.y * 2.05 - q.x * 1.7 + 1.35 * sin(q.x * 1.5 + t * 0.8) - t * 1.6 + 0.6);
-  return 0.42 + 0.34 * a + 0.15 * sin(q.x * 2.6 + q.y * 1.1 + t * 0.9 + a * 0.7);
+  float fold = 0.34 + 0.34 * a + 0.15 * sin(q.x * 2.6 + q.y * 1.1 + t * 0.9 + a * 0.7), tide = min(0.92 - 0.52 * q.y, 0.86);
+  float meet = max(1.0 - abs(fold - tide) * 5.0, 0.0);
+  return max(fold, tide) + 0.05 * meet * meet;
 }
 /* The machine's picture: lime rising out of plum. p runs 0..1 across, y up. The two colours break into grain where
    they meet, so there is never a muddy middle. Reflections pass no grain. */
@@ -80,17 +85,62 @@ vec3 screenColour(vec2 p, float g) {
 #define FINISH gl_FragColor = linearToOutputTexel(gl_FragColor); gl_FragColor.rgb += (ign(gl_FragCoord.xy) - 0.5) / 255.0;
 `;
 
-/** Wide, soft lookups into the key light's shadow map, for surfaces well behind the stack. */
+
+/** One look into the key light's shadow map. Three declares the map itself in its own materials. */
+const LIT_AT = /* glsl */`
+#if NUM_DIR_LIGHT_SHADOWS > 0
+  #ifdef SHADOWMAP_TYPE_PCF
+  float litAt(vec3 p) { return texture(directionalShadowMap[0], p); }
+  #else
+  float litAt(vec3 p) { return step(p.z, textureLod(directionalShadowMap[0], p.xy, 0.0).r); }
+  #endif
+#endif
+`;
+
+/**
+ * Shadows lying on the machine's top and over its front edge, for a material of Three's own. A piece in the air throws a soft one that draws tight as it comes
+ * down to touch: first see how high whatever is in the way hangs, then blur by that much. Every look keeps to the plane of the surface, or
+ * the rounded front edge would catch light in the middle of a shadow.
+ */
+export const TOP_SHADOW = /* glsl */`${LIT_AT}
+#if NUM_DIR_LIGHT_SHADOWS > 0
+float topShadow(vec4 c, vec3 n) {
+  const vec3 ACROSS = ${v3(LAMP.right)} * ${f(LAMP.halfW * 2)}, UP = ${v3(LAMP.up)} * ${f(LAMP.halfH * 2)};
+  const float UNIT = ${f(1 / (LAMP.far - LAMP.near))};
+  vec3 p = c.xyz / c.w;
+  vec2 e = min(p.xy, 1.0 - p.xy), slope = vec2(dot(n, ACROSS), dot(n, UP)) * UNIT / max(dot(n, KEY), 0.25);
+  if (min(e.x, e.y) <= 0.0 || p.z >= 1.0) return 1.0;
+  float phi = ign(gl_FragCoord.xy) * 6.2832, hit = 0.0, high = 0.0, s = 0.0;
+  p.z -= 0.0004;
+  for (int i = 0; i < 8; i++) {
+    float k = float(i) + 0.5, a = k * 2.39996 + phi;
+    vec2 o = vec2(cos(a), sin(a) * 0.52) * sqrt(k * 0.125) * 0.024;
+    vec3 at = p + vec3(o, dot(o, slope));
+    hit += 1.0 - litAt(at);
+    high += 3.0 - litAt(at - vec3(0.0, 0.0, 0.2 * UNIT)) - litAt(at - vec3(0.0, 0.0, 0.5 * UNIT)) - litAt(at - vec3(0.0, 0.0, 0.9 * UNIT));
+  }
+  if (hit <= 0.0) return 1.0;
+  float spread = mix(0.004, 0.024, min(high / (hit * 3.0), 1.0));
+  for (int i = 0; i < 16; i++) {
+    float k = float(i) + 0.5, a = k * 2.39996 + phi;
+    vec2 o = vec2(cos(a), sin(a) * 0.52) * sqrt(k * 0.0625) * spread;
+    s += litAt(p + vec3(o, dot(o, slope)));
+  }
+  return mix(1.0, s * 0.0625, smoothstep(0.0, 0.06, min(e.x, e.y)));
+}
+#endif
+`;
+
+/** Wide, soft lookups into the same map, for surfaces well behind the stack. */
 export const SOFT_SHADOW = /* glsl */`
 #if NUM_DIR_LIGHT_SHADOWS > 0
   #ifdef SHADOWMAP_TYPE_PCF
   uniform sampler2DShadow directionalShadowMap[NUM_DIR_LIGHT_SHADOWS];
-  float litAt(vec3 p) { return texture(directionalShadowMap[0], p); }
   #else
   uniform sampler2D directionalShadowMap[NUM_DIR_LIGHT_SHADOWS];
-  float litAt(vec3 p) { return step(p.z, textureLod(directionalShadowMap[0], p.xy, 0.0).r); }
   #endif
 #endif
+${LIT_AT}
 float softShadow(vec4 c, float spread) {
   #if NUM_DIR_LIGHT_SHADOWS > 0
   vec3 p = c.xyz / c.w;

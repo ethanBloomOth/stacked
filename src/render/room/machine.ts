@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { BASE } from '../../sim/params';
-import { clocks, FLOOR_Y, GLSL, SCREEN } from './shared';
+import { clocks, FLOOR_Y, GLSL, SCREEN, TOP_SHADOW } from './shared';
 
 type Finish = { color: number; rough: number; glow?: number };
 const STEEL: Finish = { color: 0x3d3b40, rough: 0.5 };
@@ -99,6 +99,12 @@ export function buildMachine(cloud: THREE.Texture, grain: THREE.Texture): THREE.
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aSurface; varying vec2 vSurface; varying vec3 vAt; varying vec3 vNormalW;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurface = aSurface; vAt = position; vNormalW = normal;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec2 vSurface; varying vec3 vAt; varying vec3 vNormalW;${GLSL} uniform sampler2D uCloud;`)
+      .replace('#include <shadowmap_pars_fragment>', `#include <shadowmap_pars_fragment>\n${TOP_SHADOW}`)
+      .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace(/getShadow\( directional[^;]+(?= : 1\.0;)/, '( vAt.y > -0.6 ? topShadow( vDirectionalShadowCoord[ i ], normalize( vNormalW ) ) : $& )'))
+      // The room gives back plum. Left alone in a shadow that is a brown stain, so the top keeps to charcoal.
+      .replace('#include <aomap_fragment>', `float top = 0.6 * max(vNormalW.y, 0.0); const vec3 EVEN = vec3(0.34, 0.33, 0.33);
+        reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, vec3(dot(reflectedLight.indirectDiffuse, EVEN)), top);
+        reflectedLight.indirectSpecular = mix(reflectedLight.indirectSpecular, vec3(dot(reflectedLight.indirectSpecular, EVEN)), top);`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vSurface.x;')
       // Powder coat: a fine orange-peel, laid flat on whichever face this is. Its mipmaps flatten it before it can shimmer.
       .replace('#include <normal_fragment_maps>', `
