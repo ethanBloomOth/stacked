@@ -163,8 +163,8 @@ export class Rig {
     const t = CROWN * Math.tan((p.fov * Math.PI) / 360), dist = p.w / (2 * Math.tan((p.fov * Math.PI) / 360) * this.stage.camera.aspect);
     return y - (t * dist) / (Math.cos(p.pitch) + t * Math.sin(p.pitch));
   }
-  /** A landing. 1 is a pad from full height; the frame dips with the stack and comes back. */
-  thump(v: number): void { this.kick.v += v * 2.3; }
+  /** A landing. 1 is a pad from full height; the frame dips with the stack and comes back, always by less than the cotton does. */
+  thump(v: number): void { this.kick.v += v * 0.8; }
   rattle(v: number): void { this.shake = Math.max(this.shake, v); }
   /** One slow swell back and up, for the moment the wall ends. */
   lift(): void { this.swell.v += 4.6; }

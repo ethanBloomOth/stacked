@@ -1,6 +1,6 @@
 // Real-time frame capture of one moment, with real touches. usage: strip.mjs <out dir> <device> <pieces first> <pad|tampon|liner> <pose> <x> <pre ms> <post ms>
 // Writes f0000.jpg... named by milliseconds after the finger lifts, so motion can be read frame by frame.
-// The finger rests a quarter of a second and lifts, as in play. TAP=1 does a quick still tap instead, which waits to see if a second tap follows.
+// The finger rests a quarter of a second and lifts, as in play. TAP=1 does a quick still tap instead. TWICE=<ms> follows that tap with a second one so many ms later, which catches the piece and turns it.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { open, plan, mixed, tables } from './browser.mjs';
 const [out, device = 'pro', first = 1, kind = 'pad', pose = 0, x = 0, pre = 120, post = 900] = process.argv.slice(2);
@@ -15,7 +15,7 @@ c.on('Page.screencastFrame', (f) => { frames.push({ t: f.metadata.timestamp * 10
 const { width, height } = page.viewportSize();
 await c.send('Page.startScreencast', { format: 'jpeg', quality: 88, everyNthFrame: 1, maxWidth: width * 2, maxHeight: height * 2 });
 await page.waitForTimeout(Number(pre));
-const lifted = await page.evaluate(([x, y, hold]) => { const el = document.elementFromPoint(x, y), f = (t) => el.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: x, clientY: y })); f('pointerdown'); return new Promise((ok) => setTimeout(() => { f('pointerup'); ok(Date.now()); }, hold)); }, [width / 2, height * 0.7, process.env.TAP ? 90 : 260]);
+const lifted = await page.evaluate(([x, y, hold, twice]) => { const el = document.elementFromPoint(x, y), f = (t) => el.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: x, clientY: y })); f('pointerdown'); return new Promise((ok) => setTimeout(() => { f('pointerup'); ok(Date.now()); if (twice) setTimeout(() => { f('pointerdown'); setTimeout(() => f('pointerup'), 70); }, twice); }, hold)); }, [width / 2, height * 0.7, process.env.TAP || process.env.TWICE ? 90 : 260, Number(process.env.TWICE ?? 0)]);
 await page.waitForTimeout(Number(post)); await c.send('Page.stopScreencast');
 const log = await page.evaluate(() => { const s = window.__stacked.sim; return { pieces: s.pieces.length, cm: s.scoreCm, strikes: s.strikes, streak: s.streak }; });
 for (const f of frames) writeFileSync(`${out}/f${f.t < lifted ? '-' : '+'}${String(Math.abs(Math.round(f.t - lifted))).padStart(4, '0')}.jpg`, Buffer.from(f.data, 'base64'));
