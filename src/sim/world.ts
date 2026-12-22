@@ -159,12 +159,10 @@ export class StackSim {
     h.ghostY = h.y - (Number.isFinite(toi) ? toi : h.y + BASE.height);
     h.ghostOn = h.ghostY + e.lo > -0.3;
   }
+  /** The held piece's four edges, from its middle. */
+  get size(): ReturnType<typeof extents> { const h = this.held; return h ? extents(SPECS[h.kind], h.rot) : { lo: 0, hi: 0, left: 0, right: 0 }; }
   /** How far to either side the held piece can be steered. The longer it is, the sooner it meets the edge of the screen. */
-  get reach(): number {
-    if (!this.held) return RULES.reach;
-    const e = extents(SPECS[this.held.kind], this.held.rot);
-    return Math.min(RULES.reach, RULES.edge - Math.max(-e.left, e.right));
-  }
+  get reach(): number { const e = this.size; return Math.min(RULES.reach, RULES.edge - Math.max(-e.left, e.right)); }
   moveTo(x: number): void { if (this.held) { const r = this.reach; this.held.x = Math.max(-r, Math.min(r, x)); this.place(); } }
   rotateHeld(): void {
     const h = this.held;

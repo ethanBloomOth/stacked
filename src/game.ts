@@ -59,6 +59,11 @@ export async function start(loader: Loader): Promise<void> {
   const v = rig.look.clone(), onScreen = (x: number, y: number, z: number): void => { v.set(x, y, z).project(stage.camera); v.x = ((v.x + 1) / 2) * stage.width; v.y = ((1 - v.y) / 2) * stage.height; };
   // Bonus centimetres slide the ruler down the stack, so its top always reads as the score.
   const yOf = (cm: number): number => { onScreen(0, (cm - bonus) * CM, 0); return v.y; };
+  /** For the ruler: how far left the piece in the hand reaches, and the top and bottom of it and of its outline. */
+  const span = (h: Held): number[] => {
+    const e = sim.size, y = h.y + hoist(h) - drawn - tuck, at = [y + e.hi, y + e.lo, h.ghostY + e.hi, h.ghostY + e.lo].map((y) => { onScreen(x + e.left, y, 0); return v.y; });
+    return [v.x, ...at];
+  };
 
   let sim = fresh();
   let mode: 'title' | 'play' | 'fall' | 'end' = 'title';
@@ -248,15 +253,14 @@ export async function start(loader: Loader): Promise<void> {
     const b = sim.balance;
     let top = 0;
     if (mode === 'play') top = Math.max(0, b.supportedTop); else if (mode !== 'title') for (const p of sim.pieces) top = Math.max(top, p.pos.y);
-    rig.hand = held ? held.x + Math.sign(held.x) * SPECS[held.kind].reach : 0;
-    rig.foot = hud.foot; rig.update(dt, top, mode === 'play' ? b.danger : 0, b.dir);
+    rig.foot = hud.foot; rig.update(dt, top, mode === 'play' ? b.danger : 0, b.dir, mode === 'title' ? undefined : sim.pieces);
     fx.aim(show, x); room.update(dt, top, clock, top * (1 + (bonus * CM) / Math.max(1, sim.best))); fx.update(mode === 'fall' ? dt * slowmo : dt, top, mode === 'play' ? b.danger : 0);
     hud.lean(mode === 'play' ? b.danger : 0, b.dir); hud.update(dt);
     still = moving ? 0 : still + 1;
     if (still < 3) stage.renderer.shadowMap.needsUpdate = true;
     bonus += (sim.bonusCm - bonus) * Math.min(1, dt * 5);
     stage.render(); inset.render(stage, box, top, dt, sim.pieces);
-    hud.world(yOf); hud.inset(mode === 'play' ? inset.alpha : 0);
+    hud.world(yOf, held && held === sim.held ? span(held) : undefined); hud.inset(mode === 'play' ? inset.alpha : 0);
     // Pip stands on the machine on the title and by the verdict at the end. During a run she has a ledge of her own.
     if (mode === 'end') { v.x = screens.spot.x; v.y = screens.spot.y; } else if (mode === 'title') onScreen(PERCH.x, PERCH.y, PERCH.z);
     pip.update(dt, v.x, v.y, mode === 'play' ? b.danger : 0, b.dir, mode !== 'end' && inset.open);

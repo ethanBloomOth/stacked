@@ -140,13 +140,16 @@ export class Hud {
   record(cm: number): void {
     this.bestCm = cm; this.beaten = false; this.bestSeen = null; this.best.textContent = `Best ${cm}`; this.line.className = cm ? 'best' : 'best none';
   }
-  /** Called every frame with a function from centimetres to screen y. Rules the left edge and marks the record. */
-  world(yOf: (cm: number) => number): void {
+  /**
+   * Called every frame with a function from centimetres to screen y. Rules the left edge and marks the record.
+   * `over`: how far left the piece in the hand reaches, and the top and bottom of it and of its outline. A figure steps aside for either.
+   */
+  world(yOf: (cm: number) => number, over?: readonly number[]): void {
     const zero = yOf(0), pitch = zero - yOf(10), first = Math.max(1, Math.ceil((zero - this.H) / pitch)), low = this.H - this.bottom - 106 - (this.H < 700 ? 16 : 110) * Math.min(1, Math.max(0, this.inOpacity) * 5);
     // The record's line is wholly there or wholly not, with a little slack so it cannot flicker, and the figure it would strike out steps aside.
     const record = this.bestCm ? yOf(this.bestCm) : -1e3, slack = this.bestSeen ? 0 : 8, lit = record - this.floor > 14 + slack && this.H - record > 14 + slack;
     for (let k = 0; k < TICKS; k++) {
-      const n = first + k, t = this.ticks[n % TICKS]!, y = yOf(n * 10), seen = Math.max(0, Math.min(1, (y - this.floor - 12) / 40, (low - y) / 40, lit && !this.beaten ? (Math.abs(y - record) - 10) / 4 : 1));
+      const n = first + k, t = this.ticks[n % TICKS]!, y = yOf(n * 10), seen = Math.max(0, Math.min(1, (y - this.floor - 12) / 40, (low - y) / 40, lit && !this.beaten ? (Math.abs(y - record) - 10) / 4 : 1, over ? Math.max((over[0]! - 60) / 14, Math.min(Math.max(over[1]! - y, y - over[2]!), Math.max(over[3]! - y, y - over[4]!)) / 12 - 1) : 1));
       if (seen !== t.seen) { t.seen = seen; t.el.style.opacity = seen.toFixed(2); }
       if (!seen) continue;
       if (t.n !== n) { t.n = n; t.num.data = String(n * 10); t.el.classList.toggle('major', n % 5 === 0); }
