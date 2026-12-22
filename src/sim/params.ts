@@ -40,6 +40,7 @@ export const RULES = {
   noticeSec: 1.2,                    // the first of the two warnings must be at least this old when the fall starts
   thetaRef: 9,                       // degrees of spare tilt that count as completely safe
   alarmOn: 0.62, alarmOff: 0.48,     // first warning
+  lying: 0.55, rolling: 1.5,         // the most a tampon lying still on top can read, and the spin, in radians a second (a centimetre a second), at which it is no longer still
   criticalOn: 0.84, criticalOff: 0.7,// second warning
   alarmHold: 0.7,                    // seconds the stack must be calm before an alarm clears
   alarmGap: 5,                       // and the least time before the same alarm may ring again

@@ -327,7 +327,10 @@ export class StackSim {
       const h = Math.max(0.5, my / m - ys / yn), x = mx / m + (mv / m) / Math.sqrt(-this.P.gravity / h);
       const d = Math.min(x - l, r - x), theta = (Math.atan2(d, h) * 180) / Math.PI;
       // Losing one loose piece off the top is a nuisance. Losing half the stack is the run. Weight the reading to match.
-      const weight = 0.72 + 0.28 * Math.min(1, (m / total) * 2.5), danger = weight * Math.max(0, Math.min(1, 1 - theta / RULES.thetaRef));
+      const weight = 0.72 + 0.28 * Math.min(1, (m / total) * 2.5), p = P[i]!;
+      // A round tampon has no width under it, so it always reads as going over. Lying still with nothing on it, it is not: hold it under the alarm until it rolls or something lands on it.
+      const lying = members.length === 1 && p.kind === 'tampon' && p.pose === 0 && Math.abs(p.spin) < RULES.rolling;
+      const danger = Math.min(lying ? RULES.lying : 1, weight * Math.max(0, Math.min(1, 1 - theta / RULES.thetaRef)));
       if (danger > worst || (worst === 0 && theta < spare)) { worst = Math.max(worst, danger); spare = theta; dir = Math.sign(x - (l + r) / 2); cx = x; cl = l; cr = r; }
     }
     const b = this.balance, rate = worst > b.danger ? 0.4 : 0.07;
