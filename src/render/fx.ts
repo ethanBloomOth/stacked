@@ -174,9 +174,9 @@ export class Fx {
       this.fluff(p.pos.x + s * f.hx * (0.6 + R() * 0.4), y + 0.03, f.hz * (0.6 + R() * 0.6), s * (0.5 + R() * 1.4) * k, (0.5 + R()) * k, 0.3 + R() * 0.4, 0.7 + R() * 0.7, 0.02, 0.32, 2.8, 0.16);
     }
   }
-  /** One is a click. It builds to five, which ripples down through every piece that earned it, then holds a steady small ring between fives. */
+  /** None is a nod. One is a click. It builds to five, which ripples down through every piece that earned it, then holds a steady small ring between fives. */
   clean(p: Piece, streak: number): void {
-    const five = streak % RULES.streakLength === 0, n = five ? 5 : streak < 5 ? streak : 2, f = foot(p);
+    const five = streak > 0 && streak % RULES.streakLength === 0, n = five ? 5 : streak < 5 ? streak : 2, f = foot(p);
     if (streak <= 1) this.recent.fill(null);
     this.recent[this.n = (this.n + 1) % 5] = p;
     this.ring(p, 0.2 + n * 0.07, 0.3 + n * 0.02, 0, 0.6 + n * 0.08);
@@ -253,10 +253,16 @@ export class Fx {
  * A tall tower can stand quite still with a steady lean, so what gives a doubtful landing away is the piece itself: it is
  * still rocking, or lying on a slope. scripts/lab/sure.ts counts how often this is right.
  */
-export function sure(p: Piece, worst: number, lean: number): boolean {
-  if (!p.supported || worst >= RULES.alarmOn || lean >= 0.6) return false;
+export function sure(p: Piece, worst: number, lean: number): boolean { return worst < RULES.alarmOn && lean < 0.6 && poised(p); }
+/**
+ * Once a tower leans past the alarm line nothing set on it can be clean, however well it is placed, and that can last thirty drops.
+ * This is the landing that still deserves a nod: level, still, and the lean no worse than `before` the touch. `stir` is the fastest
+ * thing in the pile. While something is on its way off, a nod would come just ahead of the warning.
+ */
+export function tidy(p: Piece, worst: number, lean: number, before: number, stir: number): boolean { return worst >= RULES.alarmOn && lean < RULES.criticalOn && lean <= before + 0.02 && stir < 0.3 && poised(p); }
+function poised(p: Piece): boolean {
   const q = p.rot, slope = p.kind === 'tampon' ? 0 : 2 * (q.x * q.y + q.w * q.z);
-  return Math.abs(p.spin) + 2 * Math.abs(slope) < 0.6;
+  return p.supported && Math.abs(p.spin) + 2 * Math.abs(slope) < 0.6;
 }
 
 /** Seconds a tampon spends in the air after its first touch. Its second tick is timed to this. */
