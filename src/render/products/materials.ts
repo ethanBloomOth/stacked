@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CM } from '../../sim/params';
 import { DIM, type Kind } from '../../sim/pieces';
+import { CORD } from './soft';
 
 /** Shared by every product shader, so the picture and its shadow always bend together. */
 export const uTime = { value: 0 };
@@ -39,46 +40,49 @@ void soften(inout vec3 p, inout vec3 n) {
 
 /**
  * The tampon's string. The applicator never moves; the string is a rope lowered from the plunger's open end: it leaves
- * along the barrel, turns to hang, and what is longer than the drop runs along the surface. It can step down twice on the
- * way, off a cushion's shoulder onto the film and then off the film's edge, and hugs each level in between.
- * aSoft: swing x, swing z, clear drop beneath the open end, heading.
- * aLimp: distance to the first edge, drop beyond it, distance on to the second edge, drop beyond that. aBack: curl, slope of the first landing.
+ * along the barrel, turns to hang, and what is longer than the drop runs along whatever is there, link by link.
+ * aLay: swing x, swing z, clear drop beneath the open end, heading; curl; then the dip of each link.
  */
 const TAMPON = /* glsl */`
-attribute vec4 kit, aSoft, aLimp; attribute vec2 aBack;
+attribute vec4 kit; attribute mat4 aLay;
 const float FOOT = ${f(((DIM.tampon.barrel + DIM.tampon.plunger) / 2) * CM)};
 float laid, tucked;                                                         // 1 where the string lies on something; 1 where the foot stands on it
 float past(float x, float r) { return x > 20.0 * r ? x : r * log(1.0 + exp(x / r)); }          // max(x, 0) with its corner rounded
 /* Length spent turning a corner of radius r after travelling u past it. The rest has gone the new way. */
 float corner(float u, float r) { return r * (1.0 - exp(-u / r)); }
-/* A rope that has run u over an edge: how far on it is, how far down, and how much of it has landed below. */
-vec3 spill(float u, float drop) { float x = corner(u, 0.09), v = u - x, o = past(v - drop, 0.008); return vec3(x, v - o, o); }
+vec2 link(int i) { i += 5; float dip = aLay[i >> 2][i & 3]; return vec2(cos(dip), sin(dip)); }
+/* How far on and how far down the string is, q past its touchdown: a smooth curve through the joints. */
+vec2 trail(float q) {
+  float at = min(q / ${f(CORD.link)}, ${f(CORD.links - 0.001)}), t = fract(at); int n = int(at);
+  vec2 p = vec2(0.0), way = link(n), from = n > 0 ? link(n - 1) : way, to = n < ${CORD.links - 1} ? link(n + 1) : way;
+  for (int i = 0; i < n; i++) p += link(i);
+  laid = smoothstep(0.0, 0.03, q) * smoothstep(0.5, 0.85, way.x);
+  return (p + way * t * t * (3.0 - 2.0 * t) + ((from + way) * (1.0 - t) - (way + to) * t) * 0.5 * t * (1.0 - t)) * ${f(CORD.link)};
+}
 vec3 cord(float s, vec3 g, vec3 h, vec3 b) {
   float e = s < 0.0 ? s : corner(s, 0.055), left = s - e;
   vec3 p = vec3(0.0, -e, 0.0);
-  float q = past(dot(p, g) + left - aSoft.z, 0.02), hung = s - q;
+  float q = past(dot(p, g) + left - aLay[0].z, 0.02), hung = s - q;
   p += g * (left - q) + (b * sin(hung * 13.0) + h * 0.7 * sin(hung * 8.0 + 2.0)) * 0.02 * smoothstep(0.02, 0.35, hung);
-  float k = aBack.x + 0.01, m = min(q, aLimp.x), a = k * m;
-  vec3 one = spill(q - m, aLimp.y);
-  float n = min(one.z, aLimp.z);
-  vec3 two = spill(one.z - n, aLimp.w);
-  laid = smoothstep(0.0, 0.03, q) * max(1.0 - smoothstep(0.0, 0.03, one.y), max(smoothstep(0.0, 0.02, one.z) * (1.0 - smoothstep(0.0, 0.03, two.y)), smoothstep(0.0, 0.02, two.z)));
-  tucked = (1.0 - smoothstep(-0.0125, 0.01, aSoft.z)) * (1.0 - smoothstep(0.065, 0.11, s));
-  p += (h * sin(a) + b * (1.0 - cos(a))) / k + b * 0.013 * sin(m * 17.0) * smoothstep(0.0, 0.2, m);
-  return p + (h * cos(a) + b * sin(a)) * (one.x + n + two.x + two.z) + g * (one.y + n * aBack.y + two.y + tucked * 0.006);
+  vec2 run = trail(q);
+  float k = aLay[1].x + 0.01, a = k * run.x, wave = 0.013 * sin(run.x * 17.0) * min(1.0, run.x * 5.0);
+  tucked = (1.0 - smoothstep(-0.0125, 0.01, aLay[0].z)) * (1.0 - smoothstep(0.065, 0.11, s));
+  return p + h * (sin(a) / k - sin(a) * wave) + b * ((1.0 - cos(a)) / k + cos(a) * wave) + g * (run.y + tucked * 0.006);
 }
 void soften(inout vec3 p, inout vec3 n) {
   laid = tucked = 0.0;
   if (kit.y < 0.5) return;
   mat3 turn = mat3(instanceMatrix);
-  vec3 g = normalize(vec3(aSoft.x, -1.0, aSoft.y)), h = vec3(sin(aSoft.w), 0.0, cos(aSoft.w));
+  vec3 g = normalize(vec3(aLay[0].x, -1.0, aLay[0].y)), h = vec3(sin(aLay[0].w), 0.0, cos(aLay[0].w));
   h = normalize(h - g * dot(h, g)) * turn; g = g * turn;
   vec3 b = cross(g, h);
   float s = -FOOT - p.y;
   vec3 t = normalize(cord(s + 0.006, g, h, b) - cord(s - 0.006, g, h, b)), c = cord(s, g, h, b);
   vec3 u = normalize(cross(t, b + g * 0.31)), v = cross(t, u), w = u * p.x + v * p.z;
   n = u * n.x - t * n.y + v * n.z;
-  p = vec3(0.0, -FOOT, 0.0) + c + w - g * dot(w, g) * 0.5 * tucked;         // pressed flat under the foot, so it comes out beneath the rim
+  float low = dot(w, g);
+  // Pressed flat under the foot, so it comes out beneath the rim. The knot and the tuft are fatter than the string, and lie flat side down.
+  p = vec3(0.0, -FOOT, 0.0) + c + w - g * (low * 0.5 * tucked + max(0.0, low - ${f(CORD.r)}) * laid);
 }
 `;
 
@@ -126,11 +130,11 @@ export function cotton(kind: 'pad' | 'liner', relief: THREE.Texture, print = fal
       float out_ = kit.z * kit.y;
       vMap = uv; vX = normalMatrix * instanceMatrix[0].xyz; vZ = normalMatrix * instanceMatrix[2].xyz;
       vKit = vec4(kit.x * (1.0 - 0.8 * aSoft.y * (1.0 - kit.y) * (1.0 - kit.w) * smoothstep(0.1, 0.9, position.y / uThick)),
-        kit.y, kit.z - out_, mix(0.45, position.z > 0.0 ? aBack.x : aBack.y, smoothstep(0.0, 0.2, out_)));`);
+        kit.y, kit.z - out_, mix(0.45, position.z > 0.0 ? aBack.x : aBack.y, smoothstep(0.0, 0.2, out_)) + out_ * (0.7 - 1.3 * out_));`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>\n${LIGHT}\n
-        uniform sampler2D uRelief; uniform vec2 uKeep; centroid varying vec2 vMap; centroid varying vec4 vKit; flat varying vec3 vX, vZ; float open, press;
-        const vec3 BARE = vec3(0.595, 0.568, 0.615), BACKED = vec3(0.735, 0.715, 0.750), PRESSED = vec3(0.560, 0.500, 0.535);`)
+        uniform sampler2D uRelief; uniform vec2 uKeep; centroid varying vec2 vMap; centroid varying vec4 vKit; flat varying vec3 vX, vZ; float open, press, near;
+        const vec3 BARE = vec3(0.595, 0.568, 0.615), BACKED = vec3(0.735, 0.715, 0.750), PRESSED = vec3(0.440, 0.425, 0.437);`)
       .replace('#include <normal_fragment_maps>', `
         vec3 relief = texture2D(uRelief, vMap, 0.35).rgb; vec2 slope = (relief.rg - 0.50196) * 3.2;
         // Seen edge-on the fine quilting melts away, or it would sparkle. uKeep: how much slope and shade stays even then.
@@ -141,7 +145,9 @@ export function cotton(kind: 'pad' | 'liner', relief: THREE.Texture, print = fal
         normal = normalize(normal - vX * slope.x - vZ * slope.y);
         // The pressed oval is what says pad, so it is drawn from the shape itself and holds at any angle and any size.
         float blur = fwidth(vKit.z); press = smoothstep(0.1 - blur, 0.5 + blur, vKit.z);
-        open = mix(vKit.x, 1.0, 0.8 * flat_) * mix(1.0, relief.b, mix(keep.y, 1.0, level) * (1.0 - 0.65 * press));`)
+        // Up close a flat line reads as cord laid on top, so there the tint gives way to the groove's own walls and the stitches along its floor.
+        near = 1.0 - smoothstep(0.10, 0.20, blur);
+        open = mix(vKit.x, 1.0, 0.8 * flat_) * mix(1.0, relief.b, mix(keep.y, 1.0, level) * (1.0 - 0.8 * press * (1.0 - near)));`)
       .replace('#include <lights_lambert_pars_fragment>', `
         varying vec3 vViewPosition;
         struct LambertMaterial { vec3 diffuseColor; float specularStrength; };
@@ -153,7 +159,7 @@ export function cotton(kind: 'pad' | 'liner', relief: THREE.Texture, print = fal
         #define RE_Direct RE_Direct_Lambert`)
       .replace('#include <envmap_fragment>', '')
       .replace(/vec3 outgoingLight = [^;]+;/, `
-        vec3 outgoingLight = knee((reflectedLight.directDiffuse * mix(1.0, open, 0.6) + ambient(normal)) * shelter(open)) * mix(vec3(1.0), mix(BARE, BACKED, vKit.w), vKit.y) * mix(vec3(1.0), PRESSED, press);`);
+        vec3 outgoingLight = knee((reflectedLight.directDiffuse * mix(1.0, open, 0.6) + ambient(normal)) * shelter(open)) * mix(vec3(1.0), mix(BARE, BACKED, vKit.w), vKit.y) * mix(vec3(1.0), PRESSED, press * (1.0 - 0.8 * near));`);
     if (print) s.fragmentShader = s.fragmentShader.replace('#include <colorspace_fragment>', PRINT);
   };
   m.customProgramCacheKey = () => (print ? 'cotton-print' : 'cotton');

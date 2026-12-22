@@ -16,7 +16,11 @@ const KINDS: Kind[] = ['pad', 'tampon', 'liner'];
 const MAX = 90;
 /** How far the piece in the hand is tipped towards the player, in radians. Seen edge-on a liner is a white sliver; the outline below shows the true pose. */
 const LEAN: Record<Kind, number> = { pad: 0.36, tampon: 0, liner: 0.5 };
-interface Batch { mesh: THREE.InstancedMesh; soft: THREE.InstancedBufferAttribute; limp: THREE.InstancedBufferAttribute; back: THREE.InstancedBufferAttribute }
+/** An upright tampon is held this much higher than it hangs in the simulation, or its plunger would hide inside its own landing outline. */
+const HOIST = 0.25;
+interface Batch { mesh: THREE.InstancedMesh; lanes: THREE.InstancedBufferAttribute[] }
+/** What the shaders read for each piece: the attribute's name and how many numbers it holds. */
+const SHEET_LANES: Array<[string, number]> = [['aSoft', 4], ['aLimp', 4], ['aBack', 2]], CORD_LANES: Array<[string, number]> = [['aLay', 16]];
 
 /** Draws every product. One instanced mesh per kind, so fifty pieces cost the same three draw calls as three. */
 export class Products {
@@ -50,11 +54,14 @@ export class Products {
   private constructor(private shapes: Record<Kind, THREE.BufferGeometry>, private relief: THREE.Texture) {
     const outline = outlineMaterial(), size = new THREE.Vector2();
     for (const k of KINDS) {
-      const geo = shapes[k], soft = lanes(MAX), limp = lanes(MAX), back = lanes(MAX, 2), mesh = new THREE.InstancedMesh(geo, k === 'tampon' ? this.plastic : cotton(k, relief), MAX);
-      geo.setAttribute('aSoft', soft); geo.setAttribute('aLimp', limp); geo.setAttribute('aBack', back);
+      const geo = shapes[k], mesh = new THREE.InstancedMesh(geo, k === 'tampon' ? this.plastic : cotton(k, relief), MAX);
+      const lanes = (k === 'tampon' ? CORD_LANES : SHEET_LANES).map(([name, size]) => {
+        const lane = new THREE.InstancedBufferAttribute(new Float32Array(MAX * size), size).setUsage(THREE.DynamicDrawUsage) as THREE.InstancedBufferAttribute;
+        geo.setAttribute(name, lane); return lane;
+      });
       mesh.customDepthMaterial = shadowOf(k); mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.count = 0;
-      this.batches[k] = { mesh, soft, limp, back }; this.group.add(mesh);
+      this.batches[k] = { mesh, lanes }; this.group.add(mesh);
 
       const shell = new THREE.InstancedBufferGeometry();
       shell.setAttribute('position', geo.getAttribute('position')); shell.setIndex(k === 'tampon' ? withoutString(geo) : geo.getIndex()); shell.instanceCount = GHOST_COPIES;
@@ -102,11 +109,11 @@ export class Products {
     }
   }
   private write(kind: Kind, i: number, s: Soft, size = 1): void {
-    const b = this.batches[kind], t = s.trail;
+    const b = this.batches[kind], [soft, limp, back] = b.lanes;
     b.mesh.setMatrixAt(i, this.m.compose(this.p, this.q, this.s.setScalar(size))); b.mesh.instanceMatrix.needsUpdate = true;
-    if (kind === 'tampon') { b.soft.setXYZW(i, s.sway[0].x, s.sway[1].x, s.drop.x, t[4].x); b.limp.setXYZW(i, t[0].x, t[1].x, t[2].x, t[3].x); b.back.setXY(i, t[5].x, t[6].x); }
-    else { b.soft.setXYZW(i, s.squash.x, s.load.x, s.bulge.x, s.flutter); b.limp.setXYZW(i, s.wings[0].x, s.wings[1].x, s.ends.x, s.phase); b.back.setXY(i, s.back[0].x, s.back[1].x); }
-    b.soft.needsUpdate = b.limp.needsUpdate = b.back.needsUpdate = true;
+    if (kind === 'tampon') { const a = soft!.array, o = i * 16; a[o] = s.sway[0].x; a[o + 1] = s.sway[1].x; a[o + 2] = s.drop.x; for (let k = 0; k < s.trail.length; k++) a[o + 3 + k] = s.trail[k]!.x; }
+    else { soft!.setXYZW(i, s.squash.x, s.load.x, s.bulge.x, s.flutter); limp!.setXYZW(i, s.wings[0].x, s.wings[1].x, s.ends.x, s.phase); back!.setXY(i, s.back[0].x, s.back[1].x); }
+    for (const lane of b.lanes) lane.needsUpdate = true;
   }
   /**
    * The piece in the player's hand: drawn past the live count so it never collides with a real slot. A new one drops into
@@ -114,7 +121,7 @@ export class Products {
    */
   setHeld(h: Held | null, x: number, bob: number, tilt: number): void {
     if (!h || this.used[h.kind] >= MAX) { this.holding = null; return; }
-    const s = this.hand[h.kind], y = h.y + bob, dt = this.dt;
+    const s = this.hand[h.kind], y = h.y + bob + (h.kind === 'tampon' && h.pose === 1 ? HOIST : 0), dt = this.dt;
     if (this.holding !== h) { this.holding = h; this.age = 0; s.take(new Soft(h.kind)); s.phase = turnOf(uTime.value * 7); this.at.y = y + 0.3; }
     this.age += dt; this.tilt = tilt;
     this.at.set(x, this.at.y + (y - this.at.y) * (1 - Math.exp(-dt * 20)), 0);
@@ -153,7 +160,7 @@ export class Products {
     ink.tampon.envMap = this.plastic.envMap;
     this.thumbs = drawThumbs(renderer, (k, q, standing) => {
       const mesh = new THREE.InstancedMesh(this.shapes[k], ink[k], 1), s = new Soft(k);
-      if (standing) { s.drop.x = -CORD.r; s.trail[5].x = 8; }
+      if (standing) { s.drop.x = -CORD.r; s.trail[1]!.x = 8; }
       this.q.copy(q); this.p.set(0, 0, 0); this.write(k, 0, s);
       mesh.setMatrixAt(0, this.m); mesh.frustumCulled = false;
       return mesh;
@@ -165,7 +172,6 @@ export class Products {
   clear(): void { this.slot.clear(); this.softs.clear(); this.places.clear(); this.holding = null; for (const k of KINDS) { this.used[k] = 0; this.batches[k].mesh.count = 0; } }
 }
 
-const lanes = (n: number, size = 4): THREE.InstancedBufferAttribute => new THREE.InstancedBufferAttribute(new Float32Array(n * size), size).setUsage(THREE.DynamicDrawUsage) as THREE.InstancedBufferAttribute;
 /** A steady angle for each piece, so no two flutter or curl alike. Never zero. */
 const turnOf = (id: number): number => { const a = ((id * 0.618) % 1) * 1.6 - 0.8; return a + Math.sign(a || 1) * 0.15; };
 function withoutString(g: THREE.BufferGeometry): THREE.BufferAttribute {

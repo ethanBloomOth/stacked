@@ -91,7 +91,7 @@ const KNOT: V2[] = [[5.75, 1], [5.86, 1.55], [5.98, 2.15], [6.12, 2.2], [6.23, 1
 export function buildTampon(): Sculpt {
   const m = new Sculpt(), D = DIM.tampon, R = D.radius, foot = -(D.barrel + D.plunger) / 2, base = foot + D.plunger, crown = base + D.barrel, shoulder = crown - DOME.height, F = D.plungerRadius;
   // [radius, height, doubled sides]. Starts deep inside the plunger's open end and finishes at the crown.
-  const line: Array<[number, number, boolean?]> = [[0, foot + 0.9], [0.27, foot + 0.9], [0.34, foot + 0.16], [0.46, foot + 0.02], [0.53, foot], [F - 0.02, foot + 0.02, true], [F, foot + 0.06, true], [F, foot + 0.17, true], [F - 0.03, foot + 0.215, true], [0.47, foot + 0.29], [0.4, foot + 0.46], [0.365, foot + 0.75], [0.355, foot + 1.3], [0.355, base + 0.02],
+  const line: Array<[number, number, boolean?]> = [[0, foot + 0.9], [0.27, foot + 0.9], [0.34, foot + 0.16], [0.46, foot + 0.02], [0.53, foot], [F - 0.02, foot + 0.02, true], [F, foot + 0.06, true], [F, foot + 0.17, true], [F - 0.03, foot + 0.215, true], [0.47, foot + 0.29], [0.4, foot + 0.46], [0.365, foot + 0.75], [0.355, base + 0.02],
     [0.62, base + 0.02], [R + 0.02, base], [R + 0.055, base + 0.05, true], [R + 0.055, base + 0.13, true], [R + 0.01, base + 0.2], [0.66, base + 0.36]];
   for (let k = 0; k < 4; k++) { const y = base + 0.62 + k * 0.33; line.push([0.655, y - 0.165], [0.7, y - 0.06], [0.7, y + 0.06]); }
   line.push([0.655, base + 1.785], [0.7, base + 1.93], [R, base + 2.02], [R, shoulder]);

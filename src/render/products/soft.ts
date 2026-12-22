@@ -18,9 +18,8 @@ class Spring {
 
 const LIMP = 0.15;             // how far a wing tip hangs when nothing is under it, in world units
 const DROP = 0.66;                    // enough clear air for the whole string to hang
-export const CORD = { length: 0.68, r: 0.0125 };
-const LOOSE = 0.8;                    // a run longer than the string: no edge in reach
-const DEEP = 0.6;                     // a fall it never reaches the bottom of
+/** Past its touchdown the string is a chain of short links, each dipping by its own angle, so it can follow any ground. */
+export const CORD = { length: 0.68, r: 0.0125, link: 0.064, links: 11 };
 
 /** Everything about one piece that is only for show: how squashed it is, where its wings and string are. */
 export class Soft {
@@ -31,8 +30,8 @@ export class Soft {
   readonly ends = new Spring(420, 20, -0.004, 0.05);
   readonly sway = [new Spring(42, 2.6, -0.9, 0.9), new Spring(42, 2.6, -0.9, 0.9)] as const;
   readonly drop = new Spring(260, 26, -0.03, 1);
-  /** Where the string goes once it touches down. First its shape: run to an edge, fall beyond it, run on to a second edge, fall beyond that. Then heading, curl, and the slope it lands on. */
-  readonly trail = [new Spring(160, 24, 0, 1), new Spring(160, 24, 0, 1), new Spring(160, 24, 0, 1), new Spring(160, 24, 0, 1), new Spring(160, 24, -8, 8), new Spring(160, 24, -8, 8), new Spring(160, 24)] as const;
+  /** Where the string goes once it touches down: its heading, its curl, then the dip of each link. */
+  readonly trail = Array.from({ length: 2 + CORD.links }, () => new Spring(160, 24, -8, 8));
   lane = 0;                           // which way of lying it settled on last. It keeps to that while it can
   /** How much cotton is close behind each wing. Film shows what is behind it. */
   readonly back = [new Spring(60, 16, 0, 1), new Spring(60, 16, 0, 1)] as const;
@@ -47,10 +46,7 @@ export class Soft {
     // The far wing hangs less in the hand, or it would be seen edge-on and lose its shape.
     this.wings[0].to = -LIMP * 0.75; this.wings[1].to = -LIMP * 0.35;
     for (const w of this.wings) w.rest();
-    this.drop.to = DROP; this.drop.rest(); this.head(LOOSE, DEEP, LOOSE, DEEP, 0.5, 0, 0); for (const t of this.trail) t.rest();
-  }
-  head(run: number, fall: number, on: number, off: number, way: number, curl: number, slope: number): void {
-    const t = this.trail; t[0].to = run; t[1].to = fall; t[2].to = on; t[3].to = off; t[4].to = way; t[5].to = curl; t[6].to = slope;
+    this.drop.to = DROP; this.drop.rest(); this.trail[0]!.to = 0.5; this.trail[0]!.rest();
   }
   /** Carries the hand's motion over to the piece that was let go. */
   take(o: Soft): void {
@@ -89,15 +85,16 @@ const gap = { below: 0, above: 0, onto: -1, film: false };
 const near: Solid[] = [];             // what the piece being looked at could touch. Filled once, then probed many times.
 
 const FLAT = {
-  pad: { half: (DIM.pad.length / 2) * CM, core: (DIM.pad.core / 2) * CM, top: DIM.pad.centre * CM, fall: DIM.pad.rise / ((DIM.pad.length - DIM.pad.core) / 2), wing: 0.496, span: (DIM.pad.span / 2) * CM, waist: 0.4, lobe: 0.47, flange: 0.08, shoulder: 0.072 },
-  liner: { half: (DIM.liner.length / 2) * CM, core: (DIM.liner.core / 2) * CM, top: DIM.liner.centre * CM, fall: DIM.liner.rise / ((DIM.liner.length - DIM.liner.core) / 2), wing: 0, span: 0, waist: 0.26, lobe: 0.335, flange: 0.052, shoulder: 0.045 },
+  pad: { half: (DIM.pad.length / 2) * CM, core: (DIM.pad.core / 2) * CM, top: DIM.pad.centre * CM, fall: DIM.pad.rise / ((DIM.pad.length - DIM.pad.core) / 2), wing: 0.496, span: (DIM.pad.span / 2) * CM, waist: 0.4, lobe: 0.47, flange: 0.08, shoulder: 0.072, lip: 0.019, sole: 0.018 },
+  liner: { half: (DIM.liner.length / 2) * CM, core: (DIM.liner.core / 2) * CM, top: DIM.liner.centre * CM, fall: DIM.liner.rise / ((DIM.liner.length - DIM.liner.core) / 2), wing: 0, span: 0, waist: 0.26, lobe: 0.335, flange: 0.052, shoulder: 0.045, lip: 0.008, sole: 0.004 },
 };
 const ROD = { half: ((DIM.tampon.barrel + DIM.tampon.plunger) / 2) * CM, r: DIM.tampon.radius * CM };
 const PUFF = 0.0075;                  // how far an unloaded cushion stands above its collider
-/** Half the width of a sheet's drawn outline, `x` from its middle: waisted, with round ends. */
-const brim = (d: (typeof FLAT)['pad' | 'liner'], x: number): number => {
-  const t = clamp((x / d.half - 0.07) / 0.52, 0, 1), end = x - d.half + d.lobe;
-  return Math.min(d.waist + (d.lobe - d.waist) * t * t * (3 - 2 * t), end > 0 ? Math.sqrt(Math.max(0, d.lobe * d.lobe - end * end)) : d.lobe);
+const smooth = (a: number, b: number, x: number): number => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+/** How far a point `x` and `z` from a sheet's middle is inside its drawn outline: waisted, with round ends. */
+const inset = (d: (typeof FLAT)['pad' | 'liner'], x: number, z: number): number => {
+  const end = x - d.half + d.lobe, side = d.waist + (d.lobe - d.waist) * smooth(0.07, 0.59, x / d.half) - z;
+  return end > 0 ? Math.min(side, d.lobe - Math.hypot(end, z)) : side;
 };
 
 /**
@@ -117,12 +114,18 @@ function probe(x: number, y: number, z: number, softs: ReadonlyMap<number, Soft>
       lo = -ey - dy; hi = ey - dy;
     } else {
       if (Math.abs(uy) < 0.5) continue;
-      const d = FLAT[p.kind], lx = Math.abs((1 - 2 * (b * b + c * c)) * dx + 2 * (a * b + w * c) * dy + 2 * (a * c - w * b) * dz), ly = 2 * (a * b - w * c) * dx + uy * dy + 2 * (b * c + w * a) * dz, zz = 2 * (a * c + w * b) * dx + 2 * (b * c - w * a) * dy + (1 - 2 * (a * a + b * b)) * dz, lz = Math.abs(zz), drop = Math.max(0, lx - d.core) * d.fall;
-      const inside = lx < d.half ? brim(d, lx) - lz : -1, rise = Math.min(1, (inside - d.flange) / d.shoulder);
+      const d = FLAT[p.kind], lx = Math.abs((1 - 2 * (b * b + c * c)) * dx + 2 * (a * b + w * c) * dy + 2 * (a * c - w * b) * dz), ly = 2 * (a * b - w * c) * dx + uy * dy + 2 * (b * c + w * a) * dz, zz = 2 * (a * c + w * b) * dx + 2 * (b * c - w * a) * dy + (1 - 2 * (a * a + b * b)) * dz, lz = Math.abs(zz), drop = Math.max(0, lx - d.core + 0.04) * d.fall;
+      const inside = inset(d, lx, lz), sole = Math.min(0, d.sole - drop), lip = sole + d.lip - (p.kind === 'pad' ? 0.007 * smooth(0.39, 0.56, lx) : 0);
       let top: number, bottom: number;
-      if (rise > 0) { top = 0.026 + (d.top + PUFF - 0.026) * Math.sqrt(rise * (2 - rise)) - drop; bottom = Math.min(0, 0.018 - drop); }
-      else if (inside > 0) { thin = true; top = 0.026 - drop; bottom = -0.01 - drop; }
-      else if (lz < d.span && lx < d.wing - 0.26 * lz - 6 * Math.max(0, lz - 0.66) ** 2) { const t = Math.max(0, (lz - 0.4) / 0.41), tip = softs.get(p.id)?.wings[zz > 0 ? 0 : 1].x ?? 0; thin = true; sag = tip * t * Math.sqrt(t); top = 0.028 + sag; bottom = 0.002 + sag; }
+      if (inside > 0) {
+        // The same curve the models are sculpted with: crimped film at the rim, then a shoulder, longer at the ends, up to the face.
+        const rise = clamp((inside - d.flange) / (d.shoulder * (1 + 1.7 * smooth(0.68, 0.96, lx / d.half))), 0, 1);
+        thin = rise === 0; bottom = thin ? sole - 0.01 : sole; top = lip + (d.top + PUFF - drop - lip) * Math.sqrt(rise * (2 - rise));
+      }
+      else if (lx < d.wing - 0.26 * lz + 14 * Math.max(0, 0.53 - lz) ** 2 && lz < d.span - 3.3 * lx ** 3) {
+        const tip = softs.get(p.id)?.wings[zz > 0 ? 0 : 1].x ?? 0, t = Math.max(0, (lz - 0.4) / 0.41);
+        thin = true; sag = tip * t * Math.sqrt(t); top = 0.021 + sag; bottom = 0.002 + sag;
+      }
       else continue;
       lo = (uy > 0 ? bottom - ly : ly - top) * Math.abs(uy); hi = (uy > 0 ? top - ly : ly - bottom) * Math.abs(uy);
     }
@@ -166,59 +169,71 @@ export function feel(s: Soft, p: Solid, all: readonly Solid[], softs: ReadonlyMa
 }
 /** Ways the string may lie, most wanted first: which way it sets off, as an angle from the viewer round to +x, and how tightly it curls. */
 const LANES = [[0.5, 0], [0.1, 0], [-0.35, 0], [0.9, 0], [-0.8, 0], [1.35, -1.2], [-1.35, 1.2], [0.9, 2.2]] as const;
-const TIGHT = 0.015;                  // the most air allowed under string that is meant to be lying down
 const AIR = 0.03;                     // the ground is looked for from this far above it
-/** One candidate path: where it starts and at what height, its heading, its curl, and how far along it runs dead straight from. */
-const path = { x: 0, y: 0, z: 0, way: 0, curl: 0, run: 0 };
-/** How far the ground is below the string's first level, `d` along the path. -1 if something stands in the way. */
-function under(d: number, softs: ReadonlyMap<number, Soft>): number {
-  const { way, curl, run } = path, a = curl * Math.min(d, run), rest = Math.max(0, d - run), sin = Math.sin(a), cos = Math.cos(a);
-  const on = (curl ? sin / curl : d - rest) + cos * rest, aside = (curl ? (1 - cos) / curl : 0) + sin * rest;
-  const g = probe(path.x + Math.sin(way) * on - Math.cos(way) * aside, path.y, path.z + Math.cos(way) * on + Math.sin(way) * aside, softs);
-  return g.above < 0.02 ? -1 : g.below - AIR + (g.film ? 0.008 : 0);
+const SIDES = [-0.016, 0.016];        // both edges of the string: running aslant over something, the first side to meet it holds it up
+const FINE = 0.025;                   // how often the ground is looked at along the way
+const CLIMB = -0.7;                   // the steepest rise a string is laid up
+const start = { x: 0, y: 0, z: 0 };
+const ground = new Float32Array(Math.ceil((CORD.link * CORD.links) / FINE) + 2), dips = new Float32Array(CORD.links);
+
+/** Fills `ground` with how far below the string's first level things are along one way of lying. Something standing in the way counts as a wall. */
+function survey(way: number, curl: number, reach: number, softs: ReadonlyMap<number, Soft>): void {
+  const sin = Math.sin(way), cos = Math.cos(way);
+  let before = 0, film = false;
+  for (let i = 0; i < ground.length; i++) {
+    const d = i * FINE, a = curl * d, wave = 0.013 * Math.sin(d * 17) * Math.min(1, d * 5);
+    let top = 9, thin = false;
+    if (d <= reach + FINE) for (const side of SIDES) {
+      const on = (curl ? Math.sin(a) / curl : d) - Math.sin(a) * (side + wave), aside = (curl ? (1 - Math.cos(a)) / curl : 0) + Math.cos(a) * (side + wave);
+      const g = probe(start.x + sin * on - cos * aside, start.y, start.z + cos * on + sin * aside, softs);
+      thin ||= g.film; top = Math.min(top, g.above < 0.02 || !g.below ? -1 : g.below - AIR);
+    } else top = before;
+    // A cliff is held one step longer, so a string rounding it passes outside the edge and never through it.
+    ground[i] = top - before > (film ? 0.015 : 0.045) ? before : top;
+    before = top; film = thin;
+  }
 }
-/**
- * Lays the string out from the plunger's open end, which points along (ox, oy, oz). It follows each path in turn over the
- * edges it meets, as many as two, and takes the first that keeps it on something all the way or lets it hang free.
- */
+/** Would a link leaving (d, h) at this dip stay above the ground? */
+function clears(d: number, h: number, dip: number): boolean {
+  const on = Math.cos(dip) * CORD.link, down = Math.sin(dip) * CORD.link;
+  // The curve through the joints bows out a little where the string bends, so a link's middle may cut a corner by that much.
+  for (let k = 1; k <= 3; k++) {
+    const at = (d + (on * k) / 3) / FINE, i = Math.floor(at), a = ground[i]!, b = ground[i + 1]!;
+    if (h + (down * k) / 3 > a + (b - a) * (at - i) + (k < 3 ? 0.007 : 0.001)) return false;
+  }
+  return true;
+}
+/** Lets the string down link by link, each as steeply as the ground allows. Returns how much of it was laid before it came up against something. */
+function drape(): number {
+  let d = 0, h = 0;
+  for (let i = 0; i < CORD.links; i++) {
+    let dip = Math.PI / 2;
+    while (dip > CLIMB && !clears(d, h, dip)) dip -= 0.12;
+    if (dip <= CLIMB) { dips.fill(0, i); return i * CORD.link; }
+    for (let step = 0.06; step > 0.005; step /= 2) if (clears(d, h, dip + step)) dip += step;
+    dips[i] = dip = Math.min(dip, Math.PI / 2); d += Math.cos(dip) * CORD.link; h += Math.sin(dip) * CORD.link;
+  }
+  return CORD.length;
+}
+/** Lays the string out from the plunger's open end, which points along (ox, oy, oz). Of the ways it could go, it takes the first with nothing standing in it. */
 function lay(s: Soft, x: number, y: number, z: number, ox: number, oy: number, oz: number, softs: ReadonlyMap<number, Soft>): void {
   const flat = Math.hypot(ox, oz) > 0.5, mouth = y + oy * ROD.half + 0.004;
-  path.x = x + ox * (ROD.half + 0.045); path.z = z + oz * (ROD.half + 0.045);
-  const down = probe(path.x, mouth, path.z, softs), below = down.below - 0.004 + (down.film ? 0.008 : 0);
-  path.y = mouth - 0.004 - below + AIR;
+  start.x = x + ox * (ROD.half + 0.045); start.z = z + oz * (ROD.half + 0.045);
+  const down = probe(start.x, mouth, start.z, softs), below = down.below - 0.004;
+  start.y = mouth - 0.004 - below + AIR;
   s.drop.to = Math.min(DROP, below - CORD.r);
   s.drop.hi = Math.max(s.drop.to, s.drop.x - 0.2);                              // ground coming up folds the string at once, or it would dive through
   const spare = CORD.length - Math.max(0, below) - (flat ? 0.055 : 0), was = s.lane;
   if (spare < 0.12) return;
-  for (let k = -1, best = 1; k < LANES.length; k++) {
+  for (let k = -1, best = -1; k < LANES.length && best < spare; k++) {
     if (k === was) continue;
     const lane = k < 0 ? was : k, [turn, curl] = LANES[lane]!;
     // A tampon lying down lets its string out along the ground, so there the angle is measured from the plunger, round towards the viewer.
-    path.way = flat ? Math.atan2(ox, oz) + (ox < 0 ? turn : -turn) : turn + s.phase * 0.1; path.curl = curl; path.run = LOOSE;
-    let run = LOOSE, fall = DEEP, on = LOOSE, off = DEEP, slope = 0, miss = 0;
-    for (let d = 0.08, level = 0.06; d < spare; d += 0.02) {
-      const c = under(d, softs);
-      if (c < -0.025) { miss = 1; break; }
-      if (c > TIGHT) { path.run = run = Math.max(0.06, level - 0.02); break; }
-      if (c < 0.004) level = d;
-    }
-    if (run < spare && !miss) {
-      const land = run + 0.09, c = under(land + 0.02, softs), left = spare - run - 0.07 - c;
-      if (c < 0) miss = 1;
-      else if (left > 0.03) {
-        const tip = (under(land + 0.05, softs) - c) / 0.03;
-        fall = c; slope = tip > 0 && tip < 0.4 ? tip : 0;                     // any steeper is the next edge, not a slope
-        for (let e = 0.04; e < left; e += 0.02) {
-          const gap = under(land + e, softs) - c - slope * e;
-          if (gap > TIGHT) { on = e - 0.02; off = Math.min(DEEP, gap + 0.01); break; }
-          if (gap < -0.03) { miss = 1; break; }
-        }
-        // What it lands on after the second edge must hold it up to the end.
-        if (off < left - on) miss = Math.max(miss, Math.abs(under(run + 0.16 + left - off, softs) - c - slope * on - off));
-      }
-    }
-    if (miss >= best) continue;
-    best = miss; s.lane = lane; s.head(run, fall, on, off, path.way, curl, slope);
-    if (miss < TIGHT) return;
+    const way = flat ? Math.atan2(ox, oz) + (ox < 0 ? turn : -turn) : turn + s.phase * 0.1;
+    survey(way, curl, spare, softs);
+    const laid = drape();
+    if (laid <= best) continue;
+    best = laid; s.lane = lane; s.trail[0]!.to = way; s.trail[1]!.to = curl;
+    for (let i = 0; i < CORD.links; i++) s.trail[i + 2]!.to = dips[i]!;
   }
 }
