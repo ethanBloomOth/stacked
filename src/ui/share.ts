@@ -16,12 +16,6 @@ async function lockup(width: number): Promise<HTMLImageElement> {
   try { return await load(url); } finally { URL.revokeObjectURL(url); }
 }
 
-function wrap(g: CanvasRenderingContext2D, text: string, room: number): string[] {
-  const rows = [''];
-  for (const word of text.split(' ')) { const next = `${rows.at(-1)} ${word}`.trim(); if (rows.at(-1) && g.measureText(next).width > room) rows.push(word); else rows[rows.length - 1] = next; }
-  return rows;
-}
-
 /** The picture that gets sent to the group chat. 1080 by 1920, drawn once, ahead of the tap. */
 export async function draw(cm: number, line: string): Promise<File> {
   await document.fonts.load(face(100));
@@ -51,10 +45,10 @@ export async function draw(cm: number, line: string): Promise<File> {
   const px = 92, pad = 0.26 * px; let y = 1545;
   g.font = face(px); ls(-0.025, px);
   const w = g.measureText(SHARE.line).width;
-  g.fillStyle = LIME; g.beginPath(); g.roundRect(M, y - px * 0.9, w + pad * 2, px * 1.24, px * 0.08); g.fill();
+  g.fillStyle = LIME; g.beginPath(); g.roundRect(M, y - px * 0.97, w + pad * 2, px * 1.24, px * 0.08); g.fill();
   g.fillStyle = COCOA; g.fillText(SHARE.line, M + pad, y);
   g.font = face(50); ls(-0.015, 50); g.fillStyle = INK; y += 104;
-  for (const row of wrap(g, line, W - M * 2 - 230)) { g.fillText(row, M, y); y += 58; }
+  for (const row of line.split('\n')) { g.fillText(row, M, y); y += 58; }
   g.font = face(36); ls(0, 36); g.fillStyle = 'rgba(255,255,255,.55)'; g.fillText(location.host, M, H - 130);
   g.drawImage(her, W - M - 262, H - 130 - 255, 300, 300);                    // native size, never a pixel over
 

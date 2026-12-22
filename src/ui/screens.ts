@@ -1,6 +1,7 @@
 import logo from '../assets/logo_mascot.svg';
 import { END, HOW, PERCH, SOUND, START, STAT, deal } from './copy';
 import { CAP, Digits, lay } from './digits';
+import { hang } from './type';
 import { draw, send } from './share';
 import { reduced } from './motion';
 
@@ -31,7 +32,7 @@ export class Screens {
 
   title(best: number, muted: boolean): void {
     const el = this.mount('title', `
-      <div class="top"><h1 class="head">${START.head}</h1>${best ? `<span class="pill">Best ${best}</span>` : ''}</div>
+      <div class="top"><h1 class="head">${hang(START.head)}</h1>${best ? `<span class="pill">Best ${best}</span>` : ''}</div>
       <div class="low"><div class="row"><div class="how">${HOW.map(([b, rest]) => `<p><b>${b}</b> ${rest}</p>`).join('')}</div>${this.toggle(muted)}</div>
       <button class="go">${START.go}</button></div>`);
     this.wire(el, muted, this.onStart);
@@ -46,7 +47,7 @@ export class Screens {
       <div class="score"><span class="cm">cm</span></div>
       <p class="rank">${r.record ? '<span class="pill">New best</span>' : r.best ? `Best ${r.best}` : ''}</p>
       <div class="verdict"><span class="spot"></span><p>${line}</p></div>
-      <p class="stat head"><span class="pill">${STAT.count}</span> ${STAT.rest}</p>
+      <p class="stat head"><span class="pill">${STAT.count}</span> ${hang(STAT.rest)}</p>
       <button class="go">${END.go}</button>
       <div class="pair"><button class="quiet share">${END.share}</button>${this.toggle(muted)}</div>`);
     this.wire(el, muted, this.onAgain);

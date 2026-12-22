@@ -86,7 +86,7 @@ void main() {
   } else if (k.x == 6.) {
     float y = v.y, x = v.x - zig(y), open = step(1. - s.x * 2., -y), w = 1. - abs(y);
     a = line(x, 1. + 3.5 * w) * smoothstep(0., .25, w) * open; float h = exp(-x * x * 18.) * .3 * w * open; add = h * (1. - a) / max(a + h, 1e-4); a = max(a, h);
-  } else { float y = v.y * .5 + .5; a = exp(-v.x * v.x * 5.) * smoothstep(0., .08, y) * smoothstep(1., .2, y) * smoothstep(0., .35, s.x - y); add = 1.; }
+  } else { float y = v.y * .5 + .5; a = exp(-v.x * v.x * 5.) * smoothstep(0., .08, y) * smoothstep(1., .2, y) * smoothstep(0., .35, s.x - y); add = -2.5; }          // darkens what is behind it first: lime over plum goes khaki
   a *= glow; gl_FragColor = vec4(c * a, a * (1. - add));
 }`;
 
@@ -256,17 +256,19 @@ export class Fx {
 export function sure(p: Piece, worst: number, lean: number): boolean {
   if (!p.supported || worst >= RULES.alarmOn || lean >= 0.6) return false;
   const q = p.rot, slope = p.kind === 'tampon' ? 0 : 2 * (q.x * q.y + q.w * q.z);
-  return Math.abs(p.body.angvel().z) + 2 * Math.abs(slope) < 0.6;
+  return Math.abs(p.spin) + 2 * Math.abs(slope) < 0.6;
 }
 
 /** Seconds a tampon spends in the air after its first touch. Its second tick is timed to this. */
 export const HOP = 0.085;
 /** How a piece differs from a falling brick, `q` of the way down: it floats, rocks and slides, and is back on the true line as it lands. */
 const FLOAT: Record<Kind, number> = { pad: 0, tampon: -0.05, liner: 0.17 };
+/** How much higher products.ts holds a piece than it hangs in the simulation: an upright tampon, clear of its own landing outline. The fall gives it back evenly. */
+export const hoist = (p: { kind: Kind; pose: number }): number => (p.kind === 'tampon' && p.pose === 1 ? 0.25 : 0);
 export const glide = { x: 0, y: 0, turn: 0 };
-export function falling(kind: Kind, q: number): typeof glide {
-  const t = clamp((Math.sqrt(0.021 + Math.max(0, q)) - 0.145) / 0.865, 0, 1), arc = Math.sin((kind === 'liner' ? t ** 1.5 : t) * 3.1416), rock = kind === 'liner' ? Math.sin(t * 6.2832) * arc : 0;   // t: the share of the fall's time that has gone
-  glide.y = FLOAT[kind] * arc; glide.x = rock * 0.08; glide.turn = rock * -0.19;
+export function falling(p: { kind: Kind; pose: number }, q: number): typeof glide {
+  const kind = p.kind, t = clamp((Math.sqrt(0.021 + Math.max(0, q)) - 0.145) / 0.865, 0, 1), arc = Math.sin((kind === 'liner' ? t ** 1.5 : t) * 3.1416), rock = kind === 'liner' ? Math.sin(t * 6.2832) * arc : 0;   // t: the share of the fall's time that has gone
+  glide.y = FLOAT[kind] * arc + hoist(p) * (1 - t); glide.x = rock * 0.08; glide.turn = rock * -0.19;
   return glide;
 }
 /** Squash given to the piece that lands, and to the first soft layer under it. Each layer further down gets less than half of the one above. */
@@ -319,7 +321,7 @@ export class Weight {
       const p = pieces[i]!, s = this.all[i]!, a = p.prevPos, b = p.pos, z = a.z + (b.z - a.z) * alpha;
       let x = a.x + (b.x - a.x) * alpha, y = a.y + (b.y - a.y) * alpha, turn = 0;
       if (p.lost) s.sink = s.v = 0;
-      else if (!p.landed) { const g = falling(p.kind, (s.from - y) / s.far); x += g.x * s.side; y += g.y; turn = g.turn * s.side; }
+      else if (!p.landed) { const g = falling(p, (s.from - y) / s.far); x += g.x * s.side; y += g.y; turn = g.turn * s.side; }
       else {
         const t = s.since; s.since += dt;
         if (p.kind === 'tampon' && t < HOP * 1.6) { const first = t < HOP, k = first ? t / HOP : (t - HOP) / (HOP * 0.6); y += (first ? 0.17 : 0.045) * s.hit * k * (1 - k); }

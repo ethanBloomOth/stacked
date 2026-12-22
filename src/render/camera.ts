@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { BASE, RULES } from '../sim/params';
 import { FRONT } from './fx';
+import { letGo } from './room/shared';
 import type { Stage } from './stage';
 
 export type Shot = 'title' | 'play' | 'fall';
@@ -29,6 +30,13 @@ const crane = (k: number): number => { const c = 0.95; return k < 0.5 ? ((2 * k)
 const HEAD = RULES.hover + 0.95 + 0.1;   // stack top to the crown of the tallest thing that can be held
 const CROWN = 0.5;                       // where that crown sits, -1 to 1 up the screen: just under the height readout
 const BEAT = 0.34;                       // seconds the frame holds still before the camera goes down with a collapse
+const EYE = -2.8, CLEAR = 14;            // title: the camera's own height, about knee high, and the least air around the machine in CSS px
+const NEAR = 1.06, WIDE = 3.5;           // at that angle the nearest corner is drawn this much bigger, and the machine is this wide
+const TALL = BASE.height * NEAR, SIGHT = 9.65; // its height on screen, and how far above its foot the wall photo still covers the frame
+const YAW = 0.37, PIP = 84, REACH = 28;  // its angle, and the CSS px Pip needs above the crown and to either side of her feet
+/** Where Pip stands on the title machine, in the room's own units. */
+export const PERCH = new THREE.Vector3(BASE.halfWidth - 0.11, -0.015, BASE.halfDepth - 0.03);
+const BESIDE = PERCH.x * Math.cos(YAW) - PERCH.z * Math.sin(YAW) + 0.1;   // how far right of the machine's middle that looks. Near things are drawn bigger
 
 /** Follows the stack top: a little late, a little past, then still. Sways only when the stack really does. */
 export class Rig {
@@ -41,6 +49,9 @@ export class Rig {
   private k = 1; private secs = 1; private wait = 0; private t = 0; private seen = 0;
   private top = new Spring(); private wide = new Spring(4.4); private pan = new Spring(); private kick = new Spring(); private swell = new Spring(); private crest = new Spring();
   private tension = 0; private roll = 0; private shake = 0; private shiver = 0;
+
+  /** Where the title machine stands: CSS px per world unit, its crown, its step to the right, and the screen size that was worked out for. */
+  private room = { unit: 80, top: 0, shift: 0, w: 0, h: 0 };
 
   constructor(private stage: Stage) { stage.camera.layers.enable(FRONT); }
 
@@ -81,14 +92,57 @@ export class Rig {
     c.position.set(this.look.x + Math.sin(yaw) * cp * dist, this.look.y + Math.sin(n.pitch) * dist, Math.cos(yaw) * cp * dist);
     c.up.set(-Math.sin(roll), Math.cos(roll), 0);
     c.lookAt(this.look);
-    c.fov = n.fov; c.far = dist + 40; c.near = Math.max(1, dist - 14);
+    c.fov = n.fov; c.far = dist + 40; c.near = Math.max(1, Math.min(9, dist - 14));
     c.updateProjectionMatrix();
   }
-  /** The whole machine, seen from about knee height. It drifts a hair so the screen is never dead. */
+  /** The whole machine, foot to crown, standing in whatever room the words leave it. It drifts a hair so the screen is never dead. */
   private title(tall: number, still: number): void {
-    const p = this.live;
-    p.w = Math.max(4.9, 8.9 / tall); p.fov = 24; p.pitch = -0.06; p.x = 0;
-    p.yaw = 0.37 + Math.sin(this.t * 0.4) * 0.035 * still; p.y = -1.65 + Math.sin(this.t * 0.55 + 1) * 0.03 * still;
+    const p = this.live, g = this.fit(), h = this.stage.height, view = h / g.unit;
+    p.w = view / tall; p.fov = 24; p.yaw = YAW + Math.sin(this.t * 0.3) * 0.03 * still; p.x = -g.shift / g.unit / Math.cos(YAW);
+    p.y = (g.top / h - 0.5) * (view / NEAR);
+    p.pitch = Math.asin((EYE - p.y) / (p.w / (2 * Math.tan((p.fov * Math.PI) / 360) * this.stage.camera.aspect)));
+    p.y += Math.sin(this.t * 0.4 + 1) * 0.02 * still;
+  }
+  /**
+   * Reads the title's own layout, once it is there and again when the phone changes shape, and stands the machine wherever it can be
+   * biggest: in the middle, or clear of any of the words on the left. Then it need only fit under and over what is still above and below it.
+   */
+  private fit(): Rig['room'] {
+    const g = this.room, { width, height } = this.stage;
+    if (g.w === width && g.h === height) return g;
+    const find = (s: string): HTMLElement | null => document.querySelector<HTMLElement>(`.title ${s}`), top = find('.top'), head = find('.head'), low = find('.low'), how = find('.how'), sound = find('.sound');
+    if (!top || !head || !low || !how || !sound) return g;
+    // Offsets, because the words are still sliding in. Each is how far right the ink reaches, and its edge that faces the machine.
+    const over: number[][] = [], under = [[low.offsetLeft + how.offsetLeft + how.offsetWidth, low.offsetTop + how.offsetTop + 5], [width, low.offsetTop + sound.offsetTop + sound.offsetHeight / 2 - 9]];
+    const text = document.createTreeWalker(head, NodeFilter.SHOW_TEXT), line = document.createRange(), at = head.getBoundingClientRect(), pill = find('.pill');
+    while (text.nextNode()) { line.selectNode(text.currentNode); for (const r of line.getClientRects()) over.push([r.right - r.height * 0.06, r.bottom - r.height * 0.18 - at.top + top.offsetTop + head.offsetTop]); }
+    if (pill) over.push([top.offsetLeft + pill.offsetLeft + pill.offsetWidth, top.offsetTop + pill.offsetTop + pill.offsetHeight]);
+    // Its far side stands on the button's right-hand edge. The narrowest phones give up some of that margin.
+    const right = width - Math.min(low.offsetLeft, (width - 290) * 0.2);
+    let best = 0;
+    for (const [edge] of [[-CLEAR], ...over, ...under]) {
+      const left = edge! + CLEAR, span = right - left;
+      if (span < width * 0.3) continue;
+      // As wide as it could be here, with all of her on screen, and how far left she would then come.
+      const wide = left ? Math.min(span / WIDE, (width - REACH - 10 - left) / (WIDE / 2 + BESIDE)) : width / 4.9;
+      let crown = CLEAR, foot = height, fits = wide, unit = wide;
+      for (const [r, y] of under) if (r! + CLEAR > left) foot = Math.min(foot, y! - CLEAR);
+      // Never so small that the top of the wall comes into view. It may grow a little into the air around it for that; a spot that
+      // needs more is the last resort. The middle is worth a tenth.
+      // A smaller machine also brings her in from the right, perhaps under one more row, so it is asked once per row.
+      for (let i = 0; i < 3; i++) {
+        const pip = (left ? left + (unit * WIDE) / 2 : width / 2) + BESIDE * unit - REACH;
+        for (const [r, y] of over) if (r! + CLEAR > left) crown = Math.max(crown, y! + (r! > pip ? PIP : CLEAR));
+        fits = Math.min(wide, (foot - crown) / TALL); unit = Math.max(fits, crown / (SIGHT - TALL));
+      }
+      const tall = unit * TALL;
+      const score = unit > fits * 1.05 ? fits / unit / 1e3 : left ? fits : fits * 1.1;
+      if (score <= best) continue;
+      best = score; g.unit = unit; g.top = Math.min(crown + (foot - crown - tall) / 2, unit * SIGHT - tall);
+      g.shift = Math.max(0, left + (unit * WIDE) / 2 - width / 2);
+    }
+    g.w = width; g.h = height;
+    return g;
   }
   private play(dt: number, top: number, still: number): void {
     // A contact flickering out for a tick is not the stack getting shorter.
@@ -118,8 +172,8 @@ export class Rig {
   /** A landing. 1 is a pad from full height; the frame dips with the stack and comes back, always by less than the cotton does. */
   thump(v: number): void { this.kick.v += v * 0.8; }
   rattle(v: number): void { this.shake = Math.max(this.shake, v); }
-  /** One slow swell back and up, for the moment the wall ends. */
-  lift(): void { this.swell.v += 4.6; }
+  /** Out of the bathroom: the wall lets go, and the camera swells back and up to take in what was behind it. One call, so it is one moment. */
+  lift(): void { this.swell.v += 4.6; letGo(); }
   /** Finish any move at once. */
   snap(): void { this.k = 1; this.wait = 0; }
   get span(): number { return this.now.w; }
