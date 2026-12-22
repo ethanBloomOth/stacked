@@ -10,7 +10,7 @@ import { Stage } from './render/stage';
 import { PERCH, Rig } from './render/camera';
 import { Products } from './render/products';
 import { Room, type Photo } from './render/room';
-import { Fx, HOP, Weight, falling, hoist, sure, tidy } from './render/fx';
+import { Fx, HOP, Weight, falling, foot, hoist, sure, tidy } from './render/fx';
 import { Inset } from './render/inset';
 import { Sound } from './audio/engine';
 import { Ear, met } from './audio/ear';
@@ -77,10 +77,17 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
   const v = rig.look.clone(), onScreen = (x: number, y: number, z: number): void => { v.set(x, y, z).project(stage.camera); v.x = ((v.x + 1) / 2) * stage.width; v.y = ((1 - v.y) / 2) * stage.height; };
   // Bonus centimetres slide the ruler down the stack, so its top always reads as the score.
   const yOf = (cm: number): number => { onScreen(0, (cm - bonus) * CM, 0); return v.y; };
-  /** For the ruler: how far left the piece in the hand reaches, and the top and bottom of it and of its outline. */
+  /** What the piece in the hand and its outline cover of the screen, for the ruler and the record: the left edge, the top and bottom of each, the right edge. The camera looks from one side, so every corner counts. */
+  const cover = [0, 0, 0, 0, 0, 0];
   const span = (h: Held): number[] => {
-    const e = sim.size, y = h.y + hoist(h) - drawn - tuck, at = [y + e.hi, y + e.lo, h.ghostY + e.hi, h.ghostY + e.lo].map((y) => { onScreen(x + e.left, y, 0); return v.y; });
-    return [v.x, ...at];
+    const e = sim.size, { hz } = foot(h), c = CREST[h.kind][h.pose]!, y = h.y + hoist(h) - drawn - tuck;
+    cover[0] = cover[1] = cover[3] = 1e4; cover[2] = cover[4] = cover[5] = -1e4;
+    for (let i = 0; i < 16; i++) {
+      const at = i & 8 ? 3 : 1, up = i & 4;
+      onScreen(x + (i & 1 ? e.right : e.left), at > 1 ? h.ghostY + (up ? e.hi : e.lo) : y + (up ? c : -c), i & 2 ? hz : -hz);
+      cover[0] = Math.min(cover[0]!, v.x); cover[5] = Math.max(cover[5]!, v.x); cover[at] = Math.min(cover[at]!, v.y); cover[at + 1] = Math.max(cover[at + 1]!, v.y);
+    }
+    return cover;
   };
 
   let sim = fresh();

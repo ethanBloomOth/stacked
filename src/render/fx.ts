@@ -97,7 +97,7 @@ const FOOT = Object.fromEntries(KINDS.map((k) => [k, SPECS[k].poses.map((q, i): 
   const e = extents(SPECS[k], q), turned = k !== 'tampon' && i === 1, w = k === 'pad' ? 0.36 : 0.3;
   return { hx: (e.right - e.left) / 2, hz: k === 'tampon' ? (i === 0 ? 0.475 : 0.065) : turned ? (k === 'pad' ? 0.42 : 0.75) : w, lo: k === 'tampon' ? e.lo : 0, hi: e.hi };
 })])) as Record<Kind, Foot[]>;
-const foot = (p: { kind: Kind; pose: number }): Foot => FOOT[p.kind][p.pose]!;
+export const foot = (p: { kind: Kind; pose: number }): Foot => FOOT[p.kind][p.pose]!;
 const SKEW = Math.tan(0.3);            // the camera's turn to the side in play
 const R = Math.random, clamp = THREE.MathUtils.clamp, spread = (n: number): number => (R() * 2 - 1) * n;
 
