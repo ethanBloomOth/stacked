@@ -34,7 +34,7 @@ const HEAD = RULES.hover + 0.95 + 0.1 + HOIST;   // stack top to the crown of th
 const AIR = 8;                           // CSS px between that crown and the last line of the height readout
 const CHASE = 5.4, LEAD = 2 / CHASE;     // how quickly the view goes after the top, and the seconds that trails a steady fall by. It looks that far ahead of a falling pile, so it goes down level with it
 const CROWN = 0.5;                       // where the top of a fall sits, -1 to 1 up the screen, unless the readout comes down further than that
-const BEAT = 0.34;                       // seconds the frame keeps its size before it opens up on a collapse. It is on its way down from the first of them
+const SPREAD = 7.6, MORE = 1.1;          // world units across when a tower goes over, and how much more for a pile of eighty. As wide as the simulation lets anything fly
 const TIGHT = 0.03;                      // how much closer the view comes to a stack that is about to go
 const OPEN = 5.25;                       // world units across at the start of a run: a piece as far out as it goes is still clear of the lean meter
 const EYE = -2.8, CLEAR = 14;            // title: the camera's own height, about knee high, and the least air around the machine in CSS px
@@ -53,7 +53,7 @@ export class Rig {
   foot = 0;
   private calm = matchMedia('(prefers-reduced-motion: reduce)');
   private now = pose(); private from = pose(); private live = pose();
-  private k = 1; private secs = 1; private wait = 0; private t = 0; private seen = 0;
+  private k = 1; private secs = 1; private t = 0; private seen = 0;
   private top = new Spring(); private wide = new Spring(4.4); private kick = new Spring(); private swell = new Spring(); private sink = new Spring();
   private crest = 0; private standing = false;
   private tension = 0; private roll = 0; private shake = 0; private shiver = 0;
@@ -65,11 +65,11 @@ export class Rig {
   constructor(private stage: Stage) { stage.camera.layers.enable(FRONT); }
 
   /** Change shot. Whatever is on screen now is the start of the move, so nothing ever jumps. */
-  cut(shot: Shot, beat = 0): void {
+  cut(shot: Shot, gone = false): void {
     Object.assign(this.from, this.now);
     this.secs = shot === 'fall' ? 1.25 : this.shot === 'title' ? 1.1 : 0.85;
-    this.k = 0; this.wait = beat * BEAT; this.t = shot === 'title' ? 0 : this.t;
-    if (shot === 'fall') { this.crest = this.seen; this.standing = !beat; this.sink.x = this.now.y; this.sink.v = this.top.v; }
+    this.k = 0; this.t = shot === 'title' ? 0 : this.t;
+    if (shot === 'fall') { if (this.shot !== 'fall') { this.crest = this.seen; this.sink.x = this.now.y; this.sink.v = this.top.v; this.wide.set(this.now.w); } this.standing = !gone; }
     if (shot === 'play') { this.seen = this.drop = 0; this.top.set(0); this.wide.set(this.spanAt(0)); this.tension = 0; }
     this.shot = shot;
   }
@@ -77,12 +77,11 @@ export class Rig {
   update(dt: number, top: number, danger: number, dir: number, pieces?: readonly Piece[]): void {
     const s = this.stage, tall = s.height / s.width, still = this.calm.matches ? 0.06 : 1;
     this.t += dt;
-    if (this.shot === 'title') this.title(tall, still); else if (this.shot === 'play') this.play(dt, top, still, pieces); else this.fall(top, tall);
+    if (this.shot === 'title') this.title(tall, still); else if (this.shot === 'play') this.play(dt, top, still, pieces); else this.fall(top, tall, pieces);
 
-    const held = Math.min(dt, this.wait);
-    this.wait -= held; this.k = Math.min(1, this.k + (dt - held) / this.secs);
+    this.k = Math.min(1, this.k + dt / this.secs);
     const n = this.now, a = this.from, b = this.live, turn = smooth(this.k), move = still < 1 ? turn : crane(this.k);
-    n.x = a.x + (b.x - a.x) * turn; n.y = this.shot === 'fall' ? this.sink.to(b.y, dt, 4.4, 1) : a.y + (b.y - a.y) * move; n.w = a.w + (b.w - a.w) * turn;
+    n.x = a.x + (b.x - a.x) * turn; n.y = this.shot === 'fall' ? this.sink.to(b.y, dt, 4.4, 1) : a.y + (b.y - a.y) * move; n.w = this.shot === 'fall' ? this.wide.to(b.w, dt, 4.2, 1) : a.w + (b.w - a.w) * turn;
     n.yaw = a.yaw + (b.yaw - a.yaw) * turn; n.pitch = a.pitch + (b.pitch - a.pitch) * turn; n.fov = a.fov + (b.fov - a.fov) * turn;
 
     // Real instability tips the frame the way the stack is going and lets it breathe. Past critical it shivers.
@@ -189,11 +188,16 @@ export class Rig {
     const q = p.rot, up = Math.abs(1 - 2 * (q.x * q.x + q.z * q.z));
     return p.kind === 'tampon' ? up > 0.95 || up < 0.3 : Math.abs(p.spin) + 3 * Math.sqrt(Math.max(0, 1 - up * up)) < 0.6 || p.body.isSleeping();
   }
-  /** Goes down with the pile, from the first instant and at the speed it already had, and opens up until the machine's foot is in view. It never climbs back and never closes in. */
-  private fall(top: number, tall: number): void {
-    const p = this.live; this.crest = Math.min(this.crest, top);
+  /**
+   * Goes down with the pile, from the first instant and at the speed it already had, and opens up at once, to all the room the simulation gives it, until the machine's foot is in
+   * view. It never climbs back and never closes in. A pile in the air is judged by its middle and its spread, so one tampon thrown clear of it takes nothing along.
+   */
+  private fall(top: number, tall: number, pieces: readonly Piece[] = []): void {
+    const p = this.live, n = Math.max(1, pieces.length);
+    if (!this.standing) { let m = 0, s = 0; for (const q of pieces) { m += q.pos.y / n; s += (q.pos.y * q.pos.y) / n; } top = Math.min(top, m + 1.6 * Math.sqrt(Math.max(0, s - m * m))); }
+    this.crest = Math.min(this.crest, top);
     const at = Math.min(CROWN, this.under()), hi = 0.7 + Math.max(1.4, this.crest), need = (hi + BASE.height + 0.5) / ((1 + at) / 2);
-    p.w = Math.max(p.w, 7.2, this.standing ? Math.min(10.5, need / tall) : 0);
+    p.w = Math.max(p.w, this.standing ? Math.max(7.2, Math.min(10.5, need / tall)) : SPREAD + MORE * Math.min(1, n / 80));
     p.fov = 26; p.pitch = 0.1; p.yaw = 0.27; p.x = 0;
     p.y = this.crownAt(hi, p, at) + Math.max(0, p.w * tall - need) * 0.4;
   }
@@ -211,7 +215,7 @@ export class Rig {
   /** Out of the bathroom: the wall lets go, and the camera swells back and up to take in what was behind it. One call, so it is one moment. */
   lift(): void { this.swell.v += 4.6; letGo(); }
   /** Finish any move at once. */
-  snap(): void { this.k = 1; this.wait = 0; }
+  snap(): void { this.k = 1; }
   get span(): number { return this.now.w; }
   /** World height of the readout's last line as the camera stands now. After a tall landing the camera is still on its way up, and whatever is in the hand has to wait below this. */
   get ceiling(): number { return this.now.y - this.crownAt(0, this.now, this.under()); }

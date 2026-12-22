@@ -79,6 +79,8 @@ export const STRIKE = [
   ['That’s two.\nBe so careful.', 'Two.\nEarrings off.', 'Two gone.\nLast one, diva.'],
   ['That’s three.', 'Three.\nFetch a mop.', 'Three.\nEveryone out.'],
 ];
+/** The heap is down and one last tampon is still on its way. */
+export const AFTER = ['Nobody saw\nthat.', 'Well.\nIt was tall.', 'Not it.', 'I’m telling\nthe cleaner.', 'Clean-up,\ncubicle two.', 'Every\nlast one.'];
 export const MILESTONE = ['Bye,\nbathroom.', 'No more tiles.', 'No walls.\nNo rules.'];
 
 export const STAT = { count: '3 in 5', rest: 'Australian women use\nmakeshift solutions.' };
