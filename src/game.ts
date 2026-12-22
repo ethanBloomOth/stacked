@@ -77,7 +77,7 @@ export async function start(loader: Loader): Promise<void> {
   // `ahead` is aim for a piece that is not in the hand yet, `sent` the aim of one that was let go before it even arrived.
   let lift: 0 | 1 | 2 = 0, since = 0, air = 0, dip = 0, tip = 1, from = 0, drawn = 0, tuck = 0, blown = false, coming = false, hand: Held | null = null, grip: Held | null = null;
   const ahead = { x: 0, turns: 0 }, sent = { x: 0, turns: 0 }, none = { x: 0, turns: 0 };
-  let hush = 0, wait = 0, was = 0, before = 0, worst = 0, shown = 0, slid = false, landed: Piece | null = null;
+  let hush = 0, wait = 0, was = 0, before = 0, worst = 0, shown = 0, slid = false, kept = 0, cut = 0, landed: Piece | null = null;      // `kept` is where the piece in the hand was aimed, `cut` where there was room for it
   const aim = {} as Held, turned = new Quaternion();
 
   function fresh(): StackSim { return new StackSim(RAPIER as unknown as Rapier, seed()); }
@@ -99,11 +99,11 @@ export async function start(loader: Loader): Promise<void> {
 
   const input = new Input(app, {
     grab: () => audio.unlock(),
-    at: aimed, aim: point,
-    slide: (dx) => { slid = true; point(aimed() + dx * rig.perPixel * 1.12); return aimed(); },
-    turn: () => {
-      if (lift === 1) { if (blown) audio.caught(); lift = 0; air = 0; blown = false; if (!hand || hand !== sim.held) Object.assign(ahead, sent); }
-      if (mine()) sim.rotateHeld(); else ahead.turns++;
+    at: meant, aim: point,
+    slide: (dx) => { slid = true; point(aimed() + dx * rig.perPixel * 1.12); kept = cut; return aimed(); },
+    turn: (back) => {
+      if (lift === 1) { if (blown) audio.caught(); lift = 0; air = 0; blown = false; if (!hand || hand !== sim.held) Object.assign(ahead, sent); if (back !== undefined) point(back); }
+      if (mine()) { const to = meant(); sim.rotateHeld(); point(to); } else ahead.turns++;
     },
     // One can wait at a time. A lift too many is ignored, aim and all.
     lift: () => { buzz(6); if (!mine()) { if (!lift) Object.assign(sent, ahead); Object.assign(ahead, none); } if (!lift) { lift = 1; since = clock; } },
@@ -112,15 +112,17 @@ export async function start(loader: Loader): Promise<void> {
     ready: (seen) => !!sim.held && !lift && (!seen || hush > SEEN),
   });
   function aimed(): number { return mine() ? hand!.x : ahead.x; }
+  /** The same, or where it was meant to be if a turn left it too long to stand there. The next turn gives that place back, unless the thumb has moved it since. */
+  function meant(): number { return mine() && hand!.x === cut ? kept : aimed(); }
   /** Aims the piece in the hand, or the next one. */
-  function point(to: number): void { if (mine()) sim.moveTo(to); else { const most = sim.reach(sim.next); ahead.x = clamp(to, -most, most); } }
+  function point(to: number): void { if (mine()) { sim.moveTo(to); kept = to; cut = hand!.x; } else { const most = sim.reach(sim.next); ahead.x = clamp(to, -most, most); } }
   /** There is a piece in the hand and it has not been let go of. */
   function mine(): boolean { return !!hand && hand === sim.held && !lift; }
   function forget(): void { input.cancel(); lift = 0; air = 0; drawn = 0; blown = false; Object.assign(ahead, none); }
   /** Runs before each frame's physics: takes up a new piece, and moves on one that has been let go. */
   function hands(dt: number): void {
     if (sim.held !== hand) {
-      hand = sim.held; grip = null; tip = 1;
+      hand = sim.held; grip = null; tip = 1; kept = cut;
       if (hand) { const a = lift ? sent : ahead; for (; a.turns > 0; a.turns--) sim.rotateHeld(); slid = a.x !== 0; if (slid) sim.moveTo(a.x); a.x = 0; grip = Object.assign(Object.create(hand) as Held, { rot: new Quaternion().copy(hand.rot as Quaternion) }); }
     }
     if (!hand || !lift || coming) return;
@@ -157,7 +159,7 @@ export async function start(loader: Loader): Promise<void> {
     hud.next(sim.next.kind, sim.next.pose); hud.strikes(0);
     weight.clear(); forget(); hand = grip = landed = null; hush = shown = 0; wait = 0.2; slid = false; coming = true;
     if (mode === 'title') pip.move();
-    mode = 'play'; rig.cut('play'); acc = 0; slowmo = 1; beat = 0; x = 0; told = false; bonus = 0; input.enabled = true; pip.show(true); pip.mood('idle', 0);
+    mode = 'play'; rig.cut('play'); acc = 0; slowmo = 1; beat = 0; x = 0; told = false; bonus = 0; input.start(); pip.show(true); pip.mood('idle', 0);
     clearTimeout(hello); hello = window.setTimeout(() => { if (mode === 'play') hud.say(pick(copy.OPEN)); }, 900);
   }
   screens.onStart = begin; screens.onAgain = begin; screens.onMute = (m) => audio.setMuted(m);
