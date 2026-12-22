@@ -31,7 +31,7 @@ export class Hud {
   private W = 0; private H = 0; private top = 0; private bottom = 0; private size = 0; private meterHeight = 0;
   private scale = 1; private scaleTo = 1; private kick = 0; private vkick = 0; private awake = true;
   private taken = 0; private lit = 0; private mood = 0; private danger = -1; private inOpacity = -1; private floor = 0; private rest = 0; private beside = 0; private hung = 0;
-  private bestCm = 0; private bestSeen = -1; private beaten = false;
+  private bestCm = 0; private bestSeen: boolean | null = null; private beaten = false;
 
   constructor(host: HTMLElement) {
     this.el.className = 'hud off';
@@ -128,22 +128,23 @@ export class Hud {
   }
   /** The height to beat. 0 hides the line. */
   record(cm: number): void {
-    this.bestCm = cm; this.beaten = false; this.bestSeen = -1; this.best.textContent = `Best ${cm}`; this.line.className = cm ? 'best' : 'best none';
+    this.bestCm = cm; this.beaten = false; this.bestSeen = null; this.best.textContent = `Best ${cm}`; this.line.className = cm ? 'best' : 'best none';
   }
   /** Called every frame with a function from centimetres to screen y. Rules the left edge and marks the record. */
   world(yOf: (cm: number) => number): void {
     const zero = yOf(0), pitch = zero - yOf(10), first = Math.max(1, Math.ceil((zero - this.H) / pitch)), low = this.H - this.bottom - 106 - 110 * Math.max(0, this.inOpacity);
+    // The record's line is wholly there or wholly not, with a little slack so it cannot flicker, and the figure it would strike out steps aside.
+    const record = this.bestCm ? yOf(this.bestCm) : -1e3, slack = this.bestSeen ? 0 : 8, lit = record - this.floor > 14 + slack && this.H - record > 14 + slack;
     for (let k = 0; k < TICKS; k++) {
-      const n = first + k, t = this.ticks[n % TICKS]!, y = yOf(n * 10), seen = Math.max(0, Math.min(1, (y - this.floor - 12) / 40, (low - y) / 40));
+      const n = first + k, t = this.ticks[n % TICKS]!, y = yOf(n * 10), seen = Math.max(0, Math.min(1, (y - this.floor - 12) / 40, (low - y) / 40, lit && !this.beaten ? (Math.abs(y - record) - 10) / 4 : 1));
       if (seen !== t.seen) { t.seen = seen; t.el.style.opacity = seen.toFixed(2); }
       if (!seen) continue;
       if (t.n !== n) { t.n = n; t.num.data = String(n * 10); t.el.classList.toggle('major', n % 5 === 0); }
       if (Math.abs(y - t.y) > 0.05) { t.y = y; t.el.style.transform = `translateY(${y.toFixed(1)}px)`; }
     }
     if (!this.bestCm) return;
-    const y = yOf(this.bestCm), seen = Math.max(0, Math.min(1, (y - this.floor) / 44, (this.H - y) / 30));
-    if (seen !== this.bestSeen) { this.bestSeen = seen; this.line.style.opacity = seen.toFixed(2); }
-    if (seen) this.line.style.transform = `translateY(${y.toFixed(1)}px)`;
+    if (lit !== this.bestSeen) { this.bestSeen = lit; this.line.style.opacity = lit ? '1' : '0'; }
+    this.line.style.transform = `translateY(${record.toFixed(1)}px)`;
   }
   show(on: boolean): void { this.el.classList.toggle('off', !on); }
 

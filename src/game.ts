@@ -169,7 +169,7 @@ export async function start(loader: Loader): Promise<void> {
     if (record) { best = cm; try { localStorage.setItem(BEST, String(cm)); } catch { /* private mode */ } }
     hud.show(false);
     screens.end({ cm, best, record, first, pieces: sim.pieces.length, reason: sim.over && sim.strikes >= RULES.strikes ? 'strikes' : 'collapse' }, audio.muted);
-    pip.mood(record ? 'milestone' : 'unimpressed', record ? 2600 : 3600);
+    pip.mood(record ? 'delighted' : 'unimpressed', record ? 1800 : 3600);         // a full flip would land on the pill
   }
 
   function tick(now: number): void {

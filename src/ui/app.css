@@ -69,7 +69,7 @@ button{position:relative;pointer-events:auto;touch-action:manipulation}
 .tick.major i{width:14px;background:var(--muted)}
 .tick.major span{left:19px;color:var(--ink)}
 
-.best{position:absolute;left:0;right:0;top:0;height:0;opacity:0;will-change:transform}
+.best{position:absolute;left:0;right:0;top:0;height:0;opacity:0;transition:opacity .15s;will-change:transform}
 .best.none{display:none}
 .best i{position:absolute;top:-1px;height:2px;width:50%;background:repeating-linear-gradient(90deg,var(--lime) 0 7px,transparent 7px 13px)}
 .best .l{left:0}.best .r{right:0}
