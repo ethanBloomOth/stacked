@@ -62,11 +62,12 @@ button{position:relative;pointer-events:auto;touch-action:manipulation}
 
 .inset{position:absolute;left:14px;bottom:calc(var(--sb) + 96px);width:88px;height:112px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--hair);opacity:0}
 
+/* High up the lime haze is behind these. The shadow is the room's own dark, so it only shows where the room is not dark. */
 .tick{position:absolute;left:0;top:0;height:0;opacity:0;will-change:transform}
 .tick i{position:absolute;left:0;top:-.5px;width:9px;height:1px;background:rgba(255,255,255,.3)}
-.tick span{position:absolute;left:14px;top:-7px;font-size:13px;line-height:14px;color:var(--muted)}
+.tick span{position:absolute;left:14px;top:-7px;font-size:13px;line-height:14px;color:var(--body);text-shadow:0 0 3px var(--canvas)}
 .tick.major i{width:14px;background:var(--muted)}
-.tick.major span{left:19px;color:var(--body)}
+.tick.major span{left:19px;color:var(--ink)}
 
 .best{position:absolute;left:0;right:0;top:0;height:0;opacity:0;will-change:transform}
 .best.none{display:none}
@@ -100,7 +101,8 @@ button{position:relative;pointer-events:auto;touch-action:manipulation}
 .say.from-left::before{left:calc(var(--tail) - 6px)}
 
 /* ---- the three screens ---- */
-.go{background:var(--lime);color:var(--cocoa);border-radius:6px;font-size:30px;line-height:1;letter-spacing:-.025em;height:76px;width:100%;transition:transform .12s var(--weight)}
+/* The padding is what the capitals need to stand in the middle: the face hangs them that much high. */
+.go{background:var(--lime);color:var(--cocoa);border-radius:6px;font-size:30px;line-height:1;letter-spacing:-.025em;height:76px;padding-top:6px;width:100%;transition:transform .12s var(--weight)}
 .go:active{background:var(--lime-hover);transform:translateY(3px) scale(.985)}
 .quiet{height:48px;font-size:16px;color:var(--muted);padding:0 4px;text-align:left;transition:opacity .1s}
 .quiet:active{opacity:.6}
@@ -110,8 +112,8 @@ button{position:relative;pointer-events:auto;touch-action:manipulation}
 .title{justify-content:space-between;pointer-events:none}
 .title::before{content:'';position:absolute;inset:0;background:linear-gradient(to bottom,rgba(21,6,9,.78),rgba(21,6,9,0) 38%),linear-gradient(to top,rgba(21,6,9,.8) calc(var(--sb) + 60px),rgba(21,6,9,.5) calc(var(--sb) + 112px),rgba(21,6,9,.34) calc(var(--sb) + 165px),rgba(21,6,9,0) calc(var(--sb) + 200px));transition:opacity .3s}
 .title>*{position:relative}
-/* As wide as the phone allows, unless that would run into the machine, whose top stands 29.6% down a short screen. Three rows of ink are 2.65em; the 36px is the 20 above them and 16 of air below. */
-.title .head{font-size:min(17vw,(max(29.6*var(--vh),50*var(--vh) - 37vw) - var(--st) - 36px)/2.65)}
+/* As wide as the phone allows, unless that would run into the machine, whose top stands 29.6% down a short screen. Three rows of ink are 2.65em; the 38px is the 20 above them and 18 of air below. */
+.title .head{font-size:min(17vw,(max(29.6*var(--vh),50*var(--vh) - 37vw) - var(--st) - 38px)/2.65)}
 .title .pill{display:inline-block;font-size:24px;line-height:1;margin-top:18px}
 .title .row{display:flex;justify-content:space-between;align-items:last baseline;margin-bottom:16px}
 .how{font-size:17px;line-height:1.42;color:var(--muted)}
@@ -147,9 +149,11 @@ button{position:relative;pointer-events:auto;touch-action:manipulation}
 /* All capitals, so it is centred on the capitals. */
 .stat .pill{display:inline-block;line-height:.88;padding:.207em .16em 0;margin-bottom:.16em}
 .end .go{margin-top:auto}
-.end .pair{display:flex;justify-content:space-between;align-items:center;margin-top:12px}
-.end .share{color:var(--ink);font-size:20px;height:52px;width:calc(50% - 6px);text-align:center;border-radius:6px;box-shadow:inset 0 0 0 1px var(--hair)}
+.end .pair{display:flex;justify-content:space-between;align-items:baseline;height:52px;margin-top:12px}
+.end .share{color:var(--ink);font-size:20px;height:52px;padding-top:4px;width:calc(50% - 6px);text-align:center;border-radius:6px;box-shadow:inset 0 0 0 1px var(--hair)}
 .end .verdict p,.end .stat,.end .rank{animation:rise .4s var(--weight) backwards .34s}
 .end .stat{animation-delay:.42s}
 @media (max-height:600px){.go{height:60px}.end .plate{padding:10px 12px}.end .rank{margin-top:10px;height:26px;font-size:21px}.end .verdict{height:66px;font-size:min(22px,var(--fit))}}
+/* The smallest phones there are, with Safari's bars showing: 454 px. Everything gives a little, so nothing touches. */
+@media (max-height:500px){.end{padding-top:calc(var(--st) + 14px)}.end .go{height:54px}.end .verdict,.end .verdict .spot{height:58px}}
 @media (prefers-reduced-motion:reduce){.hud *,.cover,.cover *{animation:none!important;transition:none!important}}

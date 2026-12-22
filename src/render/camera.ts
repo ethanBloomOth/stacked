@@ -27,8 +27,9 @@ const smooth = (k: number): number => k * k * (3 - 2 * k);
 /** In and out with a small crouch before the move and a small overshoot after it. */
 const crane = (k: number): number => { const c = 0.95; return k < 0.5 ? ((2 * k) ** 2 * ((c + 1) * 2 * k - c)) / 2 : ((2 * k - 2) ** 2 * ((c + 1) * (2 * k - 2) + c) + 2) / 2; };
 
-const HEAD = RULES.hover + 0.95 + 0.1;   // stack top to the crown of the tallest thing that can be held
-const CROWN = 0.5;                       // where that crown sits, -1 to 1 up the screen: just under the height readout
+const HEAD = RULES.hover + 0.95 + 0.1 + 0.25;   // stack top to the crown of the tallest thing that can be held: a standing tampon, which is drawn a quarter of a unit up
+const AIR = 8;                           // CSS px between that crown and the last line of the height readout
+const CROWN = 0.5;                       // where the top of a fall sits, -1 to 1 up the screen
 const BEAT = 0.34;                       // seconds the frame holds still before the camera goes down with a collapse
 const EYE = -2.8, CLEAR = 14;            // title: the camera's own height, about knee high, and the least air around the machine in CSS px
 const NEAR = 1.06, WIDE = 3.5;           // at that angle the nearest corner is drawn this much bigger, and the machine is this wide
@@ -44,6 +45,8 @@ export class Rig {
   shot: Shot = 'title';
   /** Far edge of the held piece, signed. The view only slides across when that edge would leave the screen. */
   hand = 0;
+  /** The last line of the height readout, CSS px from the top. */
+  foot = 0;
   private calm = matchMedia('(prefers-reduced-motion: reduce)');
   private now = pose(); private from = pose(); private live = pose();
   private k = 1; private secs = 1; private wait = 0; private t = 0; private seen = 0;
@@ -154,7 +157,7 @@ export class Rig {
     p.fov = 24 + 9 * high; p.pitch = 0.15 + 0.035 * high; p.yaw = 0.3 - 0.05 * this.tension * high;
     const over = Math.max(0, Math.abs(this.hand) - p.w * 0.47);
     p.x = this.pan.to(Math.sign(this.hand) * over, dt, 7, 1);
-    p.y = this.crownAt(h + HEAD, p) + this.swell.x * 0.35 * still;
+    p.y = this.crownAt(h + HEAD, p, 1 - (2 * (this.foot + AIR)) / this.stage.height) + this.swell.x * 0.35 * still;
   }
   /** Pull back until the whole drop fits, then go down with it, late, so the pieces leave the camera behind. */
   private fall(dt: number, top: number, tall: number): void {
@@ -164,9 +167,9 @@ export class Rig {
     p.y = this.crownAt(hi, p) + Math.max(0, p.w * tall - need) * 0.4;
   }
   private spanAt(top: number): number { return 4.35 + 1.75 * (1 - Math.exp(-top / 7.5)); }
-  /** Look height that puts world height `y` exactly at CROWN, perspective included. */
-  private crownAt(y: number, p: Pose): number {
-    const t = CROWN * Math.tan((p.fov * Math.PI) / 360), dist = p.w / (2 * Math.tan((p.fov * Math.PI) / 360) * this.stage.camera.aspect);
+  /** Look height that puts world height `y` exactly `at` that far up the screen, perspective included. */
+  private crownAt(y: number, p: Pose, at = CROWN): number {
+    const t = at * Math.tan((p.fov * Math.PI) / 360), dist = p.w / (2 * Math.tan((p.fov * Math.PI) / 360) * this.stage.camera.aspect);
     return y - (t * dist) / (Math.cos(p.pitch) + t * Math.sin(p.pitch));
   }
   /** A landing. 1 is a pad from full height; the frame dips with the stack and comes back, always by less than the cotton does. */
