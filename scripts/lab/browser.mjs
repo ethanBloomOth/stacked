@@ -11,6 +11,8 @@ export async function open({ device = 'pro', url = process.env.URL ?? 'http://lo
   const d = DEVICES[device];
   const browser = engine === 'webkit' ? await webkit.launch() : await chromium.launch({ channel: 'chromium', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio', '--autoplay-policy=no-user-gesture-required'] });
   const ctx = await browser.newContext({ ...d, screen: d.viewport, isMobile: true, hasTouch: true, ...(video ? { recordVideo: { dir: video, size: d.viewport } } : {}) });
+  // Desktop WebKit reports no touch points even when emulating a phone, which would land it on the gate.
+  if (engine === 'webkit') await ctx.addInitScript(() => { Object.defineProperty(navigator, 'maxTouchPoints', { get: () => 5 }); const m = window.matchMedia.bind(window); window.matchMedia = (q) => (/pointer:\s*coarse/.test(q) ? Object.assign(Object.create(MediaQueryList.prototype), { matches: true, media: q, addEventListener() {}, removeEventListener() {} }) : m(q)); });
   const page = await ctx.newPage();
   const errors = [];
   page.on('console', (m) => { if (m.type() !== 'debug') errors.push(`${m.type()}: ${m.text()}`); });

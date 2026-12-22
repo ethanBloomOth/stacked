@@ -13,9 +13,9 @@ export const PHYS = {
   skin: 0.004,
   linearDamping: 0.06,
   angularDamping: 3,
-  sleepLinear: 0.012,                // units/s. Far below anything the eye can see, so sleep never hides a slow topple.
-  sleepAngular: 0.02,
-  sleepAfter: 0.45,                  // seconds the WHOLE stack must be that quiet
+  sleepAfter: 0.5,                   // seconds. The whole stack may rest only if, over that long,
+  sleepMove: 0.0015,                 // nothing in it travelled 0.15 mm
+  sleepTurn: 0.002,                  // or turned a ninth of a degree. A tower that is slowly going over never qualifies.
 };
 export const FRICTION = { pad: 0.8, wing: 1.15, tampon: 0.35, liner: 0.75, machine: 0.85 };
 export const BASE = { halfWidth: 1.5, halfDepth: 0.95, height: 5.0 };

@@ -62,7 +62,7 @@ export function pad(d = DIM.pad): Spec {
   for (const s of [-1, 1]) {
     // Starts just clear of the core, or its root would graze the core of every pad underneath and give the solver noise.
     const zc = s * ((d.width * CM) / 2 + (reach / 2) * Math.cos(droop) + 0.014);
-    parts.push({ shape: 'box', half: [(d.wingLength * CM) / 2, t / 2, reach / 2], pos: [0, t / 2 - (reach / 2) * Math.sin(droop) + 0.004, zc], rot: axisAngle('x', (s * droop * 180) / Math.PI), friction: FRICTION.wing, share: 0.05, wing: true });
+    parts.push({ shape: 'box', half: [(d.wingLength * CM) / 2, t / 2, reach / 2], pos: [0, t / 2 - (reach / 2) * Math.sin(droop), zc], rot: axisAngle('x', (s * droop * 180) / Math.PI), friction: FRICTION.wing, share: 0.05, wing: true });
   }
   return { kind: 'pad', mass: 1, parts, poses: [I, axisAngle('y', 90)], poseNames: ['long', 'wings'], reach: 1.2 };
 }

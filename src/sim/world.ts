@@ -10,6 +10,7 @@ export interface Piece {
   pos: Vec; rot: Quat; prevPos: Vec; prevRot: Quat;
   landed: boolean; lost: boolean; loose: boolean; supported: boolean; droppedAt: number; landedAt: number; order: number;
   top: number; hero: boolean; interlocked: boolean;
+  restX: number; restY: number; restTurn: number;
 }
 export interface Held extends Deal { x: number; y: number; rot: Quat; ghostY: number; ghostOn: boolean }
 export type SimEvent =
@@ -27,6 +28,8 @@ export type SimEvent =
 export interface Balance { danger: number; raw: number; dir: number; comX: number; left: number; right: number; spare: number; supportedTop: number }
 
 const FLOOR = -2, BASE_ID = -1;
+/** How far a piece has turned in the plane of play. */
+const turnOf = (p: Piece): number => { const u = rotate(p.rot, [1, 0, 0]), v = Math.abs(u[2]) > 0.7 ? rotate(p.rot, [0, 0, 1]) : Math.abs(u[1]) > 0.7 ? rotate(p.rot, [0, 1, 0]) : u; return Math.abs(v[1]) < 0.7 ? v[1] : v[0]; };
 
 export class StackSim {
   readonly world: RAPIER.World;
@@ -163,7 +166,7 @@ export class StackSim {
       .enabledTranslations(true, true, false).setCcdEnabled(true).setSoftCcdPrediction(P.softCcd).setCanSleep(false).setLinearDamping(P.linearDamping).setAngularDamping(P.angularDamping));
     const colliders = this.solid(body, spec, partsOf(spec, h.pose), id);
     const pos = { x: h.x, y: h.y, z: 0 };
-    const piece: Piece = { id, kind: h.kind, spec, pose: h.pose, body, colliders, pos, rot: h.rot, prevPos: pos, prevRot: h.rot, landed: false, lost: false, loose: false, supported: false, droppedAt: this.tick, landedAt: 0, order: ++this.order, top: h.y, hero: false, interlocked: false };
+    const piece: Piece = { id, kind: h.kind, spec, pose: h.pose, body, colliders, pos, rot: h.rot, prevPos: pos, prevRot: h.rot, landed: false, lost: false, loose: false, supported: false, droppedAt: this.tick, landedAt: 0, order: ++this.order, top: h.y, hero: false, interlocked: false, restX: 0, restY: 0, restTurn: 0 };
     this.pieces.push(piece);
     this.active = piece;
     this.held = null;
@@ -189,15 +192,18 @@ export class StackSim {
       if (!p.lost && p.pos.y < -0.7) this.lose(p);
     }
     if (a && !a.landed) this.watchLanding(a, fall);
-    // The engine may only put the stack to sleep once all of it is truly still.
     const { P } = this;
-    this.quiet = fastest < P.sleepLinear && spin < P.sleepAngular && (!a || a.landed) ? this.quiet + 1 : 0;
     this.settleQuiet = fastest < 0.22 && spin < 0.3 ? this.settleQuiet + 1 : 0;
     this.asleep = false;
     if (this.tick % 4 === 0) this.analyse();
     if (a?.landed && !this.over) this.watchSettle(a);
     if (this.settleQuiet > 0.3 * P.hz && !this.over && !this.active) this.measure();
-    if (this.quiet > P.sleepAfter * P.hz && !this.active) { this.analyse(); for (const p of this.pieces) p.body.sleep(); this.asleep = true; }
+    if (this.active || fastest > 0.2) this.quiet = 0;
+    else if (++this.quiet === 1) for (const p of this.pieces) { p.restX = p.pos.x; p.restY = p.pos.y; p.restTurn = turnOf(p); }
+    else if (this.quiet > P.sleepAfter * P.hz) {
+      this.quiet = 0; this.analyse();
+      if (this.balance.spare > 1 && this.pieces.every((p) => Math.hypot(p.pos.x - p.restX, p.pos.y - p.restY) < P.sleepMove && Math.abs(turnOf(p) - p.restTurn) < P.sleepTurn)) { for (const p of this.pieces) p.body.sleep(); this.asleep = true; }
+    }
   }
 
   private watchLanding(a: Piece, speed: number): void {
@@ -268,7 +274,8 @@ export class StackSim {
           if (upper < 0) return;
           if (lower < 0) roots.push(upper); else up[lower]!.push(upper);
           for (let q = 0; q < k; q++) { const s = m.solverContactPoint(q); if (s) rests[upper]!.push([lower, s.x, s.y]); }
-          if (upper === i && lower >= 0 && !p.interlocked && p.kind === 'pad' && P[lower]!.kind === 'pad' && this.isWing(p, c)) { p.interlocked = true; this.events.push({ type: 'interlock', piece: p }); }
+          const u = P[upper]!;
+          if (lower >= 0 && !u.interlocked && u.kind === 'pad' && P[lower]!.kind === 'pad' && this.isWing(u, upper === i ? c : o)) { u.interlocked = true; this.events.push({ type: 'interlock', piece: u }); }
         });
       });
     }
