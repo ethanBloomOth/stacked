@@ -31,7 +31,7 @@ const CROWN = 0.5;                       // where that crown sits, -1 to 1 up th
 const BEAT = 0.34;                       // seconds the frame holds still before the camera goes down with a collapse
 const EYE = -2.8, CLEAR = 14;            // title: the camera's own height, about knee high, and the least air around the machine in CSS px
 const NEAR = 1.06, WIDE = 3.5;           // at that angle the nearest corner is drawn this much bigger, and the machine is this wide
-const TALL = BASE.height * NEAR, SIGHT = 9.35; // its height on screen, and how far above its foot the wall still covers the frame
+const TALL = BASE.height * NEAR, SIGHT = 9.65; // its height on screen, and how far above its foot the wall still covers the frame
 const YAW = 0.37, PIP = 76, REACH = 28;  // its angle, and the CSS px Pip needs above the crown and to either side of her feet
 /** Where Pip stands on the title machine, in the room's own units. */
 export const PERCH = new THREE.Vector3(BASE.halfWidth - 0.05, 0, -0.4);

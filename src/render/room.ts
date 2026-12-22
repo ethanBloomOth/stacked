@@ -36,7 +36,7 @@ export class Room {
     cleanShadows(); levelShadows();
     const rand = rng(41), cloud = cloudTexture();
     this.tiles = new Tiles(cloud, rand);
-    this.group.add(buildMachine(cloud), buildWall(photo, cloud, rand), buildFloor(cloud), this.tiles.mesh, buildSky(cloud), buildMotes(rand));
+    this.group.add(buildMachine(cloud), buildWall(photo, cloud), buildFloor(cloud), this.tiles.mesh, buildSky(cloud), buildMotes(rand));
 
     this.key.castShadow = true;
     const s = this.key.shadow, c = s.camera;
