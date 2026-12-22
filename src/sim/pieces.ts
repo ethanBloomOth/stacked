@@ -30,7 +30,7 @@ export const rotate = (q: Quat, v: readonly [number, number, number]): [number, 
 };
 
 /**
- * Real measurements in centimetres, sourced in docs/research/products.md. These are the solid parts, and what collides.
+ * Real measurements in centimetres, from published product specifications and photographs. These are the solid parts, and what collides.
  * The visible models are built on top of them and add only what is too thin to carry weight: the pad's sealed film edge
  * outside its absorbent core, the string.
  */

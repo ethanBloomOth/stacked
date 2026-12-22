@@ -6,7 +6,7 @@ import { PHYS } from '../../src/sim/params';
 import type { Kind } from '../../src/sim/pieces';
 
 export type Step = [Kind, number, number];
-export function build(plan: Step[], phys: Partial<typeof PHYS> = {}, holdSec = 10) {
+export function build(plan: Step[], phys: Partial<typeof PHYS> = {}, holdSec = 6) {
   const sim = new StackSim(R, 7, phys);
   const hash = createHash('sha256');
   let worstStep = 0, stepMs = 0, steps = 0;
@@ -26,16 +26,15 @@ export function build(plan: Step[], phys: Partial<typeof PHYS> = {}, holdSec = 1
   for (let i = 0; i < holdSec * sim.P.hz; i++) { run(1 / sim.P.hz); if (sim.asleep && sleepAt < 0) sleepAt = sim.time - t0; for (const p of sim.pieces) if (!p.body.isSleeping()) { const v = p.body.linvel(); vmax = Math.max(vmax, Math.hypot(v.x, v.y)); } }
   let drift = 0;
   sim.pieces.forEach((p, i) => { drift = Math.max(drift, Math.hypot(p.pos.x - at[i]!.x, p.pos.y - at[i]!.y)); hash.update(new Float64Array([p.pos.x, p.pos.y, p.rot.z, p.rot.w])); });
-  const out = { n: sim.pieces.length, dyn: sim.pieces.every((p) => p.body.isDynamic()), joints: sim.world.impulseJoints.len(), topCm: +(sim.balance.supportedTop * 10).toFixed(2), sinkMm: +((top0 - sim.balance.supportedTop) * 100).toFixed(3), driftMm: +(drift * 100).toFixed(3), vmaxAfter: +vmax.toExponential(1), sleepAt: +sleepAt.toFixed(2), danger: +sim.balance.raw.toFixed(2), spare: +sim.balance.spare.toFixed(1), strikes: sim.strikes, over: sim.over, msAvg: +(stepMs / steps).toFixed(3), msMax: +worstStep.toFixed(2), hash: hash.digest('hex').slice(0, 10) };
+  const out = { holdSec, n: sim.pieces.length, dyn: sim.pieces.every((p) => p.body.isDynamic()), joints: sim.world.impulseJoints.len(), topCm: +(sim.balance.supportedTop * 10).toFixed(2), sinkMm: +((top0 - sim.balance.supportedTop) * 100).toFixed(3), driftMm: +(drift * 100).toFixed(3), vmaxAfter: +vmax.toExponential(1), sleepAt: +sleepAt.toFixed(2), danger: +sim.balance.raw.toFixed(2), spare: +sim.balance.spare.toFixed(1), strikes: sim.strikes, over: sim.over, msAvg: +(stepMs / steps).toFixed(3), msMax: +worstStep.toFixed(2), hash: hash.digest('hex').slice(0, 10) };
   sim.free();
   return out;
 }
-const pads = (n: number): Step[] => Array.from({ length: n }, (_, i) => ['pad', 0.04 * Math.sin(i * 2.4), 0]);
-const wingPads = (n: number): Step[] => Array.from({ length: n }, (_, i) => ['pad', 0.04 * Math.sin(i * 2.4), 1]);
-const mixed = (n: number): Step[] => Array.from({ length: n }, (_, i) => (i % 5 === 3 ? ['liner', 0.05, 0] : i % 5 === 4 ? ['tampon', 0.05, 2] : ['pad', 0.05 * Math.sin(i), i % 3 ? 0 : 1]));
-const tables = (n: number): Step[] => Array.from({ length: n }, (_, i) => (i % 4 === 0 || i % 4 === 3 ? ['pad', 0, 0] : ['tampon', i % 4 === 1 ? -0.55 : 0.55, 1]));
-if (process.argv[1]?.endsWith('stack.ts')) {
-  const which = process.argv[2] ?? 'all';
-  const plans: Record<string, Step[]> = { pads20: pads(20), pads50: pads(50), wings20: wingPads(20), mixed20: mixed(20), mixed50: mixed(50), tables20: tables(20), tables50: tables(50) };
-  for (const [name, plan] of Object.entries(plans)) if (which === 'all' || name.startsWith(which)) console.log(name.padEnd(9), JSON.stringify(build(plan)));
-}
+const each = (f: (i: number) => Step) => (n: number): Step[] => Array.from({ length: n }, (_, i) => f(i));
+export const plans: Record<string, (n: number) => Step[]> = {
+  pads: each((i) => ['pad', 0.04 * Math.sin(i * 2.4), 0]),
+  wings: each((i) => ['pad', 0.04 * Math.sin(i * 2.4), 1]),
+  cross: each((i) => ['pad', 0.04 * Math.sin(i * 2.4), i % 2]),
+  mixed: each((i) => (i % 5 === 3 ? ['liner', 0.05, 0] : i % 5 === 4 ? ['tampon', 0.05, 2] : ['pad', 0.05 * Math.sin(i), i % 3 ? 0 : 1])),
+  tables: each((i) => (i % 4 === 0 || i % 4 === 3 ? ['pad', 0, 0] : ['tampon', i % 4 === 1 ? -0.55 : 0.55, 1])),
+};
