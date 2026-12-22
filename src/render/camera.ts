@@ -29,8 +29,11 @@ const crane = (k: number): number => { const c = 0.95; return k < 0.5 ? ((2 * k)
 
 const HEAD = RULES.hover + 0.95 + 0.1 + HOIST;   // stack top to the crown of the tallest thing that can be held: a standing tampon
 const AIR = 8;                           // CSS px between that crown and the last line of the height readout
-const CROWN = 0.5;                       // where the top of a fall sits, -1 to 1 up the screen
-const BEAT = 0.34;                       // seconds the frame holds still before the camera goes down with a collapse
+const CROWN = 0.5;                       // where the top of a fall sits, -1 to 1 up the screen, unless the readout comes down further than that
+const BEAT = 0.34;                       // seconds the frame keeps its size before it opens up on a collapse. It is on its way down from the first of them
+const PAD = 1.2;                         // half the longest thing that can be held
+const RULER = 56, METER = 24;            // CSS px it stays clear of on the left, for the ruler's figures, and on the right, for the lean meter
+const STAY = 0.45;                       // seconds the view waits where it is after a piece is let go, so nothing moves until it has landed
 const EYE = -2.8, CLEAR = 14;            // title: the camera's own height, about knee high, and the least air around the machine in CSS px
 const NEAR = 1.06, WIDE = 3.5;           // at that angle the nearest corner is drawn this much bigger, and the machine is this wide
 const TALL = BASE.height * NEAR, SIGHT = 9.65; // its height on screen, and how far above its foot the wall photo still covers the frame
@@ -43,14 +46,15 @@ const BESIDE = PERCH.x * Math.cos(YAW) - PERCH.z * Math.sin(YAW) + 0.1;   // how
 export class Rig {
   readonly look = new THREE.Vector3();
   shot: Shot = 'title';
-  /** Far edge of the held piece, signed. The view only slides across when that edge would leave the screen. */
+  /** Far edge of the held piece, signed. 0 when there is none. The view gives way to it just enough to keep it on screen. */
   hand = 0;
   /** The last line of the height readout, CSS px from the top. */
   foot = 0;
   private calm = matchMedia('(prefers-reduced-motion: reduce)');
   private now = pose(); private from = pose(); private live = pose();
   private k = 1; private secs = 1; private wait = 0; private t = 0; private seen = 0;
-  private top = new Spring(); private wide = new Spring(4.4); private pan = new Spring(); private kick = new Spring(); private swell = new Spring(); private crest = new Spring();
+  private top = new Spring(); private wide = new Spring(4.4); private home = new Spring(); private kick = new Spring(); private swell = new Spring(); private sink = new Spring();
+  private edge = 0; private holding = false; private stay = 0; private crest = 0; private standing = false;
   private tension = 0; private roll = 0; private shake = 0; private shiver = 0;
 
   /** Where the title machine stands: CSS px per world unit, its crown, its step to the right, and the screen size that was worked out for. */
@@ -63,20 +67,20 @@ export class Rig {
     Object.assign(this.from, this.now);
     this.secs = shot === 'fall' ? 1.25 : this.shot === 'title' ? 1.1 : 0.85;
     this.k = 0; this.wait = beat * BEAT; this.hand = 0; this.t = shot === 'title' ? 0 : this.t;
-    if (shot === 'fall') this.crest.set(this.seen);
-    if (shot === 'play') { this.seen = 0; this.top.set(0); this.wide.set(this.spanAt(0)); this.pan.set(0); this.tension = 0; }
+    if (shot === 'fall') { this.crest = this.seen; this.standing = !beat; this.sink.x = this.now.y; this.sink.v = this.top.v; }
+    if (shot === 'play') { this.seen = 0; this.top.set(0); this.wide.set(this.spanAt(0)); this.home.set(0); this.edge = this.stay = 0; this.tension = 0; }
     this.shot = shot;
   }
   /** `top` is what to keep in frame: the stack top in play, the highest thing still in the air in a fall. */
   update(dt: number, top: number, danger: number, dir: number): void {
     const s = this.stage, tall = s.height / s.width, still = this.calm.matches ? 0.06 : 1;
     this.t += dt;
-    if (this.shot === 'title') this.title(tall, still); else if (this.shot === 'play') this.play(dt, top, still); else this.fall(dt, top, tall);
+    if (this.shot === 'title') this.title(tall, still); else if (this.shot === 'play') this.play(dt, top, still); else this.fall(top, tall);
 
     const held = Math.min(dt, this.wait);
-    this.wait -= held; this.from.w *= Math.exp(-held * 0.09 * still); this.k = Math.min(1, this.k + (dt - held) / this.secs);
-    const n = this.now, a = this.from, b = this.live, turn = smooth(this.k), move = still < 1 || this.shot === 'fall' ? turn : crane(this.k);
-    n.x = a.x + (b.x - a.x) * turn; n.y = a.y + (b.y - a.y) * move; n.w = a.w + (b.w - a.w) * turn;
+    this.wait -= held; this.k = Math.min(1, this.k + (dt - held) / this.secs);
+    const n = this.now, a = this.from, b = this.live, turn = smooth(this.k), move = still < 1 ? turn : crane(this.k);
+    n.x = a.x + (b.x - a.x) * turn; n.y = this.shot === 'fall' ? this.sink.to(b.y, dt, 4.4, 1) : a.y + (b.y - a.y) * move; n.w = a.w + (b.w - a.w) * turn;
     n.yaw = a.yaw + (b.yaw - a.yaw) * turn; n.pitch = a.pitch + (b.pitch - a.pitch) * turn; n.fov = a.fov + (b.fov - a.fov) * turn;
 
     // Real instability tips the frame the way the stack is going and lets it breathe. Past critical it shivers.
@@ -155,20 +159,45 @@ export class Rig {
     p.w = this.wide.to(this.spanAt(this.seen), dt, 2.8, 0.9) * (1 + this.swell.x * 0.16 * still);
     // Longer legs, wider lens, a touch more downward: the higher it gets, the further the machine drops away beneath it.
     p.fov = 24 + 9 * high; p.pitch = 0.15 + 0.035 * high; p.yaw = 0.3 - 0.05 * this.tension * high;
-    const over = Math.max(0, Math.abs(this.hand) - p.w * 0.47);
-    p.x = this.pan.to(Math.sign(this.hand) * over, dt, 7, 1);
-    p.y = this.crownAt(h + HEAD, p, 1 - (2 * (this.foot + AIR)) / this.stage.height) + this.swell.x * 0.35 * still;
+    p.x = this.across(dt, p);
+    p.y = this.crownAt(h + HEAD, p, this.under()) + this.swell.x * 0.35 * still;
   }
-  /** Pull back until the whole drop fits, then go down with it, late, so the pieces leave the camera behind. */
-  private fall(dt: number, top: number, tall: number): void {
-    const p = this.live, hi = 0.7 + Math.max(1.4, this.wait > 0 ? this.crest.x : this.crest.to(top, dt, 3.1, 1)), need = (hi + BASE.height + 0.5) / ((1 + CROWN) / 2);
-    p.w = Math.min(10.5, Math.max(7.2, need / tall));
+  /**
+   * The view moves with the thumb and only with the thumb: next to nothing for a pad near the middle, more the further out it goes.
+   * It holds there while the piece falls, and comes home once it is down.
+   */
+  private across(dt: number, p: Pose): number {
+    const h = this.hand, was = this.give(this.edge, p);
+    if (h) {
+      // A new piece may arrive already off to one side. The way home takes up the difference, so the view never jumps.
+      if (this.holding) this.edge += (h - this.edge) * ease(dt, 30); else { this.home.x += was - this.give(h, p); this.edge = h; }      // as closely as the piece itself is drawn after the thumb
+      this.stay = STAY;
+    } else if (this.stay > 0 && (this.stay -= dt) <= 0) { this.home.x += was; this.edge = 0; }
+    this.holding = h !== 0;
+    return this.give(this.edge, p) + this.home.to(0, dt, 6.2, 1);
+  }
+  /** How far the view slides across for a piece that reaches out to `e`: exactly enough to hold a pad at full reach inside the margin, gently at first, and never so much that the piece stops answering the thumb. */
+  private give(e: number, p: Pose): number {
+    const out = Math.abs(e) - PAD, side = Math.sign(e);
+    if (out <= 0) return 0;
+    const half = p.w * (0.5 - (side > 0 ? METER : RULER) / this.stage.width), dist = p.w / (2 * Math.tan((p.fov * Math.PI) / 360) * this.stage.camera.aspect);
+    const room = half / (Math.cos(p.yaw) + (side * half * Math.sin(p.yaw)) / dist);           // the camera stands to the right, so that side is nearer and has less of it
+    const most = Math.max(0, RULES.reach + PAD - room), slope = (1.35 * most) / RULES.reach, soft = RULES.reach * 2 * (1 - 1 / 1.35);
+    return side * slope * (out < soft ? (out * out) / (2 * soft) : out - soft / 2);
+  }
+  /** Goes down with the pile, from the first instant and at the speed it already had, and opens up until the machine's foot is in view. It never climbs back and never closes in. */
+  private fall(top: number, tall: number): void {
+    const p = this.live; this.crest = Math.min(this.crest, top);
+    const at = Math.min(CROWN, this.under()), hi = 0.7 + Math.max(1.4, this.crest), need = (hi + BASE.height + 0.5) / ((1 + at) / 2);
+    p.w = Math.max(p.w, 7.2, this.standing ? Math.min(10.5, need / tall) : 0);
     p.fov = 26; p.pitch = 0.1; p.yaw = 0.27; p.x = 0;
-    p.y = this.crownAt(hi, p) + Math.max(0, p.w * tall - need) * 0.4;
+    p.y = this.crownAt(hi, p, at) + Math.max(0, p.w * tall - need) * 0.4;
   }
-  private spanAt(top: number): number { return 4.35 + 1.75 * (1 - Math.exp(-top / 7.5)); }
+  private spanAt(top: number): number { return 4.9 + 1.2 * (1 - Math.exp(-top / 7.5)); }
+  /** Where the readout ends, -1 to 1 up the screen. */
+  private under(): number { return 1 - (2 * (this.foot + AIR)) / this.stage.height; }
   /** Look height that puts world height `y` exactly `at` that far up the screen, perspective included. */
-  private crownAt(y: number, p: Pose, at = CROWN): number {
+  private crownAt(y: number, p: Pose, at: number): number {
     const t = at * Math.tan((p.fov * Math.PI) / 360), dist = p.w / (2 * Math.tan((p.fov * Math.PI) / 360) * this.stage.camera.aspect);
     return y - (t * dist) / (Math.cos(p.pitch) + t * Math.sin(p.pitch));
   }
@@ -180,6 +209,8 @@ export class Rig {
   /** Finish any move at once. */
   snap(): void { this.k = 1; this.wait = 0; }
   get span(): number { return this.now.w; }
+  /** World height of the readout's last line as the camera stands now. After a tall landing the camera is still on its way up, and whatever is in the hand has to wait below this. */
+  get ceiling(): number { return this.now.y - this.crownAt(0, this.now, this.under()); }
   /** World units along x for one CSS pixel of thumb travel. */
   get perPixel(): number { return this.now.w / this.stage.width / Math.cos(this.now.yaw); }
 }
