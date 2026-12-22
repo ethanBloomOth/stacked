@@ -12,11 +12,22 @@ export const PHYS = {
   // rocks as it lands. Much lower and heavy stacks press into each other, because overlap is pushed out at 3 times this a second.
   lengthUnit: 0.2,
   allowedError: 0.0005,              // this and prediction are in world units, whatever lengthUnit is
-  // How near counts as touching. Never less than the 0.05 of lengthUnit above. The engine goes by the gap it last measured, so at half that, an end
-  // of a pad measured 0.65 mm up came down to rest with nothing holding it, looked level, and threw the next column set down there.
+  // How near counts as touching, for a stack at rest. Never less than the 0.05 of lengthUnit above. The engine goes by the gap it last measured, so at half
+  // that, an end of a pad measured 0.65 mm up came down to rest with nothing holding it, looked level, and threw the next column set down there.
   prediction: 0.01,
+  // While a pad or liner turns so fast that a corner goes further than lookFrom a tick, look as far as it can get in lookAhead ticks, up to lookMost. A thin part is lost once it is past
+  // the middle of what it met, about 1.3 mm in, so with a reach of 1 mm anything slower than 2 mm a tick is caught anyway. Without this a pad dropped wings-out on
+  // a roller stuck a wing in the pad below 1 time in 18 and was often thrown off. A lookMost of 0.045 still let a pad through that fell and spun at once.
+  lookAhead: 1, lookFrom: 0.02, lookMost: 0.2,
+  lookAgain: 0.1,                    // seconds after the last quick moment, or a landing, that contacts seen from afar and never used are dropped
   ccdSubsteps: 2,
-  softCcd: 0.12,                     // pads and liners look ahead one tick of fall, so thin wings are met before they are inside anything
+  // The engine's own look-ahead, at most this far a tick, and only the way the middle of a piece is going. A pair with one of these in it is examined only when the
+  // boxes round its parts overlap or are about to, whatever the prediction. A tampon has none: a touch seen coming is solved as perfectly rigid, 16 passes cannot
+  // share such a blow evenly over a foot 12 mm wide, and every column spun as it landed and fell. Met by touch, the same foot lands springy and level.
+  softCcd: 0.12,
+  // Unless it falls faster than this, when it would go clean through a liner: from about 11.5 it did. Never lower. The second column of a pair is let go
+  // over the first and lands at about 8, and with this at 7 every pair of columns fell.
+  longFall: 9.5,
   skin: 0,
   linearDamping: 0.06,
   angularDamping: 3,
@@ -28,7 +39,7 @@ export const FRICTION = { pad: 0.8, wing: 1.15, tampon: 0.35, liner: 0.75, machi
 export const BASE = { halfWidth: 1.5, halfDepth: 0.95, height: 5.0 };
 export const RULES = {
   hover: 0.85,                       // clear air between stack top and the held piece
-  reach: 1.95,
+  reach: 1.95, edge: 2.25,           // how far the middle of a piece may be steered to either side, and how far any part of it may. The second is where the narrowest screen ends
   again: 0.08,                       // seconds after a contact before the next piece may be let go. The last one is still judged in its own time
   strikes: 3,
   streakLength: 5,

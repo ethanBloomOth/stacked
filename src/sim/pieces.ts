@@ -96,17 +96,21 @@ export const SPECS: Record<Kind, Spec> = { pad: pad(), tampon: tampon(), liner: 
 /** The colliders a piece plays with. Only a tampon pointing at you keeps its round ones, because only it can roll. */
 export const partsOf = (spec: Spec, pose: number): Part[] => (pose && spec.planar) || spec.parts;
 
+/** Middle and half size, across and up, of one part of a piece turned by q, relative to the piece's origin. */
+export function span(p: Part, q: Quat): [x: number, y: number, ex: number, ey: number] {
+  const c = rotate(q, p.pos), r = mul(q, p.rot);
+  const h: [number, number, number] = p.shape === 'box' ? p.half : [p.half[0], p.half[1], p.half[0]];
+  const ax = rotate(r, [1, 0, 0]), ay = rotate(r, [0, 1, 0]), az = rotate(r, [0, 0, 1]);
+  const round = p.shape !== 'box';
+  const ext = (i: 0 | 1) => (round ? Math.abs(ay[i]) * h[1] + h[0] * Math.sqrt(Math.max(0, 1 - ay[i] * ay[i])) : Math.abs(ax[i]) * h[0] + Math.abs(ay[i]) * h[1] + Math.abs(az[i]) * h[2]);
+  return [c[0], c[1], ext(0), ext(1)];
+}
 /** Lowest and highest point of a piece in a given orientation, relative to its origin. */
 export function extents(spec: Spec, q: Quat): { lo: number; hi: number; left: number; right: number } {
   let lo = Infinity, hi = -Infinity, left = Infinity, right = -Infinity;
   for (const p of spec.parts) {
-    const c = rotate(q, p.pos), r = mul(q, p.rot);
-    const h: [number, number, number] = p.shape === 'box' ? p.half : [p.half[0], p.half[1], p.half[0]];
-    const ax = rotate(r, [1, 0, 0]), ay = rotate(r, [0, 1, 0]), az = rotate(r, [0, 0, 1]);
-    const round = p.shape !== 'box';
-    const ext = (i: 0 | 1) => (round ? Math.abs(ay[i]) * h[1] + h[0] * Math.sqrt(Math.max(0, 1 - ay[i] * ay[i])) : Math.abs(ax[i]) * h[0] + Math.abs(ay[i]) * h[1] + Math.abs(az[i]) * h[2]);
-    const ex = ext(0), ey = ext(1);
-    lo = Math.min(lo, c[1] - ey); hi = Math.max(hi, c[1] + ey); left = Math.min(left, c[0] - ex); right = Math.max(right, c[0] + ex);
+    const [x, y, ex, ey] = span(p, q);
+    lo = Math.min(lo, y - ey); hi = Math.max(hi, y + ey); left = Math.min(left, x - ex); right = Math.max(right, x + ex);
   }
   return { lo, hi, left, right };
 }

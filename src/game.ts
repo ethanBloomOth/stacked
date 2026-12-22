@@ -3,13 +3,13 @@ import { Quaternion } from 'three';
 import { chooseEngine, instantiateRapier } from './sim/rapier-glue';
 import { StackSim, type Held, type Piece, type Rapier, type SimEvent } from './sim/world';
 import { CM, RULES } from './sim/params';
-import { SPECS, type Kind } from './sim/pieces';
+import { SPECS } from './sim/pieces';
 import type { Loader } from './boot/loader';
 import { Stage } from './render/stage';
 import { PERCH, Rig } from './render/camera';
 import { Products } from './render/products';
 import { Room } from './render/room';
-import { FAR, Fx, HOP, Weight, falling, hoist, sure, tidy } from './render/fx';
+import { Fx, HOP, Weight, falling, hoist, sure, tidy } from './render/fx';
 import { Inset } from './render/inset';
 import { Sound } from './audio/engine';
 import { Input } from './input';
@@ -60,6 +60,11 @@ export async function start(loader: Loader): Promise<void> {
   const v = rig.look.clone(), onScreen = (x: number, y: number, z: number): void => { v.set(x, y, z).project(stage.camera); v.x = ((v.x + 1) / 2) * stage.width; v.y = ((1 - v.y) / 2) * stage.height; };
   // Bonus centimetres slide the ruler down the stack, so its top always reads as the score.
   const yOf = (cm: number): number => { onScreen(0, (cm - bonus) * CM, 0); return v.y; };
+  /** For the ruler: how far left the piece in the hand reaches, and the top and bottom of it and of its outline. */
+  const span = (h: Held): number[] => {
+    const e = sim.size, y = h.y + hoist(h) - drawn - tuck, at = [y + e.hi, y + e.lo, h.ghostY + e.hi, h.ghostY + e.lo].map((y) => { onScreen(x + e.left, y, 0); return v.y; });
+    return [v.x, ...at];
+  };
 
   let sim = fresh();
   let mode: 'title' | 'play' | 'fall' | 'end' = 'title';
@@ -107,9 +112,8 @@ export async function start(loader: Loader): Promise<void> {
     ready: (seen) => !!sim.held && !lift && (!seen || hush > SEEN),
   });
   function aimed(): number { return mine() ? hand!.x : ahead.x; }
-  /** Aims the piece in the hand, or the next one. No part of it goes further out than FAR, so a pad stops where its middle is over the edge of the machine. */
-  function point(to: number): void { const most = reach(mine() ? hand!.kind : sim.next.kind); to = clamp(to, -most, most); if (mine()) sim.moveTo(to); else ahead.x = to; }
-  function reach(kind: Kind): number { return Math.min(RULES.reach, FAR - SPECS[kind].reach); }
+  /** Aims the piece in the hand, or the next one. */
+  function point(to: number): void { if (mine()) sim.moveTo(to); else { const most = sim.reach(sim.next); ahead.x = clamp(to, -most, most); } }
   /** There is a piece in the hand and it has not been let go of. */
   function mine(): boolean { return !!hand && hand === sim.held && !lift; }
   function forget(): void { input.cancel(); lift = 0; air = 0; drawn = 0; blown = false; Object.assign(ahead, none); }
@@ -255,15 +259,14 @@ export async function start(loader: Loader): Promise<void> {
     const b = sim.balance;
     let top = 0;
     if (mode === 'play') top = Math.max(0, b.supportedTop); else if (mode !== 'title') for (const p of sim.pieces) top = Math.max(top, p.pos.y);
-    rig.hand = held ? held.x + Math.sign(held.x) * SPECS[held.kind].reach : 0;
-    rig.foot = hud.foot; rig.update(dt, top, mode === 'play' ? b.danger : 0, b.dir);
+    rig.foot = hud.foot; rig.update(dt, top, mode === 'play' ? b.danger : 0, b.dir, mode === 'title' ? undefined : sim.pieces);
     fx.aim(show, drawn + tuck); room.update(dt, top, clock, top * (1 + (bonus * CM) / Math.max(1, sim.best))); fx.update(mode === 'fall' ? dt * slowmo : dt, top, mode === 'play' ? b.danger : 0);
     hud.lean(mode === 'play' ? b.danger : 0, b.dir); hud.update(dt);
     still = moving ? 0 : still + 1;
     if (still < 3) stage.renderer.shadowMap.needsUpdate = true;
     bonus += (sim.bonusCm - bonus) * Math.min(1, dt * 5);
     stage.render(); inset.render(stage, box, top, dt, sim.pieces);
-    hud.world(yOf); hud.inset(mode === 'play' ? inset.alpha : 0);
+    hud.world(yOf, held && held === sim.held ? span(held) : undefined); hud.inset(mode === 'play' ? inset.alpha : 0);
     // Pip stands on the machine on the title and by the verdict at the end. During a run she has a ledge of her own.
     if (mode === 'end') { v.x = screens.spot.x; v.y = screens.spot.y; } else if (mode === 'title') onScreen(PERCH.x, PERCH.y, PERCH.z);
     pip.update(dt, v.x, v.y, mode === 'play' ? b.danger : 0, b.dir, mode !== 'end' && inset.open);
