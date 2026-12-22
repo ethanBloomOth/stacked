@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { BASE, RULES } from '../sim/params';
 import { FRONT } from './fx';
+import { letGo } from './room/shared';
 import type { Stage } from './stage';
 
 export type Shot = 'title' | 'play' | 'fall';
@@ -31,7 +32,7 @@ const CROWN = 0.5;                       // where that crown sits, -1 to 1 up th
 const BEAT = 0.34;                       // seconds the frame holds still before the camera goes down with a collapse
 const EYE = -2.8, CLEAR = 14;            // title: the camera's own height, about knee high, and the least air around the machine in CSS px
 const NEAR = 1.06, WIDE = 3.5;           // at that angle the nearest corner is drawn this much bigger, and the machine is this wide
-const TALL = BASE.height * NEAR, SIGHT = 9.65; // its height on screen, and how far above its foot the wall still covers the frame
+const TALL = BASE.height * NEAR, SIGHT = 9.65; // its height on screen, and how far above its foot the wall photo still covers the frame
 const YAW = 0.37, PIP = 84, REACH = 28;  // its angle, and the CSS px Pip needs above the crown and to either side of her feet
 /** Where Pip stands on the title machine, in the room's own units. */
 export const PERCH = new THREE.Vector3(BASE.halfWidth - 0.11, -0.015, BASE.halfDepth - 0.03);
@@ -171,8 +172,8 @@ export class Rig {
   /** A landing. 1 is a pad from full height; the frame dips with the stack and comes back, always by less than the cotton does. */
   thump(v: number): void { this.kick.v += v * 0.8; }
   rattle(v: number): void { this.shake = Math.max(this.shake, v); }
-  /** One slow swell back and up, for the moment the wall ends. */
-  lift(): void { this.swell.v += 4.6; }
+  /** Out of the bathroom: the wall lets go, and the camera swells back and up to take in what was behind it. One call, so it is one moment. */
+  lift(): void { this.swell.v += 4.6; letGo(); }
   /** Finish any move at once. */
   snap(): void { this.k = 1; this.wait = 0; }
   get span(): number { return this.now.w; }

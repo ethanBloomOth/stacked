@@ -3,13 +3,15 @@ import type { Loader } from '../boot/loader';
 import { rng } from '../sim/director';
 import { buildFloor, buildWall } from './room/bathroom';
 import { buildMachine } from './room/machine';
-import { buildMotes, buildSky, Tiles } from './room/open';
-import { buildEnvironment, cleanShadows, clocks, cloudTexture, FILL, KEY, levelShadows, WALL_TOP } from './room/shared';
+import { buildMotes, buildSky, buildTiles } from './room/open';
+import { buildEnvironment, cleanShadows, clocks, cloudTexture, FILL, grainTexture, KEY, levelShadows } from './room/shared';
 import wallAvif from '../assets/wall.avif';
 import wallWebp from '../assets/wall.webp';
 
 const HALF_W = 2.5, HALF_H = 4.8, MAP_W = 768, MAP_H = 1536;   // what the shadow map covers, and its texels
 const TEXEL_X = (HALF_W * 2) / MAP_W, TEXEL_Y = (HALF_H * 2) / MAP_H;
+
+const DOWN = 2.8;                      // seconds from the wall letting go to the last of it settled
 
 /** The bathroom, the machine you stack on, the light, and the open dark above the wall. */
 export class Room {
@@ -17,8 +19,7 @@ export class Room {
   readonly key = new THREE.DirectionalLight(0xffffff, 2.75);
   /** A white bounce from the player's side. The room only gives back plum, so this leans a hair the other way and shaded white stays white. */
   private fill = new THREE.DirectionalLight(new THREE.Color(0.90, 1.0, 0.95), 0.92);
-  private tiles: Tiles;
-  private stale = false;
+  private mending = false;
   private right = new THREE.Vector3(); private up = new THREE.Vector3();
 
   static prepare(loader: Loader): () => Promise<Room> {
@@ -34,9 +35,8 @@ export class Room {
   }
   private constructor(photo: THREE.Texture) {
     cleanShadows(); levelShadows();
-    const rand = rng(41), cloud = cloudTexture();
-    this.tiles = new Tiles(cloud, rand);
-    this.group.add(buildMachine(cloud), buildWall(photo, cloud), buildFloor(cloud), this.tiles.mesh, buildSky(cloud), buildMotes(rand));
+    const rand = rng(41), cloud = cloudTexture(), grain = grainTexture();
+    this.group.add(buildMachine(cloud, grain), buildWall(photo, cloud), buildFloor(cloud), buildTiles(photo, cloud, grain, rand), buildSky(cloud, grain), buildMotes(rand));
 
     this.key.castShadow = true;
     const s = this.key.shadow, c = s.camera;
@@ -49,21 +49,20 @@ export class Room {
   /** Reflections for anything shiny. Build it once, after the renderer exists. */
   environment(renderer: THREE.WebGLRenderer): THREE.Texture { return (this.env ??= buildEnvironment(renderer)); }
   env: THREE.Texture | null = null;
-  /** 0 in the bathroom, 1 out in the open. */
+  /** 0 in the bathroom, 1 out in the open. Set by the wall coming down, not by how high the stack is. */
   get altitude(): number { return clocks.uAlt.value; }
 
   /** Light and shadow travel with the stack top. `t` is seconds. */
   update(dt: number, topY: number, t: number): void {
     clocks.uTime.value = t;
     clocks.uTop.value += (topY - clocks.uTop.value) * Math.min(1, dt * 3);
-    const out = THREE.MathUtils.smoothstep(topY, WALL_TOP - 2, WALL_TOP + 2.5);
-    clocks.uAlt.value += (out - clocks.uAlt.value) * Math.min(1, dt * 1.6);
-    if (this.stale && clocks.uTop.value < 0.6) { this.stale = false; this.tiles.reset(); }
-    if (!this.stale) this.tiles.update(topY);
+    const gone = clocks.uGone;
+    if (this.mending) { gone.value = Math.max(0, gone.value - dt * 3); this.mending = gone.value > 0; } else if (gone.value) gone.value = Math.min(DOWN, gone.value + dt);
+    clocks.uAlt.value = THREE.MathUtils.smoothstep(gone.value, 0.1, 1.5);
     this.aim(topY);
   }
-  /** The view is still up in the dark when a new run starts, so the wall mends itself only once it is out of sight. */
-  reset(): void { this.stale = true; }
+  /** A new run starts in the bathroom. Whatever came down flies back up into place, quickly, while the camera comes back to the machine. */
+  reset(): void { this.mending = clocks.uGone.value > 0; }
 
   /** The shadow camera only ever moves by whole texels of its own map, so shadow edges stay put while it climbs. */
   private aim(topY: number): void {
