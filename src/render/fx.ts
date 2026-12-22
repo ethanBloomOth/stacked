@@ -1,15 +1,15 @@
 import * as THREE from 'three';
-import { SPECS, extents, type Kind } from '../sim/pieces';
-import { BASE, RULES } from '../sim/params';
-import type { Held, Piece } from '../sim/world';
+import { DIM, SPECS, extents, type Kind, type Quat } from '../sim/pieces';
+import { BASE, CM, RULES } from '../sim/params';
+import type { Held, Piece, Vec } from '../sim/world';
 
 /** Camera layer for things that belong to the main view only, never to the foundation window. */
 export const FRONT = 1;
 
 const MAX = 1024, STRIDE = 16;
 // What a particle is. One shader draws them all, so the whole system is one draw call.
-const PUFF = 0, FIBRE = 1, SPARK = 2, MOTE = 3, GLINT = 4, RING = 5, CRACK = 6, COIL = 7, BEAM = 8;
-const WHITE = 0, LIME = 1, RED = 2;
+const PUFF = 0, FIBRE = 1, SPARK = 2, MOTE = 3, DENT = 4, RING = 5, CRACK = 6, COIL = 7, BEAM = 8;
+const WHITE = 0, LIME = 1, RED = 2, PLUM = 3;
 
 /** Everything is solved from its birth in the vertex shader: the CPU writes a particle once and never touches it again. */
 const VERT = `
@@ -25,6 +25,9 @@ void main() {
   float t = uT - a.w, life = c.y == 7. ? d.x : b.w, q = t / life, z = c.x;
   v = position.xy; s = vec4(0.); k = vec3(c.y, c.w, c.z); glow = 0.;
   if (t < 0. || q >= 1.) { gl_Position = vec4(2., 2., 2., 1.); return; }
+  if (c.y == 4.) {                          // the shade of a dimple pressed into cotton, easing out as it fills
+    v = position.xy; glow = (1. - q) * (1. - q); gl_Position = projectionMatrix * viewMatrix * vec4(a.xyz + vec3(v.x * b.x, 0., v.y * b.y), 1.); return;
+  }
   if (c.y == 5.) {                          // a flat ring lying in the plane of the contact
     float g = z * (1. - pow(1. - q, 4.)), m = g + .05; vec2 h = b.xy; v = position.xy * (h + m); s = vec4(h, g, z);
     glow = (1. - q) * (1. - q) * d.z;
@@ -50,8 +53,6 @@ void main() {
     p.xy = o.xy + f * v.x + vec2(-f.y, f.x) * v.y; glow = pow(1. - q, .7) * smoothstep(0., .02, t);
   } else if (c.y == 3.) {                   // a dot: dust when white, an ember when lime
     p.xy += position.xy * z; glow = smoothstep(0., .04, t) * (1. - q) * (c.w > .5 ? .65 + .35 * sin(t * 11. + c.z * 40.) : 1.);
-  } else if (c.y == 4.) {                   // a glint: out, then gone
-    float r = z * sin(3.1416 * pow(q, .38)); p.xy += position.xy * r; p.z += .12; glow = 1. - q * q;
   } else if (c.y == 6.) {                   // a crack
     vec2 f = position.xy * vec2(z * .34, z); p.xy += mat2(cos(d.w), sin(d.w), -sin(d.w), cos(d.w)) * f; p.z += .5; s = vec4(t / .07, z, 0., 0.); glow = pow(1. - q, 1.4);
   } else {                                  // a wash of light behind the stack
@@ -62,12 +63,12 @@ void main() {
 const FRAG = `
 uniform sampler2D lint;
 varying vec2 v; varying vec4 s; varying float glow; flat varying vec3 k;
-const vec3 LIME = vec3(192., 255., 113.) / 255., RED = vec3(237., 63., 33.) / 255.;
+const vec3 LIME = vec3(192., 255., 113.) / 255., RED = vec3(237., 63., 33.) / 255., PLUM = vec3(21., 6., 9.) / 255.;
 float grad(float d) { return max(length(vec2(dFdx(d), dFdy(d))), 1e-5); }
 float line(float d, float px) { return clamp(px * .5 + .5 - abs(d) / grad(d), 0., 1.); }
 float zig(float y) { float n = y * 6.5 + k.z * 17., i = floor(n); vec2 h = fract(sin(vec2(i, i + 1.) * 127.1) * 43758.55) * 2. - 1.; return mix(h.x, h.y, fract(n)) * .42; }
 void main() {
-  vec3 c = k.y < .5 ? vec3(1.) : k.y < 1.5 ? LIME : RED; float a = 0., add = 0.;
+  vec3 c = k.y < .5 ? vec3(1.) : k.y < 1.5 ? LIME : k.y < 2.5 ? RED : PLUM; float a = 0., add = 0.;
   if (k.x == 0.) {
     vec2 cell = vec2(mod(floor(k.z * 4.), 2.), floor(k.z * 2.)); a = texture2D(lint, (clamp(v, -.98, .98) * .5 + .5 + cell) * .5).r;
     c *= .74 + .26 * smoothstep(-.7, .6, s.y - s.x * .55);         // lit from the upper left, like everything else in the room
@@ -76,7 +77,7 @@ void main() {
     bool on = k.x == 7.; float x = clamp(v.x, 0., s.x), n = on || s.x < .001 ? 1. : x / s.x, r = s.y * n, y = abs(v.y), l = on ? y : length(vec2(v.x - x, y)), e = grad(l);
     a = clamp(.5 + (r - l) / e, 0., 1.) * n; float h = exp(-l * l / (s.y * s.y * 1.6)) * .38 * n * n * (1. - a); a += h; add = h / max(a, 1e-4);
   } else if (k.x == 3.) { a = smoothstep(1., .35, length(v)); add = k.y > .5 ? .5 : 0.; }
-  else if (k.x == 4.) { vec2 q = abs(v); a = clamp(max(0., 1. - q.x) * exp(-q.y * 26.) + max(0., 1. - q.y) * exp(-q.x * 26.) + exp(-dot(q, q) * 60.), 0., 1.); add = .4; }
+  else if (k.x == 4.) a = smoothstep(1., .2, length(v)) * .72;
   else if (k.x == 5.) {
     vec2 q = abs(v) - s.xy + .14; float d = length(max(q, 0.)) + min(max(q.x, q.y), 0.) - .14, o = d - s.z;
     float wash = o < 0. && d > 0. ? exp(o / (s.w * .22 + .01)) * .46 : 0.; float n = line(o, 1.4 + 2.8 * glow); a = max(n, wash); add = .6 * (1. - n);
@@ -95,7 +96,8 @@ const FOOT = Object.fromEntries(KINDS.map((k) => [k, SPECS[k].poses.map((q, i): 
   return { hx: (e.right - e.left) / 2, hz: k === 'tampon' ? (i === 0 ? 0.475 : 0.065) : turned ? (k === 'pad' ? 0.42 : 0.75) : w, lo: k === 'tampon' ? e.lo : 0, hi: e.hi };
 })])) as Record<Kind, Foot[]>;
 const foot = (p: { kind: Kind; pose: number }): Foot => FOOT[p.kind][p.pose]!;
-const R = Math.random, spread = (n: number): number => (R() * 2 - 1) * n;
+const SKEW = Math.tan(0.3);            // the camera's turn to the side in play
+const R = Math.random, clamp = THREE.MathUtils.clamp, spread = (n: number): number => (R() * 2 - 1) * n;
 
 /** Particles and light flourishes. Everything is pooled: nothing allocates during play. */
 export class Fx {
@@ -150,35 +152,36 @@ export class Fx {
     else this.put(FIBRE, WHITE, x, y, z, vx, vy, vz, life, 0.06 + R() * 0.08, delay, sink * 0.7, drag, wander, spread(0.3));
   }
 
+  /** Air and fluff squeezed out at both ends. Gone within a third of a second, so the landing itself is what you watch. */
   land(x: number, y: number, p: Piece, impact: number): void {
     const f = foot(p), k = Math.max(0.35, impact);
     if (p.kind === 'tampon') {
-      for (let i = 0; i < 14; i++) { const s = i & 1 ? 1 : -1; this.put(MOTE, WHITE, x + s * (0.05 + R() * 0.05), y + 0.02, f.hz + 0.02, s * (0.7 + R() * 2.6) * k, 0.15 + R() * 1.1, 0.2 + R() * 0.5, 0.24 + R() * 0.2, 0.014 + R() * 0.015, 0, 2, 7); }
+      if (y > 0.03) this.put(DENT, PLUM, p.pos.x, p.pos.y + f.lo + 0.012, 0, f.hx + 0.16, Math.min(0.3, f.hz + 0.2), 0, 0.42, 1);
+      for (let i = 0; i < 10; i++) { const s = i & 1 ? 1 : -1; this.put(MOTE, WHITE, x + s * (0.05 + R() * 0.05), y + 0.02, f.hz + 0.02, s * (0.7 + R() * 2.4) * k, 0.15 + R() * 1.1, 0.2 + R() * 0.5, 0.2 + R() * 0.14, 0.013 + R() * 0.013, 0, 2, 7); }
       return;
     }
     this.last = p;
-    const soft = p.kind === 'pad' ? 1 : 0.55, n = Math.round((14 + 22 * k) * soft);
+    // The camera stands to the right, so depth reads as a shift to the left. Cancelling it makes the two ends match.
+    const pad = p.kind === 'pad', n = pad ? 14 + Math.round(16 * k) : 16;
     for (let i = 0; i < n; i++) {
-      const s = i & 1 ? 1 : -1, u = Math.sqrt(R()), out = (0.3 + 2.9 * u * u) * k;
-      this.put(PUFF, WHITE, p.pos.x + s * f.hx * (0.25 + 0.75 * u), y + spread(0.03), f.hz * (0.5 + R() * 0.6), s * out, (R() * 0.75 - 0.12) * k, (0.2 + R() * 0.9) * k, 0.5 + R() * 0.75, (0.09 + R() * 0.13) * (0.65 + 0.5 * k) * (0.6 + soft * 0.4), R() * 0.03, 0.12, 5.2, 0.03, 0.9);
+      const s = i & 1 ? 1 : -1, u = Math.sqrt(R()), z = f.hz * (0.2 + R() * 0.8), out = (0.5 + (pad ? 2.6 : 3.4) * u * u) * k, vz = (0.1 + R() * 0.5) * k;
+      this.put(PUFF, WHITE, p.pos.x + s * f.hx * (0.5 + 0.5 * u) + z * SKEW, y + spread(0.025), z, s * out + vz * SKEW, (R() * (pad ? 0.8 : 0.3) - 0.1) * k, vz, 0.2 + R() * 0.16, (0.06 + R() * 0.09) * (pad ? 1 : 0.62), R() * 0.02, 0.12, 6, 0, 0.8);
     }
-    for (let i = 0; i < Math.round((5 + 7 * k) * soft); i++) {
+    for (let i = 0; i < (pad ? 5 : 3); i++) {
       const s = i & 1 ? 1 : -1;
-      this.fluff(p.pos.x + s * f.hx * (0.4 + R() * 0.6), y + 0.03, f.hz * (0.6 + R() * 0.6), s * (0.5 + R() * 1.6) * k, (0.5 + R() * 1.2) * k, 0.3 + R() * 0.4, 1.7 + R() * 1.7, 0.02, 0.32, 2.8, 0.16);
+      this.fluff(p.pos.x + s * f.hx * (0.6 + R() * 0.4), y + 0.03, f.hz * (0.6 + R() * 0.6), s * (0.5 + R() * 1.4) * k, (0.5 + R()) * k, 0.3 + R() * 0.4, 0.7 + R() * 0.7, 0.02, 0.32, 2.8, 0.16);
     }
   }
-  /** One is a click. Five ripples down through every piece that earned it. */
+  /** One is a click. It builds to five, which ripples down through every piece that earned it, then holds a steady small ring between fives. */
   clean(p: Piece, streak: number): void {
-    const n = ((streak - 1) % RULES.streakLength) + 1, f = foot(p), y = p.pos.y + f.lo;
+    const five = streak % RULES.streakLength === 0, n = five ? 5 : streak < 5 ? streak : 2, f = foot(p);
     if (streak <= 1) this.recent.fill(null);
     this.recent[this.n = (this.n + 1) % 5] = p;
-    this.ring(p, 0.2 + n * 0.075, 0.38 + n * 0.045, 0, 1);
-    if (n >= 4) this.ring(p, 0.5 + n * 0.12, 0.5 + n * 0.05, 0.07, 0.7);
-    for (let i = 1; i < n; i++) { const q = this.recent[(this.n - i + 5) % 5]; if (q && !q.lost) this.ring(q, 0.12 + n * 0.03, 0.36, i * 0.055, 0.85 - i * 0.09); }
-    const count = 7 + n * n * 1.4 + n * 2;
-    for (let i = 0; i < count; i++) {
+    this.ring(p, 0.2 + n * 0.07, 0.3 + n * 0.02, 0, 0.6 + n * 0.08);
+    if (five) for (let i = 1; i < n; i++) { const q = this.recent[(this.n - i + 5) % 5]; if (q && !q.lost) this.ring(q, 0.3, 0.36, i * 0.055, 0.85 - i * 0.12); }
+    for (let i = 0, count = five ? 34 : 3 + n * 2; i < count; i++) {
       const s = i & 1 ? 1 : -1, u = R(), go = (0.6 + 1.7 * R() * R()) * (1.7 + n * 0.42), up = R() * 1.25;
-      this.spark(LIME, p.pos.x + s * f.hx * (1 - 0.55 * u * u), y + 0.03, f.hz * spread(1), s * Math.cos(up) * go, (0.15 + Math.sin(up)) * go, spread(0.8), 0.24 + R() * 0.3 + n * 0.04, 0.0055 + R() * 0.006 + n * 0.0004, R() * 0.05);
+      this.spark(LIME, p.pos.x + s * f.hx * (1 - 0.55 * u * u), p.pos.y + f.lo + 0.03, f.hz * spread(1), s * Math.cos(up) * go, (0.15 + Math.sin(up)) * go, spread(0.8), 0.2 + R() * 0.2 + (five ? 0.2 : 0), 0.0055 + R() * 0.006, R() * 0.04);
     }
   }
   /** Rises up and off the top: around the stack for a streak, tight around the column for the hero. */
@@ -187,11 +190,6 @@ export class Fx {
     if (hero) this.coil(p.pos.x, y, 0.2, 2.2, 2.4, 0.9, 0.018, 44, 0.009); else this.coil(p.pos.x, y - 0.55, 1.12, 2.5, 1.7, 1.05, 0.024, 64, 0.0085);
     this.put(BEAM, LIME, p.pos.x, y - 0.4, -0.95, 0, 0, 0, 1.1, hero ? 0.5 : 1.25, 0.05, 0, 1, 0.24, hero ? 2.4 : 4);
     for (let i = 0; i < 16; i++) this.put(MOTE, LIME, p.pos.x + spread(hero ? 0.2 : 0.95), y + R() * 0.6, spread(0.5), spread(0.25), 1 + R() * 1.6, spread(0.2), 0.8 + R() * 0.8, 0.012 + R() * 0.014, R() * 0.35, -0.2, 1.4, 0.1);
-  }
-  /** Both wing tips catch the light the moment they grip. */
-  interlock(p: Piece): void {
-    const { x, y, z, w } = p.rot;
-    for (const s of [-0.91, 0.91]) this.put(GLINT, LIME, p.pos.x + s * 2 * (x * z + w * y), p.pos.y + 0.02 + s * 2 * (y * z - w * x), s * (1 - 2 * (x * x + y * y)), 0, 0, 0, 0.42, 0.145, 0.04);
   }
   /** `x` only says which side it went. The mark is made where the player is looking. */
   strike(x: number): void {
@@ -246,6 +244,84 @@ export class Fx {
     for (let i = 0; i < MAX; i++) this.data[i * STRIDE + 3] = 1e9;
     this.buffer.needsUpdate = true; this.time.value = this.until = this.shed = 0; this.recent.fill(null); this.last = null; this.on = false;
   }
+}
+
+/** Seconds a tampon spends in the air after its first touch. Its second tick is timed to this. */
+export const HOP = 0.085;
+/** How a piece differs from a falling brick, `q` of the way down: it floats, rocks and slides, and is back on the true line as it lands. */
+const FLOAT: Record<Kind, number> = { pad: 0, tampon: -0.05, liner: 0.17 };
+export const glide = { x: 0, y: 0, turn: 0 };
+export function falling(kind: Kind, q: number): typeof glide {
+  const t = clamp((Math.sqrt(0.021 + Math.max(0, q)) - 0.145) / 0.865, 0, 1), arc = Math.sin(t * 3.1416), rock = kind === 'liner' ? Math.sin(t * 6.2832) * arc : 0;   // t: the share of the fall's time that has gone
+  glide.y = FLOAT[kind] * arc; glide.x = rock * 0.08; glide.turn = rock * -0.19;
+  return glide;
+}
+/** Squash given to the piece that lands, and to the first soft layer under it. Each layer further down gets less than half of the one above. */
+const OWN: Record<Kind, number> = { pad: 1.3, tampon: 1, liner: 1.2 }, UNDER: Record<Kind, number> = { pad: 1.25, tampon: 0.95, liner: 0.4 }, LAYERS = 3;
+const THICK: Record<Kind, number> = { pad: DIM.pad.centre * CM, tampon: 0, liner: DIM.liner.centre * CM };
+interface Stand { sink: number; v: number; from: number; far: number; since: number; hit: number; side: number; live: boolean; pos: Vec; prev: Vec; rot: Quat; prevRot: Quat }
+
+/**
+ * Weight, for show. The simulation is hard and fair and stays that way: this only decides where each piece is drawn.
+ * Soft layers under a landing are pressed, and everything standing on them sinks and rides back up by exactly that much.
+ * A tampon ticks up off what it hit. A liner floats down, slaps flat and ripples once.
+ */
+export class Weight {
+  /** Every piece as it is drawn: the real one, in its own slightly different place. */
+  readonly shown: Piece[] = [];
+  private all: Stand[] = [];
+  private from = 0; private far = 1;
+  /** `press` squashes one piece. */
+  constructor(private press: (p: Piece, strength: number) => void) {}
+
+  /** Where the next piece will fall from, and how far. Call while it is in the hand. */
+  hold(y: number, far: number): void { this.from = y; this.far = Math.max(0.1, far); }
+  clear(): void { this.shown.length = this.all.length = 0; }
+
+  land(p: Piece, impact: number): void {
+    const s = this.all[p.id];
+    if (!s) return;
+    s.since = 0; s.hit = impact;
+    this.press(p, OWN[p.kind] * impact);
+    let y = p.pos.y, push = UNDER[p.kind] * impact;
+    for (let k = 0; k < LAYERS; k++, push *= 0.42) {
+      let best: Piece | null = null;
+      for (const q of this.shown) if (q.id !== p.id && q.kind !== 'tampon' && q.landed && !q.lost && q.pos.y < y - 0.004 && over(p, q) && (!best || q.pos.y > best.pos.y)) best = q;
+      if (!best) return;
+      this.press(best, push); y = best.pos.y;
+      for (const q of this.shown) if (q.landed && !q.lost && q.pos.y > y + 0.004 && over(q, best)) this.all[q.id]!.v += 14 * push * THICK[best.kind];
+    }
+  }
+  /** Call before drawing, with the same blend between physics ticks that the drawing uses. */
+  update(pieces: readonly Piece[], alpha: number, dt: number): void {
+    for (let i = this.shown.length; i < pieces.length; i++) {
+      const s: Stand = { sink: 0, v: 0, from: this.from, far: this.far, since: 9, hit: 0, side: i & 1 ? 1 : -1, live: false, pos: { x: 0, y: 0, z: 0 }, prev: { x: 0, y: 0, z: 0 }, rot: { x: 0, y: 0, z: 0, w: 1 }, prevRot: { x: 0, y: 0, z: 0, w: 1 } };
+      this.all.push(s); this.shown.push(Object.assign(Object.create(pieces[i]!) as Piece, { pos: s.pos, prevPos: s.prev, rot: s.rot, prevRot: s.prevRot }));
+    }
+    const n = Math.ceil(dt / 0.012), h = dt / n;
+    for (let i = 0; i < pieces.length; i++) {
+      const p = pieces[i]!, s = this.all[i]!, a = p.prevPos, b = p.pos;
+      let x = 0, y = 0, turn = 0;
+      if (p.lost) s.sink = s.v = 0;
+      else if (!p.landed) { const g = falling(p.kind, (s.from - a.y - (b.y - a.y) * alpha) / s.far); x = g.x * s.side; y = g.y; turn = g.turn * s.side; }
+      else {
+        const t = s.since; s.since += dt;
+        if (p.kind === 'tampon' && t < HOP * 1.6) { const first = t < HOP, k = first ? t / HOP : (t - HOP) / (HOP * 0.6); y = (first ? 0.17 : 0.045) * s.hit * k * (1 - k); }
+        else if (p.kind === 'liner' && t < 0.3) { turn = 0.075 * s.side * s.hit * Math.exp(-t * 15) * Math.sin(t * 50); y = Math.abs(turn) * 0.66; }   // rocks on its own two ends
+        // The same spring that squashes cotton, step for step, so a piece never parts from the layer it is riding on.
+        if (s.sink || s.v) { for (let k = 0; k < n; k++) { s.v += (-s.sink * 420 - s.v * 15) * h; s.sink += s.v * h; } if (Math.abs(s.sink) < 1e-4 && Math.abs(s.v) < 2e-3) s.sink = s.v = 0; y -= s.sink; }
+      }
+      const live = x !== 0 || y !== 0 || turn !== 0, wake = live || s.live ? 2e-6 : 0; s.live = live;      // a hair of depth tells the renderer this piece moved, though the physics says it did not
+      s.pos.x = b.x + x; s.pos.y = b.y + y; s.pos.z = b.z; s.prev.x = a.x + x; s.prev.y = a.y + y; s.prev.z = a.z + wake;
+      lean(p.rot, turn, s.rot); lean(p.prevRot, turn, s.prevRot);
+    }
+  }
+}
+const over = (p: Piece, q: Piece): boolean => Math.abs(p.pos.x - q.pos.x) < foot(p).hx + foot(q).hx - 0.04;
+/** `q` turned a little further in the plane of play. */
+function lean(q: Quat, turn: number, out: Quat): void {
+  const s = Math.sin(turn / 2), c = Math.cos(turn / 2), { x, y, z, w } = q;
+  out.x = c * x - s * y; out.y = c * y + s * x; out.z = c * z + s * w; out.w = c * w - s * z;
 }
 
 /** Four tufts of cotton, drawn as a few hundred fine crossing threads. */

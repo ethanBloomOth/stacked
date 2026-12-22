@@ -1,8 +1,11 @@
+import type { Kind } from '../sim/pieces';
 import * as dsp from './dsp';
 
 const KEY = 'stacked.mute';
-// Major pentatonic from E5, so any run of clean placements is a tune.
-const SCALE = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
+// Major pentatonic from E5, so any run of clean placements is a tune. The top four are kept for every fifth.
+const SCALE = [0, 2, 4, 7, 9, 12, 14, 16, 19], HIGH = 5;
+/** What a long run hums between its fives. Middle notes only, and a different turn each time round. */
+const VERSES = [[2, 4, 3, 1], [0, 3, 4, 2], [4, 2, 1, 3], [3, 1, 2, 0]];
 
 export class Sound {
   private ctx: AudioContext | null = null;
@@ -27,9 +30,9 @@ export class Sound {
       this.raw.set(name, list);
     };
     const out: Array<() => void> = [];
-    for (let i = 0; i < 5; i++) { out.push(add('rustle', () => dsp.rustle(11 + i * 7))); out.push(add('click', () => dsp.click(23 + i * 5))); }
+    for (let i = 0; i < 5; i++) { out.push(add('thud', () => dsp.thud(11 + i * 7))); out.push(add('slap', () => dsp.slap(12 + i * 7))); out.push(add('click', () => dsp.click(23 + i * 5))); }
     for (let i = 0; i < 8; i++) out.push(add('creak', () => dsp.creak(41 + i * 3, i / 7)));
-    SCALE.forEach((s, i) => out.push(add('chime', () => dsp.chime(659.25 * Math.pow(2, s / 12), i >= 4 ? 1 : 0))));
+    SCALE.forEach((s, i) => out.push(add('chime', () => dsp.chime(659.25 * Math.pow(2, s / 12), i >= HIGH ? 1 : 0))));
     for (let i = 1; i <= 3; i++) out.push(add('warn', () => dsp.warn(i)));
     out.push(add('roll', dsp.rollLoop), add('whoosh', dsp.whoosh), add('sting', dsp.sting), add('collapse', dsp.collapse));
     return out;
@@ -77,23 +80,27 @@ export class Sound {
     src.start(this.ctx.currentTime + delay);
   }
 
-  land(kind: 'pad' | 'tampon' | 'liner', impact: number): void {
-    const v = 0.22 + 0.78 * Math.min(1, impact), r = 0.94 + Math.random() * 0.12;
-    if (kind === 'pad') this.play('rustle', 0.85 * v, r * 0.96);
-    else if (kind === 'liner') this.play('rustle', 0.42 * v, r * 1.38);
-    else { this.play('click', 0.8 * v, r); this.play('rustle', 0.18 * v, 1.2); }
+  /** The loudest thing in an ordinary drop, always. Each product has its own: a deep pad, a dry slap, a hard tick that comes back once, `hop` seconds later. */
+  land(kind: Kind, impact: number, hop: number): void {
+    const v = 0.3 + 0.7 * Math.min(1, impact), r = 0.95 + Math.random() * 0.1;
+    if (kind === 'pad') this.play('thud', v, r);
+    else if (kind === 'liner') this.play('slap', 0.5 * v, r);
+    else { this.play('click', 0.85 * v, r); this.play('thud', 0.3 * v, 1.5 * r); this.play('click', 0.16 * v, 1.12 * r, undefined, hop); }
   }
+  /** Well under the landing it belongs to. The first five climb; after that a run hums in the middle and only every fifth goes up. */
   clean(streak: number): void {
-    const i = Math.min(SCALE.length - 1, Math.max(0, streak - 1));
-    this.play('chime', 0.42, 1, i, 0.03);
-    if (streak > 0 && streak % 5 === 0) { this.play('chime', 0.3, 1, Math.min(SCALE.length - 1, i + 2), 0.12); this.play('chime', 0.26, 1, Math.min(SCALE.length - 1, i + 4), 0.21); }
+    const at = (streak - 1) % 5, verse = Math.floor((streak - 1) / 5);
+    const note = !verse ? at : at === 4 ? HIGH : VERSES[(verse - 1) % VERSES.length]![at]!;
+    this.play('chime', verse && at < 4 ? 0.11 : 0.15, 1, note);
   }
-  hero(): void { [4, 6, 8, 10].forEach((n, i) => this.play('chime', 0.36, 1, n, i * 0.075)); }
+  five(): void { [HIGH, HIGH + 2, HIGH + 3].forEach((n, i) => this.play('chime', 0.2, 1, n, i * 0.085)); }
+  hero(): void { [3, 5, 7, 8].forEach((n, i) => this.play('chime', 0.24, 1, n, i * 0.075)); }
   strike(n: number): void { this.play('warn', 0.7, 1, Math.min(2, Math.max(0, n - 1))); }
   alarm(): void { this.play('creak', 0.7, 0.9, 7); }
   milestone(): void { this.play('sting', 0.7); }
   collapse(): void { this.play('collapse', 0.95); this.roll(0); }
-  whoosh(): void { this.play('whoosh', 0.35, 0.95 + Math.random() * 0.1); }
+  /** Air past a falling piece. Felt more than heard. */
+  whoosh(kind: Kind): void { this.play('whoosh', kind === 'pad' ? 0.14 : 0.1, (kind === 'pad' ? 0.88 : kind === 'liner' ? 1.05 : 1.35) * (0.96 + Math.random() * 0.08)); }
   tap(): void { this.play('click', 0.28, 1.25); }
 
   /** speed 0..1. The loop's rib ticks speed up with the tube, which is what makes it frightening. */
