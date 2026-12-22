@@ -31,6 +31,7 @@ export const PHYS = {
   longFall: 9.5,
   skin: 0,
   linearDamping: 0.06,
+  // Slows a topple by about half again, so there is time to see it coming. It holds nothing up: fifties and columns stand just as well at 0.
   angularDamping: 3,
   sleepAfter: 0.5,                   // seconds. The whole stack may rest only if, over that long,
   sleepMove: 0.0015,                 // nothing in it travelled 0.15 mm
