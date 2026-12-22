@@ -106,7 +106,7 @@ interface Solid { id: number; kind: Kind; pos: { x: number; y: number; z: number
 const gap = { below: 0, above: 0, roof: false, onto: -1, under: -1, film: false };
 const near: Solid[] = [];             // what the piece being looked at could touch. Filled once, then probed many times.
 
-const FLAT = {
+export const FLAT = {
   pad: { half: (DIM.pad.length / 2) * CM, core: (DIM.pad.core / 2) * CM, top: DIM.pad.centre * CM, fall: DIM.pad.rise / ((DIM.pad.length - DIM.pad.core) / 2), wing: 0.496, span: (DIM.pad.span / 2) * CM, waist: 0.4, lobe: 0.47, flange: 0.08, shoulder: 0.072, lip: 0.019, sole: 0.018 },
   liner: { half: (DIM.liner.length / 2) * CM, core: (DIM.liner.core / 2) * CM, top: DIM.liner.centre * CM, fall: DIM.liner.rise / ((DIM.liner.length - DIM.liner.core) / 2), wing: 0, span: 0, waist: 0.26, lobe: 0.335, flange: 0.052, shoulder: 0.045, lip: 0.008, sole: 0.004 },
 };

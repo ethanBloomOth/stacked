@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CM } from '../../sim/params';
 import { DIM, type Kind } from '../../sim/pieces';
-import { CORD } from './soft';
+import { CORD, FLAT } from './soft';
 
 /** Shared by every product shader, so the picture and its shadow always bend together. */
 export const uTime = { value: 0 };
@@ -121,7 +121,7 @@ function bendShadow(s: Shader, body: string, uniforms: Shader['uniforms']): void
 }
 const sheetUniforms = (kind: 'pad' | 'liner'): Shader['uniforms'] => ({
   uThick: { value: DIM[kind].centre * CM }, uHalf: { value: (DIM[kind].length / 2) * CM },
-  uKeep: { value: kind === 'pad' ? new THREE.Vector2(0.3, 0.45) : new THREE.Vector2(0.8, 1) },
+  uKeep: { value: kind === 'pad' ? new THREE.Vector2(0.3, 0.45) : new THREE.Vector2(0.8, 1) }, uWide: { value: new THREE.Vector2(FLAT[kind].waist, FLAT[kind].lobe) },
 });
 
 /** Off-screen targets stay linear, so a material drawn for a picture file encodes its own colour. */
@@ -138,7 +138,7 @@ export function cotton(kind: 'pad' | 'liner', relief: THREE.Texture, print = fal
       vKit = vec4(kit.x, kit.y, kit.z - out_, mix(0.45, position.z > 0.0 ? aBack.x : aBack.y, smoothstep(0.0, 0.2, out_)) + out_ * (0.7 - 1.3 * out_));`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>\n${LIGHT}\n
-        uniform sampler2D uRelief; uniform vec2 uKeep; centroid varying vec2 vMap; centroid varying float vHigh, vAlong, vAcross; centroid varying vec4 vKit; flat varying vec3 vX, vZ; flat varying vec4 vOver, vRoof; flat varying float vSeal; float open, press, near, under;
+        uniform sampler2D uRelief; uniform vec2 uKeep, uWide; uniform float uHalf; centroid varying vec2 vMap; centroid varying float vHigh, vAlong, vAcross; centroid varying vec4 vKit; flat varying vec3 vX, vZ; flat varying vec4 vOver, vRoof; flat varying float vSeal; float open, press, near, under;
         // White layers light each other: in shade a cushion gets this much more than the room alone gives. Film lets it through instead.
         const vec3 BOUNCE = vec3(1.42, 1.45, 1.42);
         /* A shadow falling on white: the faint light that leaks in where two sheets touch is cut off, so the edge is one clean line. */
@@ -180,9 +180,12 @@ export function cotton(kind: 'pad' | 'liner', relief: THREE.Texture, print = fal
       .replace(/vec3 outgoingLight = [^;]+;/, `
         vec3 bounce = mix(BOUNCE, vec3(1.0), max(vKit.y, smoothstep(0.0, 0.5, reflectedLight.directDiffuse.g)));
         vec3 outgoingLight = knee((reflectedLight.directDiffuse * mix(1.0, open, 0.6) * (1.0 - under) + ambient(normal) * bounce) * shelter(open)) * mix(vec3(1.0), mix(BARE, BACKED, vKit.w), vKit.y) * mix(vec3(1.0), PRESSED, press * (1.0 - 0.8 * near));
-        // The back of a sheet is one flat film. What there is to see on it is the strip of peel-off paper down the middle, and the film falling away round the core.
-        float back = vKit.y * step(dot(normal, cross(vZ, vX)), 0.0), strip = max((abs(vAlong) - 0.76) * 1.15, abs(vAcross) - 0.15), edge = fwidth(strip) * 0.7 + 0.003;
-        outgoingLight *= 1.0 - back * (0.30 * (1.0 - smoothstep(edge, edge + 0.010, abs(strip))) + 0.26 * smoothstep(0.0, 0.26, strip));`);
+        // The back of a sheet: a strip of peel-off paper down the middle, then the film going round the cushion's shoulder to a crimped rim that catches the light, so
+        // backs that overlap part from each other. There is a whole cushion behind that film, so nothing dark shows through it as it does through a wing.
+        float back = vKit.y * step(dot(normal, cross(vZ, vX)), 0.0), strip = max((abs(vAlong) - 0.76) * 1.15, abs(vAcross) - 0.15), edge = fwidth(strip) * 0.7 + 0.003, tail = abs(vAlong) * uHalf - uHalf + uWide.y;
+        float in_ = mix(uWide.x, uWide.y, smoothstep(0.07, 0.59, abs(vAlong))) - abs(vAcross); if (tail > 0.0) in_ = min(in_, uWide.y - length(vec2(tail, vAcross)));
+        float body = smoothstep(0.0, 0.012, in_), rim = 1.0 - smoothstep(0.018, 0.045, in_), round_ = 1.0 - smoothstep(0.03, 0.17, in_);
+        outgoingLight *= 1.0 + back * (body * (0.24 + 0.17 * rim - 0.20 * round_ * (1.0 - rim)) + 0.05 * step(strip, 0.0) - 0.34 * (1.0 - smoothstep(edge, edge + 0.010, abs(strip))));`);
     if (print) s.fragmentShader = s.fragmentShader.replace('#include <colorspace_fragment>', PRINT);
   };
   m.customProgramCacheKey = () => (print ? 'cotton-print' : 'cotton');
