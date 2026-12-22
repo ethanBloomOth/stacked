@@ -162,15 +162,21 @@ export function creak(seed: number, tension: number): Float32Array {
   }
   return finish(out, 0.75);
 }
+// Three beams. How big each is, how long after the first crack it gives again and how hard, and its groan: the size it starts at, how far that sinks, slips a second, and for how long.
+const BEAMS = [
+  [1, 0.038, 0.6, 1.5, 0.62, 31, 0.51],
+  [0.86, 0.061, 0.9, 1.22, 0.42, 25, 0.55],
+  [1.14, 0.024, 0.45, 1.78, 0.95, 38, 0.43],
+] as const;
 /** The second alarm: a beam gives. One hard crack, and what is left of it groans downwards. Nothing else in the game sounds like it. */
-export function crack(): Float32Array {
-  const rnd = noiseSource(404), out = buf(0.72), raw = buf(0.72);
-  for (let i = 0; i < raw.length; i++) { const t = i / RATE, u = t - 0.038; raw[i] = rnd() * (Math.min(1, t / 0.0008) * Math.exp(-t * 62) + (u > 0 ? 0.6 * Math.exp(-u * 70) : 0)); }
-  mix(out, filter(raw, 'bp', (t) => 1150 + 700 * Math.exp(-t * 50), 0.8), 0, 2);
-  for (const [f, d, a] of [[742, 0.022, 0.5], [1187, 0.016, 0.55], [1873, 0.01, 0.4]] as const) { mode(out, 0, f, d, a); mode(out, 0.038, f * 0.91, d, a * 0.6); }
+export function crack(seed: number): Float32Array {
+  const [size, gap, again, from, sink, often, long] = BEAMS[seed % BEAMS.length]!, rnd = noiseSource(404 + seed), out = buf(0.72), raw = buf(0.72);
+  for (let i = 0; i < raw.length; i++) { const t = i / RATE, u = t - gap; raw[i] = rnd() * (Math.min(1, t / 0.0008) * Math.exp(-t * 62) + (u > 0 ? again * Math.exp(-u * 70) : 0)); }
+  mix(out, filter(raw, 'bp', (t) => (1150 + 700 * Math.exp(-t * 50)) * size, 0.8), 0, 2);
+  for (const [f, d, a] of [[742, 0.022, 0.5], [1187, 0.016, 0.55], [1873, 0.01, 0.4]] as const) { mode(out, 0, f * size, d, a); mode(out, gap, f * size * 0.91, d, a * again); }
   press(out, 2.6);
-  for (let t = 0.09; t < 0.6;) { const k = (t - 0.09) / 0.51; slip(out, t, 1.5 - 0.62 * k, 0.62 * (1 - k) ** 0.6, 0.6, rnd); t += (1 + 0.2 * rnd()) / (31 - 17 * k); }
-  return finish(out, 0.9);
+  for (let t = gap + 0.052, on = t; t < on + long;) { const k = (t - on) / long; slip(out, t, from - sink * k, 0.62 * (1 - k) ** 0.6, 0.6, rnd); t += (1 + 0.2 * rnd()) / (often * (1 - 0.55 * k)); }
+  return finish(even(out, 0.28), 0);
 }
 
 /** The steel box everything stands on, struck from above. Short, because it is full of stock. */

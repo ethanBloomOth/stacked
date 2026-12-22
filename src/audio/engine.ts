@@ -27,7 +27,7 @@ export class Sound {
   private last = new Map<string, number>();
   private creakAt = 0; private phraseAt = 0;
   private air: GainNode | null = null; private slip: GainNode | null = null;
-  private knockAt = 0; private knockWas = 0;
+  private knockAt = 0; private knockWas = 0; private heaped = false;
   muted = false;
 
   constructor() { try { this.muted = localStorage.getItem(KEY) === '1'; } catch { /* private mode: starts with sound on */ } }
@@ -41,8 +41,9 @@ export class Sound {
     for (let i = 0; i < 3; i++) add('creak', ...Array.from({ length: STEP }, (_, k) => () => dsp.creak(i * STEP + k, i / 2)));
     for (let i = 0; i < 3; i++) add('chime', ...[0, 1, 2].map((k) => () => dsp.chime(hz(i * 3 + k), 0)));
     add('ring', ...[6, 7, 8].map((k) => () => dsp.chime(hz(k), 1)));
+    for (let i = 0; i < 3; i++) add('crack', () => dsp.crack(i));
     add('warn', () => dsp.warn(1), () => dsp.warn(2), () => dsp.warn(3));
-    add('roll', dsp.rollLoop); add('slide', dsp.slideLoop); add('whoosh', dsp.whoosh); add('sting', dsp.sting); add('whistle', dsp.whistle); add('crack', dsp.crack); add('cabinet', dsp.cabinet); add('crash', dsp.crash); add('heap', dsp.heap);
+    add('roll', dsp.rollLoop); add('slide', dsp.slideLoop); add('whoosh', dsp.whoosh); add('sting', dsp.sting); add('whistle', dsp.whistle); add('cabinet', dsp.cabinet); add('crash', dsp.crash); add('heap', dsp.heap);
     return out;
   }
 
@@ -123,15 +124,16 @@ export class Sound {
   five(): void { this.phrase(pick(FIVES), 0.15, 0.085); }
   hero(): void { this.phrase(pick(HEROES), 0.16, 0.075); }
   strike(n: number): void { this.play('warn', 0.7, 1, Math.min(2, Math.max(0, n - 1))); }
-  alarm(): void { this.creakAt = Math.max(this.creakAt, (this.ctx?.currentTime ?? 0) + 0.8); this.play('crack', 0.6); }
+  alarm(): void { this.creakAt = Math.max(this.creakAt, (this.ctx?.currentTime ?? 0) + 0.8); this.play('crack', 0.6, 0.96 + Math.random() * 0.08); }
   milestone(): void { this.play('sting', 0.7); }
   /** The tower goes. A crack, and a whistle that falls until something stops it. */
   fall(): void { this.roll(0); this.slide(0); this.play('crack', 0.85, 0.8); this.slip = this.play('whistle', 0.36); }
-  /** The first real weight to come down is the loudest thing in the game. If as much again comes after it, that is the heap: another sound, darker and longer. */
+  /** The first real weight to come down is the loudest thing in the game. If as much again comes after it, that is the heap: another sound, darker and longer. There is one of each in a fall, and whatever is heavy after that is a deep thump. */
   crash(first: boolean): void {
     if (!this.ctx) return;
     this.slip?.gain.setTargetAtTime(0, this.ctx.currentTime, 0.008); this.slip = null;
-    if (first) this.play('crash', 1.2); else this.play('heap', 0.85);
+    if (first) this.play('crash', 1.2); else if (!this.heaped) this.play('heap', 0.85); else this.play('thud', 0.9, 0.66);
+    this.heaped = !first;
     this.knockAt = this.ctx.currentTime + 0.12;
   }
   /** One piece hitting something, `force` 0 to 1, on the pile or, `far`, on the floor beside the machine. Twelve a second at most, unless one is plainly harder than the last. The `last` one down always gets a hearing. */
@@ -151,7 +153,7 @@ export class Sound {
   /** The end of a run. The wall meets the floor. */
   wall(): void { this.play('cabinet', 0.8, 0.82); this.play('thud', 0.6, 0.72); }
   /** One figure of the score going by. */
-  count(): void { this.play('click', 0.13, 1.5); }
+  count(): void { this.play('click', 0.35, 1.5); }
   /** And the last of them: it stops on a note. */
   total(): void { this.play('slap', 0.3, 0.9); this.play('chime', 0.2, 0.75, 0); }
   /** Her best, beaten. A word of it as she passes it, and all of it at the end, when the stamp comes down. */
