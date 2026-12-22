@@ -12,6 +12,8 @@ export interface Result { cm: number; best: number; record: boolean; first: bool
 export interface Beat { what: 'shut' | 'tick' | 'land' | 'best'; mood?: Mood }
 /** Milliseconds the end screen's wall takes to come down, `shutter` in app.css, and from the number stopping to the pill hitting the wall. */
 const DOWN = 300, STAMP = 230;
+/** Milliseconds. A tap this soon after the last one, or after the wall started down, belongs to what came before it. */
+const BEAT = 600;
 const SPEAK: Keyframe[] = [{ transform: 'translateX(-10px)', opacity: 0 }, { transform: 'none', opacity: 1 }];
 
 /** Start and end screens. Both leave by transform and take themselves out of the page. */
@@ -70,6 +72,13 @@ export class Screens {
       <button class="go">${END.go}</button>
       <div class="pair"><button class="quiet share">${END.share}</button>${this.toggle(muted)}</div>`);
     this.wire(el, muted, this.onAgain);
+    // A button that looks ready is ready. A tap on it while it is still deaf is kept and answered the moment it can hear, unless it belongs to a beat that began before the wall was down.
+    const go = el.querySelector<HTMLButtonElement>('.go')!; let last = performance.now(), wants = false;
+    el.addEventListener('pointerdown', (e) => {
+      const now = performance.now(), b = go.getBoundingClientRect(), on = e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom;
+      if (on && !wants && now - last > BEAT && el.classList.contains('deaf')) { wants = true; go.classList.add('hit'); }
+      last = now;
+    });
 
     const digits = new Digits(true), score = el.querySelector<HTMLElement>('.score')!, spot = el.querySelector<HTMLElement>('.spot')!;
     const { width } = lay(r.cm);
@@ -93,7 +102,7 @@ export class Screens {
       if (record) { this.stamp(el, $('.rank .pill'), score); play($('.verdict p'), SPEAK, 260, undefined, STAMP + 1020); } else { play($('.rank'), [{ transform: 'translateY(14px)', opacity: 0 }, { transform: 'none', opacity: 1 }], 300); play($('.verdict p'), SPEAK, 260, undefined, 200); }
       // Drawn as soon as there is a moment, so by the time she taps the picture already exists and the gesture is still good.
       setTimeout(() => void card.make(), record ? STAMP + 60 : 60);
-      setTimeout(() => el.classList.remove('deaf'), Math.max(record ? STAMP + 180 : 120, shut + 650 - now));
+      setTimeout(() => { el.classList.remove('deaf'); if (wants) go.click(); }, Math.max(record ? STAMP + 180 : 120, shut + 650 - now));
     });
   }
 

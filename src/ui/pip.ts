@@ -148,7 +148,7 @@ export class Pip {
       else if (this.left && this.t < HOLD[this.now]) { this.left = HOLD[this.now] - this.t; return; }
     }
     this.left = ms / 1000;
-    if (m === 'collapse' && this.hush > 0) this.shush();                      // she is about to be somewhere else
+    if (m === 'collapse') { this.quiet = 0; if (this.hush > 0) this.shush(); }      // she is about to be somewhere else, and what she says to pass the time there is for a tower that still stands
     if (m === this.now && (this.t < 0.3 || this.scared)) return;             // she does not get up to duck again
     this.start(m);
   }
