@@ -27,7 +27,7 @@ const BEAT = 0.07;                    // seconds after a contact that belong to 
 const SEEN = 0.2;                     // and by now the next piece has been on screen a tenth of a second, so a tap can be meant for it, and a nod to the last one comes too late
 const AFTER = 0.13;                   // seconds a clean landing's ring has to itself before the next outline sets off towards it
 const STIR = 0.08;                    // world units a second. A pile creaks while something in it moves faster than this. One that leans and holds does so in silence
-const DIP = 0.125;                    // seconds a tapped piece only sinks in the hand, 5 mm, before it falls. The second tap of a quick pair catches it there. A piece that was held or dragged goes at once
+const DIP = 0.09;                     // seconds a tapped piece only sinks in the hand, 5 mm, before it falls. The second tap of a quick pair catches it there. A piece that was held or dragged goes at once
 const HUSH = 0.1;                     // and then it falls this long in silence, so a tap that turns out to be a turn never says it dropped
 const buzz = (p: number | number[]): void => { try { navigator.vibrate?.(p); } catch { /* not on this phone */ } };
 
