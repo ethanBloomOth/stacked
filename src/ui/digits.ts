@@ -1,5 +1,3 @@
-import { level } from './type';
-
 // The numerals. Helvetica's figures all share one width, so a count never shifts sideways. Each column is a window
 // holding two figures and rolls by transform, so the number passes through everything on the way and lands with weight.
 const COLUMNS = 5, PITCH = 0.92, STEP = 0.518;                               // em. STEP is the 0.556 advance, tracked in
@@ -29,11 +27,10 @@ export class Digits {
   /** Right edge of the ink as it is this frame, em. */
   right = 0.486;
   value = 0;
-  private v = 0; private speed = 0;
+  private v = 0; private speed = 0; private landed = true;
   private cols: Column[] = [];
 
   constructor() {
-    level();
     this.el.className = 'digits';
     for (let i = 0; i < COLUMNS; i++) {
       const el = document.createElement('span'), roll = document.createElement('span'), a = document.createElement('i'), b = document.createElement('i');
@@ -45,7 +42,7 @@ export class Digits {
   }
   /** Count up to `n`. */
   set(n: number): void {
-    if (n !== this.value) for (const col of this.cols) col.home = false;
+    if (n !== this.value) { this.landed = false; for (const col of this.cols) col.home = false; }
     this.value = n; this.el.setAttribute('aria-label', String(n));
   }
   /** Be `n`, now. */
@@ -58,8 +55,9 @@ export class Digits {
       const n = Math.ceil(dt / 0.009), h = dt / n;
       for (let i = 0; i < n; i++) {
         d = this.value - this.v;
-        // A soft pull on the way up, a hard stop once it arrives: the reels carry a fraction past the number and drop back.
-        this.speed += (d * (d > 0 ? 62 : 820) - this.speed * (d > 0 ? 12.5 : 24)) * h;
+        // A soft pull on the way up. Once it arrives the stop is hard from both sides: a fraction past, back, and still on the baseline.
+        this.landed ||= d <= 0;
+        this.speed += (this.landed ? d * 820 - this.speed * 34 : d * 62 - this.speed * 12.5) * h;
         this.v += this.speed * h;
       }
     }

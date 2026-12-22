@@ -31,7 +31,6 @@ async function startPhone(): Promise<void> {
     if (gameUrl) await loader.fetch(new URL(gameUrl, import.meta.url).href, code);     // the import below then comes out of the cache
     const game = await loadGame();
     loader.finish(code);
-    await document.fonts.load("16px 'Helvetica Roman'").catch(() => {});               // the numerals measure themselves against it
     await game.start(loader);
   } catch (e) {
     line.innerHTML = hang(FAILED);

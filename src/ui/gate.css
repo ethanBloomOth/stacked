@@ -2,7 +2,7 @@
 /* Plate top left, headline bottom left, the code bottom right with Pip standing on it. Everything hangs off --u. */
 #gate-body{--u:min(1vw,1.6vh);--code:max(200px,min(calc(24*var(--u)),36vh));--pip-size:min(var(--native),calc(.92*var(--code)));position:relative;width:100%;height:100%;padding:clamp(24px,calc(3.6*var(--u)),72px)}
 #gate-body .plate{width:clamp(170px,calc(19*var(--u)),340px);padding:calc(1.5*var(--u)) calc(1.7*var(--u))}
-#gate-body .head{position:absolute;left:clamp(24px,calc(3.6*var(--u)),72px);bottom:calc(clamp(24px,calc(3.2*var(--u)),64px) + var(--over,0em)/2);font-size:min(calc(10.4*var(--u)),13.4vw)}
+#gate-body .head{position:absolute;left:clamp(24px,calc(3.6*var(--u)),72px);bottom:clamp(24px,calc(3.2*var(--u)),64px);font-size:min(calc(10.4*var(--u)),13.4vw)}
 .gate-code{position:absolute;right:clamp(24px,calc(3.6*var(--u)),72px);bottom:clamp(24px,calc(3.6*var(--u)),72px);width:var(--code)}
 .gate-qr svg{display:block;width:100%;height:auto;border-radius:4px}
 .gate-url{margin-top:12px;font-size:max(16px,calc(1.1*var(--u)));line-height:1;color:var(--muted);height:1em;white-space:nowrap}

@@ -4,16 +4,3 @@ const BEARING: Record<string, number> = { A: 0.014, B: 0.074, C: 0.056, D: 0.081
 /** Sets a headline: one row per line of copy, each pulled out so its ink, not its box, stands on the margin. */
 export const hang = (text: string): string =>
   text.split('\n').map((row) => `<span class="hang" style="margin-left:-${BEARING[row[0]!.toUpperCase()] ?? 0}em">${row}</span>`).join(' ');
-
-/**
- * Chrome on a Mac pads the ascent of anything called Helvetica, phones do not. Ask the browser what it really uses and
- * publish the surplus, so numerals and pills sit in the same place everywhere.
- */
-let checked = false;
-export function level(): void {
-  if (checked) return;
-  checked = true;
-  const g = document.createElement('canvas').getContext('2d')!;
-  g.font = "400 1000px 'Helvetica Roman'";
-  document.documentElement.style.setProperty('--over', `${(g.measureText('0').fontBoundingBoxAscent / 1000 - 0.718).toFixed(4)}em`);
-}

@@ -39,7 +39,8 @@ export const HERO = [
   'One tampon.\nHolding up everyone.',
   'Two extra. On the house.',
 ];
-export const RECORD = ['New best. Obviously.', 'Highest you’ve\never been.', 'Old you is furious.', 'Personal best.\nTake it personally.'];
+/** The lime pill says "New best" at the same moment, here and on the end screen. She never repeats it. */
+export const RECORD = ['A record. Obviously.', 'Highest you’ve\never been.', 'Old you is furious.', 'Personal best.\nTake it personally.'];
 export const NERVOUS = [
   'Bit of a lean.',
   'It’s fine. It’s fine.',
@@ -70,12 +71,12 @@ export const MILESTONE = ['You’ve left the bathroom.', 'We’re above\nthe til
 export const STAT = { count: '3 in 5', rest: 'Australian women use\nmakeshift solutions.' };
 export const END = {
   low: [
-    'It was tall in your heart.',
-    'Gravity one. Diva nil.',
+    'It was tall\nin your heart.',
+    'Gravity one.\nDiva nil.',
     'I’ve worn taller heels.',
     'That’s a pile, darling.',
     'We don’t talk\nabout that one.',
-    'The house always wins.',
+    'The house\nalways wins.',
   ],
   mid: [
     'Respectable.\nMessy, but respectable.',
@@ -88,12 +89,12 @@ export const END = {
   high: [
     'You’re a menace, diva.',
     'Somebody\ncall the ceiling.',
-    'Unhinged. Do it again.',
+    'Unhinged.\nDo it again.',
     'That’s not a stack.\nThat’s real estate.',
     'Planes were diverted.',
-    'Council’s been in touch.',
+    'Council’s been\nin touch.',
   ],
-  record: ['Old you could never.', 'New best.\nTell the group chat.', 'Look who’s\ninsufferable now.', 'Frame it. Then beat it.'],
+  record: ['Old you could never.', 'The group chat\nneeds to know.', 'Look who’s\ninsufferable now.', 'Frame it.\nThen beat it.'],
   go: 'Go again',
   share: 'Share it',
 };

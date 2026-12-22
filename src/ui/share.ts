@@ -45,7 +45,7 @@ export async function draw(cm: number, line: string): Promise<File> {
   const px = 92, pad = 0.26 * px; let y = 1545;
   g.font = face(px); ls(-0.025, px);
   const w = g.measureText(SHARE.line).width;
-  g.fillStyle = LIME; g.beginPath(); g.roundRect(M, y - px * 0.9, w + pad * 2, px * 1.24, px * 0.08); g.fill();
+  g.fillStyle = LIME; g.beginPath(); g.roundRect(M, y - px * 0.97, w + pad * 2, px * 1.24, px * 0.08); g.fill();
   g.fillStyle = COCOA; g.fillText(SHARE.line, M + pad, y);
   g.font = face(50); ls(-0.015, 50); g.fillStyle = INK; y += 104;
   for (const row of line.split('\n')) { g.fillText(row, M, y); y += 58; }

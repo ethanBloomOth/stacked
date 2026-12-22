@@ -1,5 +1,5 @@
 import type { Kind } from '../sim/pieces';
-import { BASELINE, Digits, widest } from './digits';
+import { BASELINE, Digits, lay, widest } from './digits';
 import { play, reduced } from './motion';
 
 const SEGMENTS = 21, DANGER = 13, HOT = 0.62, CRITICAL = 0.84;               // 13 / 21 is the 0.62 line
@@ -27,7 +27,7 @@ export class Hud {
 
   private W = 0; private H = 0; private top = 0; private bottom = 0; private size = 0; private meterHeight = 0;
   private scale = 1; private scaleTo = 1; private kick = 0; private vkick = 0; private awake = true;
-  private taken = 0; private lit = 0; private mood = 0; private danger = -1; private inOpacity = -1; private floor = 0;
+  private taken = 0; private lit = 0; private mood = 0; private danger = -1; private inOpacity = -1; private floor = 0; private rest = 0; private beside = 0; private hung = 0;
   private bestCm = 0; private bestSeen = -1; private beaten = false;
 
   constructor(host: HTMLElement) {
@@ -77,10 +77,8 @@ export class Hud {
   bonus(cm: number): void {
     this.vkick += 3.4; this.awake = true;
     this.plus.textContent = `+${cm}`;
-    // On the number's own baseline, just past the last figure. If that puts it under the card, it hangs clear of it.
-    const x = widest(this.digits.value) * this.size * this.scaleTo + 9, foot = this.size * this.scaleTo * BASELINE;
-    this.plus.style.left = `${x.toFixed(1)}px`; this.plus.style.top = `${(x + MARGIN + 44 > this.W - CARD ? Math.max(foot, CARD_FOOT - TOP + 27) : foot).toFixed(1)}px`;
-    play(this.plus, [{ opacity: 0, transform: 'translateY(14px) scale(.6)' }, { opacity: 1, transform: 'translateY(-4px) scale(1.12)', offset: 0.16 }, { opacity: 1, transform: 'none', offset: 0.26 }, { opacity: 1, transform: 'none', offset: 0.7 }, { opacity: 0, transform: 'translate(-26px,0) scale(.7)' }], 1100, 'linear');
+    this.rest = lay(this.digits.value).width * this.size * this.scaleTo + 9; this.beside = 0; this.hung = 1;
+    play(this.plus, [{ opacity: 0, transform: 'translateY(14px) scale(.6)' }, { opacity: 1, transform: 'translateY(-1px) scale(1.12)', offset: 0.16 }, { opacity: 1, transform: 'none', offset: 0.26 }, { opacity: 1, transform: 'none', offset: 0.7 }, { opacity: 0, transform: 'translate(-26px,0) scale(.7)' }], 1100, 'linear');
   }
   next(kind: Kind, pose: number): void {
     const src = this.thumbs?.(kind, pose);
@@ -155,6 +153,12 @@ export class Hud {
     const px = this.size, s = Math.min(this.scale * (1 + this.kick), (this.room + 10) / (this.digits.right * px)), foot = this.scale * px * BASELINE;
     this.num.style.transform = `translateY(${(foot - s * px * BASELINE).toFixed(2)}px) scale(${s.toFixed(4)})`;
     this.under.style.transform = `translateY(${(foot + 20).toFixed(2)}px)`;
+    // The bonus rides the last figure, on the number's own baseline: pushed out at once by anything that widens the number,
+    // eased back in as it narrows. While that puts it under the card, it hangs clear of the card.
+    const edge = this.digits.right * px * s + 9, ease = this.awake ? 1 - Math.exp(-dt * 22) : 1;
+    this.beside += (edge - this.beside) * (edge > this.beside ? 1 : ease);
+    this.hung += ((Math.max(this.beside, this.rest) + MARGIN + 44 > this.W - CARD ? 1 : 0) - this.hung) * ease;
+    this.plus.style.translate = `${this.beside.toFixed(2)}px ${(foot + this.hung * Math.max(0, CARD_FOOT - TOP + 27 - foot)).toFixed(2)}px`;
     this.floor = this.top + TOP + foot + 58;
   }
   reset(): void { this.taken = 0; this.kick = this.vkick = 0; this.height(0); this.strikes(0); this.lean(0, 1); }
