@@ -30,7 +30,7 @@ vec3 sky(vec3 eye, vec3 rd, sampler2D cloud) {
   float blaze = uGone > 0.0 ? exp(-dot(k, k)) * (0.8 + 0.45 * shaft) * smoothstep(1.5, 3.2, uTop) * (1.0 - smoothstep(0.75, 2.4, uGone)) * (1.0 - 0.75 * smoothstep(1.7, 3.2, at.y)) : 0.0;
   // The fold: one long crest across the frame, low on one side, its light running down off it into the dark. It sinks as you climb past.
   float turn = (uRead - 14.0) / 14.0, f = fract(turn) * 1.5556, side = fract(floor(turn) * 0.5) < 0.25 ? -1.0 : 1.0, x = at.x * side;
-  float show = step(0.0, turn) * smoothstep(0.03, 0.24, f) * (1.0 - smoothstep(0.51, 0.67, f)), clear = smoothstep(0.0, 0.45, show); show = smoothstep(0.35, 1.0, show);
+  float show = step(0.0, turn) * smoothstep(0.03, 0.24, f) * (1.0 - smoothstep(0.51, 0.67, f)), clear = smoothstep(0.0, 0.65, show); show = smoothstep(0.5, 1.0, show);
   float d = 0.62 * x - 3.1 + 0.42 * sin(x * 1.25 + 0.9 + uTime * 0.03) - at.y - (f - 0.38) * 6.3 + (n1 - 0.5) * 1.8;
   // Its edge breaks into the same round specks as the machine's screen, lying out there on the fold.
   float sand = texture2D(uGrain, c.xy * 0.25).r - 0.5, fold = smoothstep(0.0, 1.0, d + sand * 0.8) * exp(-max(d - 0.7, 0.0) * 0.62) * smoothstep(-3.4, 1.6, x) * show;
@@ -38,7 +38,7 @@ vec3 sky(vec3 eye, vec3 rd, sampler2D cloud) {
   col *= mix(1.0, smoothstep(2.1 * rim, 2.9 * rim + 2.6, up), min(wash * 6.0, 1.0)) * (1.0 - clear * smoothstep(-3.4, -0.2, d)) * (1.0 - smoothstep(0.0, 0.045, blaze));
   float lime = 0.38 * leak * (1.0 - smoothstep(9.0, 12.0, uRead)) + 0.34 * fold * fold;
   lime = max(lime, 0.52 * blaze);
-  return max(col, CANVAS * max(0.3 - lime * 40.0, 0.0)) + LIME * lime;
+  return max(col, CANVAS * 0.3 * exp(-lime * 60.0)) + LIME * lime;
 }`;
 
 /** Fills only the pixels nothing else has covered: it draws last of the solids, at the very back. */
@@ -174,14 +174,19 @@ export function buildTiles(photo: THREE.Texture, cloud: THREE.Texture, grain: TH
 
 /** Dust in the bathroom, then sparks in the dark, then far off the glow of other screens. All of it behind the stack. One draw. */
 export function buildMotes(rand: () => number): THREE.Points {
-  const DUST = 50, SPARKS = 120, LIGHTS = 420, p: number[] = [], k: number[] = [];
+  const DUST = 50, SPARKS = 120, LIGHTS = 420, p: number[] = [], k: number[] = [], lights: number[][] = [];
   for (let i = 0; i < DUST + SPARKS; i++) {
     const z = i < DUST ? WALL_Z + 0.1 + rand() * 0.6 : -2.5 - rand() * 17;
     p.push(z * ASIDE + (rand() * 2 - 1) * (3.2 - z * 0.22), rand(), z); k.push(0, 0.016 + Math.pow(rand(), 3) * 0.08, rand(), rand());
   }
   for (let i = 0; i < LIGHTS; i++) {
-    const near = rand();
-    p.push(-27 * ASIDE + (rand() * 2 - 1) * 8.5, rand(), -27); k.push(1, 0.085 + near ** 5 * 0.22, (i + rand()) / LIGHTS, 0.10 + near * 0.35);
+    // Two that go by at much the same speed never touch, or they read as one broken shape.
+    let near = 0, x = 0, y = 0, size = 0, pace = 0;
+    for (let go = 0; go < 24; go++) {
+      near = rand(); x = -27 * ASIDE + (rand() * 2 - 1) * 8.5; y = rand(); size = 0.085 + near ** 5 * 0.22; pace = 0.10 + near * 0.35;
+      if (!lights.some(([a, b, s, v]) => Math.abs(pace - v) < 0.12 && Math.abs(x - a) < (size + s) * 1.6 && Math.abs(((y - b + 1.5) % 1) - 0.5) * 40 < (size + s) * 1.6)) break;
+    }
+    lights.push([x, y, size, pace]); p.push(x, y, -27); k.push(1, size, (i + rand()) / LIGHTS, pace);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('aKind', new THREE.Float32BufferAttribute(k, 4));

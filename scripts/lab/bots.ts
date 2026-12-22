@@ -6,6 +6,23 @@ export const rngOf = (seed: number) => { let r = (seed * 48271) % 2147483647 || 
 const NOISE: Record<Skill, number> = { first: 0.14, learning: 0.08, expert: 0.035 };   // aiming error, world units (1 = 10 cm)
 const THINK: Record<Skill, number> = { first: 0.9, learning: 0.7, expert: 0.6 };    // seconds between seeing and dropping
 
+const PUSH = 0.8;                     // game.ts: the speed a piece is let go with
+/**
+ * Lets go the way the game does. The fall begins in the hand and the simulation takes it over `air` seconds later, part way down, already moving, and
+ * at no particular point between two ticks. A bare sim.drop() starts every fall at one height on a tick, so every landing is the same landing, and a
+ * fault that depends on where in a tick the touch falls never shows. Keep this in step with join() in game.ts.
+ */
+export function letGo(sim: StackSim, air: number): boolean {
+  const h = sim.held;
+  if (!h || !sim.canDrop) return false;
+  h.y -= Math.min(PUSH * air - (sim.P.gravity / 2) * air * air, Math.max(0, h.y - h.ghostY - 0.03));
+  return sim.drop(PUSH - sim.P.gravity * air);
+}
+/** How long a fall has been in the hand by then: what is left of a tick plus one frame, 8 ms on a fast phone to 58 ms on a frame that stumbled. */
+export const airOf = (rnd: { u(): number }): number => 0.008 + 0.05 * rnd.u();
+/** Its own dice, so how a piece is let go never changes where a bot aims. */
+export const handOf = (seed: number) => rngOf(seed * 131 + 17);
+
 export interface Choice { x: number; pose: number }
 export function choose(sim: StackSim, skill: Skill, rnd: { u(): number; g(): number }): Choice {
   const h = sim.held!, top = sim.balance.supportedTop;
@@ -38,13 +55,13 @@ export function choose(sim: StackSim, skill: Skill, rnd: { u(): number; g(): num
 }
 /** Plays one whole run and returns when it ends (or at the cap). */
 export function play(sim: StackSim, skill: Skill, seed: number, onTick?: () => void, maxPieces = 160): void {
-  const rnd = rngOf(seed), hz = sim.P.hz;
+  const rnd = rngOf(seed), hand = handOf(seed), hz = sim.P.hz;
   let wait = THINK[skill] * hz;
   while (!sim.over && sim.pieces.length < maxPieces && sim.time < 900) {
     if (sim.canDrop && --wait <= 0) {
       const c = choose(sim, skill, rnd);
       for (let g = 0; sim.held!.pose !== c.pose && g < 4; g++) sim.rotateHeld();
-      sim.moveTo(c.x); sim.drop(); wait = THINK[skill] * hz * (0.7 + 0.6 * rnd.u());
+      sim.moveTo(c.x); letGo(sim, airOf(hand)); wait = THINK[skill] * hz * (0.7 + 0.6 * rnd.u());
     }
     sim.step(); onTick?.();
   }
