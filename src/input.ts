@@ -23,7 +23,7 @@ export class Input {
     if (!this.enabled || (e.target as Element).closest?.('button')) return;
     if (this.id !== null) { this.turned = true; this.hands.turn(); return; }
     this.id = e.pointerId; this.x = this.x0 = e.clientX; this.y0 = e.clientY; this.t0 = e.timeStamp; this.moved = false; this.turned = false;
-    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+    try { (e.currentTarget as Element).setPointerCapture(e.pointerId); } catch { /* the finger already left */ }
     if (this.pending) { clearTimeout(this.pending); this.pending = null; this.turned = true; this.hands.turn(); } else this.hands.grab();
   }
   private move(e: PointerEvent): void {
