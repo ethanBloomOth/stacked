@@ -9,7 +9,7 @@ import { hang } from '../../src/ui/type.ts';
 import { DEVICES, open } from './browser.mjs';
 const engine = process.argv[2] ?? 'chromium', SIZES = [[320, 454, 2], [360, 560, 2], [375, 549, 2], [390, 600, 3], [360, 616, 2], [375, 628, 3], [390, 664, 3], [320, 568, 2], [320, 693, 3], [344, 882, 2.625], [360, 640, 3], [360, 780, 3], [375, 667, 2], [393, 852, 3], [412, 915, 2.625], [430, 932, 3], [480, 640, 2]];
 const flat = (x) => (typeof x === 'string' ? [x] : Array.isArray(x) ? x.flatMap(flat) : []);
-const perch = copy.PERCH, speech = flat([copy.OPEN, copy.STREAK, copy.HERO, copy.RECORD, copy.NERVOUS, copy.CRITICAL, copy.STRIKE, copy.MILESTONE]), verdicts = flat([copy.END.low, copy.END.mid, copy.END.high, copy.END.record]);
+const perch = copy.PERCH, speech = flat([copy.OPEN, copy.STREAK, copy.HERO, copy.RECORD, copy.NERVOUS, copy.CRITICAL, copy.HIDING, copy.STRIKE, copy.MILESTONE]), verdicts = flat([copy.END.low, copy.END.mid, copy.END.high, copy.END.record]);
 const boot = copy.LOADING_LINES.map((l) => [l, hang(l)]);
 let bad = 0;
 for (const [width, height, deviceScaleFactor] of SIZES) {
@@ -62,16 +62,16 @@ for (const [width, height, deviceScaleFactor] of SIZES) {
       for (const [k, v] of [['past the strikes', side], ['under the number', under], ['over the hand', over]]) slack[k] = Math.min(slack[k], v);
       if (side < 5 || under < 3 || over < 2 || l.split('\n').length > 2) out.push(`speech: ${l.replaceAll('\n', ' / ')} is ${side.toFixed(1)} px past the strikes, ${under.toFixed(1)} px under the number and ${over.toFixed(1)} px over the hand`);
     }
-    // Her outline against her own card, every frame of every mood.
-    slack['her to her words'] = 1e3; talk('speech', speech[0]);
-    const words = box('.say');
+    // Her outline against her own card and the point on it, every frame of every mood. Pieces come down beside her while she is hiding.
+    slack['her to her words'] = slack['and to their point'] = 1e3; talk('speech', speech[0]);
+    const words = box('.say'), em = parseFloat(getComputedStyle(document.querySelector('.say')).fontSize), point = (y) => Math.max(0, 1 - Math.abs(y - words.top - 0.86 * em) / (0.4 * em)) * 0.52 * em - 0.5;
     for (const mood of ['idle', 'watching', 'nervous', 'braced', 'delighted', 'unimpressed', 'milestone']) for (const dir of [-1, 1]) {
-      const lean = mood === 'braced' ? 1 : mood === 'nervous' ? 0.83 : 0.5, step = () => { s.pip.eye = dir; s.pip.update(1 / 60, 0, 0, lean, dir, mood === 'watching'); };
+      const lean = mood === 'braced' ? 1 : mood === 'nervous' ? 0.83 : 0.5, step = () => { s.pip.eye = dir; s.pip.quiet = 0; s.pip.update(1 / 60, 0, 0, lean, dir, mood === 'watching'); };
       s.pip.left = 0; s.pip.start('idle'); s.pip.hush = 99; for (let i = 0; i < 60; i++) step();
       s.pip.mood(mood, 9000);
-      let gap = 1e3; for (let i = 0; i < 230; i++) { step(); const m = new DOMMatrix(img.style.transform); for (const p of body) { const q = m.transformPoint(p), y = q.y + size * 0.85; if (y < s.pip.ledge && y > words.top && y < words.bottom) gap = Math.min(gap, q.x + size * 0.54 - words.right); } }
-      slack['her to her words'] = Math.min(slack['her to her words'], gap);
-      if (gap < 3) out.push(`speech: ${mood}, leaning ${dir < 0 ? 'left' : 'right'}, she comes within ${gap.toFixed(1)} px of her own card`);
+      let gap = 1e3, tip = 1e3; for (let i = 0; i < 400; i++) { if (i > 180 && i % 66 === 0) s.pip.mood('watching'); if (i > 180 && i % 66 === 16) s.pip.thud(); step(); const m = new DOMMatrix(img.style.transform); for (const p of body) { const q = m.transformPoint(p), y = q.y + size * 0.85; if (y < s.pip.ledge && y > words.top && y < words.bottom) { const x = q.x + size * 0.54 - words.right; gap = Math.min(gap, x); tip = Math.min(tip, x - point(y)); } } }
+      slack['her to her words'] = Math.min(slack['her to her words'], gap); slack['and to their point'] = Math.min(slack['and to their point'], tip);
+      if (gap < 3 || tip < 0) out.push(`speech: ${mood}, leaning ${dir < 0 ? 'left' : 'right'}, she comes within ${gap.toFixed(1)} px of her own card and ${tip.toFixed(1)} px of its point`);
     }
     const next = box('.next'), shelf = box('.ledge'), lean = box('.lean'); slack['over her head'] = shelf.top - next.bottom - 0.667 * s.pip.size;
     if (slack['over her head'] < 6 || lean.top < shelf.bottom + 3 || lean.bottom > innerHeight - 40) out.push(`her place: ${slack['over her head'].toFixed(1)} px over her head, card ${next.height.toFixed(0)} px, meter ${lean.top.toFixed(0)} to ${lean.bottom.toFixed(0)}`);
