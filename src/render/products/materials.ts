@@ -108,38 +108,40 @@ vec3 ambient(vec3 n) { return mix(GROUND, SKY, dot(n, normalize(viewMatrix[1].xy
 /**
  * The key light's shadow on white. Where two sheets touch, the faint light that leaks in between is cut off, so the edge is one clean line.
  * From whatever hangs higher the edge is soft, and draws tight as it comes down: see how high that is, then blur by as much. In the clear, or
- * deep in shade, six looks settle it. The looks keep still from pixel to pixel, for noise shows on white and crawls when the view moves.
+ * deep in shade, five looks settle it. The looks keep still from pixel to pixel, for noise shows on white and crawls when the view moves.
  */
 const SHADE = /* glsl */`${LIT_AT}
 #if NUM_DIR_LIGHT_SHADOWS > 0
-float shade(vec4 c, vec3 n, float touching) {
+float soft;                        // light left by what hangs higher, and how much of the answer that is
+float overhead(vec4 c, vec3 n) {
   const vec3 ACROSS = ${v3(LAMP.right)} * ${f(LAMP.halfW * 2)}, UP = ${v3(LAMP.up)} * ${f(LAMP.halfH * 2)}, KEY = ${v3(KEY)};
   const float UNIT = ${f(1 / (LAMP.far - LAMP.near))};
-  touching = smoothstep(0.55, 1.0, touching);
+  soft = 1.0;
   vec3 p = c.xyz / c.w;
   vec2 e = min(p.xy, 1.0 - p.xy), slope = vec2(dot(n, ACROSS), dot(n, UP)) * UNIT / max(dot(n, KEY), 0.35);
-  if (min(e.x, e.y) <= 0.0 || p.z >= 1.0 || dot(n, KEY) < -0.3) return touching;
+  if (min(e.x, e.y) <= 0.0 || p.z >= 1.0 || dot(n, KEY) < -0.3) return 0.0;
   float hit = 0.0, high = 0.0, s = 0.0;
   p.z -= 0.0004;
-  vec3 at[6];
-  for (int i = 0; i < 6; i++) {
+  vec3 at[5];
+  for (int i = 0; i < 5; i++) {
     float k = float(i) + 0.5, a = k * 2.39996;
-    vec2 o = vec2(cos(a), sin(a) * 0.52) * sqrt(k / 6.0) * 0.024;
+    vec2 o = vec2(cos(a), sin(a) * 0.52) * sqrt(k * 0.2) * 0.024;
     at[i] = p + vec3(o, dot(o, slope) - 0.10 * UNIT);
     hit += 1.0 - litAt(at[i]);
   }
-  if (hit <= 0.0) return touching;
-  if (hit > 5.99) return 0.0;
-  for (int i = 0; i < 6; i++) high += 2.0 - litAt(at[i] - vec3(0.0, 0.0, 0.12 * UNIT)) - litAt(at[i] - vec3(0.0, 0.0, 0.5 * UNIT));
-  high = min(high / (hit * 2.0), 1.0);
-  float spread = mix(0.007, 0.024, high);
-  for (int i = 0; i < 12; i++) {
+  if (hit <= 0.0) return 0.0;
+  if (hit > 4.99) { soft = 0.0; return 1.0; }
+  for (int i = 0; i < 5; i++) high += 1.0 - litAt(at[i] - vec3(0.0, 0.0, 0.3 * UNIT));
+  float spread = mix(0.008, 0.024, min(high / hit, 1.0));
+  for (int i = 0; i < 9; i++) {
     float k = float(i) + 0.5, a = k * 2.39996;
-    vec2 o = vec2(cos(a), sin(a) * 0.52) * sqrt(k / 12.0) * spread;
+    vec2 o = vec2(cos(a), sin(a) * 0.52) * sqrt(k / 9.0) * spread;
     s += litAt(p + vec3(o, dot(o, slope)));
   }
-  return mix(touching, mix(1.0, smoothstep(0.08, 0.98, s / 12.0), smoothstep(0.0, 0.06, min(e.x, e.y))), smoothstep(0.0, 0.7, hit));
+  soft = mix(1.0, smoothstep(0.08, 0.98, s / 9.0), smoothstep(0.0, 0.06, min(e.x, e.y)));
+  return smoothstep(0.0, 0.6, hit);
 }
+float firm(float s) { return smoothstep(0.55, 1.0, s); }
 #endif
 `;
 
@@ -205,7 +207,7 @@ export function cotton(kind: 'pad' | 'liner', relief: THREE.Texture, print = fal
           * saturate(saturate((vAlong - vOver.w) * 8.0) + saturate((vRoof.w - vAlong) * 8.0) - step(vOver.w, vRoof.w));
         open *= (1.0 - under * (0.12 + 0.78 * smoothstep(0.5, 0.86, vHigh))) * (1.0 - 0.45 * (1.0 - vKit.y) * level * (1.0 - smoothstep(0.15, 0.6, vHigh)));`)
       .replace('#include <shadowmap_pars_fragment>', `#include <shadowmap_pars_fragment>\n${SHADE}`)
-      .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace(/(getShadow\( directional[^;]+) : 1\.0;/, 'shade(vDirectionalShadowCoord[ i ], inverseTransformDirection(normalize(vNormal), viewMatrix), $1) : 1.0;'))
+      .replace('#include <lights_fragment_begin>', `float over_;\n${THREE.ShaderChunk.lights_fragment_begin.replace(/(getShadow\( directional[^;]+) : 1\.0;/, '( ( over_ = overhead( vDirectionalShadowCoord[ i ], inverseTransformDirection( normalize( vNormal ), viewMatrix ) ) ) >= 1.0 ? soft : mix( firm( $1 ), soft, over_ ) ) : 1.0;')}`)
       .replace('#include <lights_lambert_pars_fragment>', `
         varying vec3 vViewPosition;
         struct LambertMaterial { vec3 diffuseColor; float specularStrength; };
