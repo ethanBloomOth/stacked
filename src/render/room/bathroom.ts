@@ -68,10 +68,13 @@ export function buildWall(photo: THREE.Texture, cloud: THREE.Texture, rand: () =
         vec3 col;
         if (vPart < 0.5) {
           vec2 px = vec2(vUv.x * 2000.0, (1.0 - vUv.y) * 1278.0);
-          float cx = px.x < 700.0 ? floor((px.x - 50.0) / 62.5) : floor((px.x - 725.0) / 62.35) + 11.0;
+          // Counts tiles from the left. The narrow one, number ten, is a wedge in the photo: its sides lean apart further down and push
+          // their neighbours along, so every change of tile lands under a grout line and none inside a tile.
+          float fan = max(px.y - 600.0, 0.0) * 0.0112, a = 675.0 - 0.85 * fan, b = 725.0 + fan, on = px.x - b;
+          float run = px.x < a ? 10.0 + (px.x - a) / (62.5 - 0.04 * fan) : on < 0.0 ? 10.0 + (px.x - a) / (b - a) : 11.0 + (on + fan * min(on / 560.0, 1.0)) / 62.35;
           float cy = step(188.0, px.y) + step(437.0, px.y) + step(638.0, px.y) + step(867.0, px.y) + step(990.0, px.y) + step(1171.0, px.y);
-          vec2 tilt = hash2(vec2(cx, cy) + 3.0) - 0.5;
-          float bow = fract(px.x < 700.0 ? (px.x - 50.0) / 62.5 : (px.x - 725.0) / 62.35) - 0.5;
+          vec2 tilt = hash2(vec2(floor(run), cy) + 3.0) - 0.5;
+          float bow = fract(run) - 0.5;
           vec2 wave = texture2D(uCloud, vW.xy * vec2(0.23, 0.11) + tilt).rg - 0.5;
           vec3 photo = texture2D(uPhoto, vUv).rgb;
           // The photo carries two small tinted marks, one orange and one green. They keep their light and take the wall's own plum.

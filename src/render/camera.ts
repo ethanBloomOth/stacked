@@ -32,7 +32,10 @@ const BEAT = 0.34;                       // seconds the frame holds still before
 const EYE = -2.8, CLEAR = 14;            // title: the camera's own height, about knee high, and the least air around the machine in CSS px
 const NEAR = 1.06, WIDE = 3.5;           // at that angle the nearest corner is drawn this much bigger, and the machine is this wide
 const TALL = BASE.height * NEAR, SIGHT = 9.35; // its height on screen, and how far above its foot the wall still covers the frame
-const PIP = 64, WIDTH = 54;              // CSS px she needs above the crown, and in from the machine's right-hand side
+const YAW = 0.37, PIP = 76, REACH = 28;  // its angle, and the CSS px Pip needs above the crown and to either side of her feet
+/** Where Pip stands on the title machine, in the room's own units. */
+export const PERCH = new THREE.Vector3(BASE.halfWidth - 0.05, 0, -0.4);
+const BESIDE = PERCH.x * Math.cos(YAW) - PERCH.z * Math.sin(YAW) + 0.1;   // how far right of the machine's middle that looks. Near things are drawn bigger
 
 /** Follows the stack top: a little late, a little past, then still. Sways only when the stack really does. */
 export class Rig {
@@ -93,8 +96,8 @@ export class Rig {
   }
   /** The whole machine, foot to crown, standing in whatever room the words leave it. It drifts a hair so the screen is never dead. */
   private title(tall: number, still: number): void {
-    const p = this.live, g = this.fit(), h = this.stage.height, view = h / g.unit, yaw = 0.37;
-    p.w = view / tall; p.fov = 24; p.yaw = yaw + Math.sin(this.t * 0.3) * 0.03 * still; p.x = -g.shift / g.unit / Math.cos(yaw);
+    const p = this.live, g = this.fit(), h = this.stage.height, view = h / g.unit;
+    p.w = view / tall; p.fov = 24; p.yaw = YAW + Math.sin(this.t * 0.3) * 0.03 * still; p.x = -g.shift / g.unit / Math.cos(YAW);
     p.y = (g.top / h - 0.5) * (view / NEAR);
     p.pitch = Math.asin((EYE - p.y) / (p.w / (2 * Math.tan((p.fov * Math.PI) / 360) * this.stage.camera.aspect)));
     p.y += Math.sin(this.t * 0.4 + 1) * 0.02 * still;
@@ -108,24 +111,26 @@ export class Rig {
     if (g.w === width && g.h === height) return g;
     const find = (s: string): HTMLElement | null => document.querySelector<HTMLElement>(`.title ${s}`), top = find('.top'), head = find('.head'), low = find('.low'), how = find('.how'), sound = find('.sound');
     if (!top || !head || !low || !how || !sound) return g;
-    // Offsets, because the words are still sliding in. Each is how far right it reaches, and the edge that faces the machine.
-    const over: number[][] = [], under = [[low.offsetLeft + how.offsetLeft + how.offsetWidth, low.offsetTop + how.offsetTop], [width, low.offsetTop + sound.offsetTop + sound.offsetHeight / 2 - 9]];
+    // Offsets, because the words are still sliding in. Each is how far right the ink reaches, and its edge that faces the machine.
+    const over: number[][] = [], under = [[low.offsetLeft + how.offsetLeft + how.offsetWidth, low.offsetTop + how.offsetTop + 5], [width, low.offsetTop + sound.offsetTop + sound.offsetHeight / 2 - 9]];
     const text = document.createTreeWalker(head, NodeFilter.SHOW_TEXT), line = document.createRange(), at = head.getBoundingClientRect(), pill = find('.pill');
-    while (text.nextNode()) { line.selectNode(text.currentNode); for (const r of line.getClientRects()) over.push([r.right, r.bottom - at.top + top.offsetTop + head.offsetTop]); }
+    while (text.nextNode()) { line.selectNode(text.currentNode); for (const r of line.getClientRects()) over.push([r.right - r.height * 0.06, r.bottom - r.height * 0.18 - at.top + top.offsetTop + head.offsetTop]); }
     if (pill) over.push([top.offsetLeft + pill.offsetLeft + pill.offsetWidth, top.offsetTop + pill.offsetTop + pill.offsetHeight]);
     // Its far side stands on the button's right-hand edge. The narrowest phones give up some of that margin.
-    const right = width - Math.min(low.offsetLeft, (width - 290) * 0.4);
+    const right = width - Math.min(low.offsetLeft, (width - 290) * 0.2);
     let best = 0;
     for (const [edge] of [[-CLEAR], ...over, ...under]) {
       const left = edge! + CLEAR, span = right - left;
       if (span < width * 0.3) continue;
+      // As wide as it could be here, with all of her on screen, and how far left she would then come.
+      const wide = left ? Math.min(span / WIDE, (width - REACH - 10 - left) / (WIDE / 2 + BESIDE)) : width / 4.9, pip = (left ? left + (wide * WIDE) / 2 : width / 2) + BESIDE * wide - REACH;
       let crown = CLEAR, foot = height;
-      for (const [r, y] of over) if (r! + CLEAR > left) crown = Math.max(crown, y! + (r! > right - WIDTH ? PIP : CLEAR));
+      for (const [r, y] of over) if (r! + CLEAR > left) crown = Math.max(crown, y! + (r! > pip ? PIP : CLEAR));
       for (const [r, y] of under) if (r! + CLEAR > left) foot = Math.min(foot, y! - CLEAR);
       // Never so small that the top of the wall comes into view. It may grow a little into the air around it for that; a spot that
       // needs more is the last resort. The middle is worth a tenth.
-      const fits = Math.min(left ? span / WIDE : width / 4.9, (foot - crown) / TALL), unit = Math.max(fits, crown / (SIGHT - TALL)), tall = unit * TALL;
-      const score = unit > fits * 1.1 ? fits / unit / 1e3 : left ? fits : fits * 1.1;
+      const fits = Math.min(wide, (foot - crown) / TALL), unit = Math.max(fits, crown / (SIGHT - TALL)), tall = unit * TALL;
+      const score = unit > fits * 1.05 ? fits / unit / 1e3 : left ? fits : fits * 1.1;
       if (score <= best) continue;
       best = score; g.unit = unit; g.top = Math.min(crown + (foot - crown - tall) / 2, unit * SIGHT - tall);
       g.shift = Math.max(0, left + (unit * WIDE) / 2 - width / 2);
