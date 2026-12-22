@@ -29,6 +29,8 @@ const crane = (k: number): number => { const c = 0.95; return k < 0.5 ? ((2 * k)
 const HEAD = RULES.hover + 0.95 + 0.1;   // stack top to the crown of the tallest thing that can be held
 const CROWN = 0.5;                       // where that crown sits, -1 to 1 up the screen: just under the height readout
 const BEAT = 0.34;                       // seconds the frame holds still before the camera goes down with a collapse
+const EYE = -2.8, CLEAR = 14;            // title: the camera's own height, about knee high, and the least air around the machine in CSS px
+const NEAR = 1.06, WIDE = 3.5;           // at that angle the nearest corner is drawn this much bigger, and the machine is this wide
 
 /** Follows the stack top: a little late, a little past, then still. Sways only when the stack really does. */
 export class Rig {
@@ -41,6 +43,9 @@ export class Rig {
   private k = 1; private secs = 1; private wait = 0; private t = 0; private seen = 0;
   private top = new Spring(); private wide = new Spring(4.4); private pan = new Spring(); private kick = new Spring(); private swell = new Spring(); private crest = new Spring();
   private tension = 0; private roll = 0; private shake = 0; private shiver = 0;
+
+  /** Where the title machine stands: CSS px per world unit, its crown, its step to the right, and the screen size that was worked out for. */
+  private room = { unit: 80, top: 0, shift: 0, w: 0, h: 0 };
 
   constructor(private stage: Stage) { stage.camera.layers.enable(FRONT); }
 
@@ -81,14 +86,42 @@ export class Rig {
     c.position.set(this.look.x + Math.sin(yaw) * cp * dist, this.look.y + Math.sin(n.pitch) * dist, Math.cos(yaw) * cp * dist);
     c.up.set(-Math.sin(roll), Math.cos(roll), 0);
     c.lookAt(this.look);
-    c.fov = n.fov; c.far = dist + 40; c.near = Math.max(1, dist - 14);
+    c.fov = n.fov; c.far = dist + 40; c.near = Math.max(1, Math.min(9, dist - 14));
     c.updateProjectionMatrix();
   }
-  /** The whole machine, seen from about knee height. It drifts a hair so the screen is never dead. */
+  /** The whole machine, foot to crown, standing in whatever room the words leave it. It drifts a hair so the screen is never dead. */
   private title(tall: number, still: number): void {
-    const p = this.live;
-    p.w = Math.max(4.9, 8.9 / tall); p.fov = 24; p.pitch = -0.06; p.x = 0;
-    p.yaw = 0.37 + Math.sin(this.t * 0.4) * 0.035 * still; p.y = -1.65 + Math.sin(this.t * 0.55 + 1) * 0.03 * still;
+    const p = this.live, g = this.fit(), h = this.stage.height, view = h / g.unit, yaw = 0.37;
+    p.w = view / tall; p.fov = 24; p.yaw = yaw + Math.sin(this.t * 0.3) * 0.03 * still; p.x = -g.shift / g.unit / Math.cos(yaw);
+    p.y = (g.top / h - 0.5) * (view / NEAR);
+    p.pitch = Math.asin((EYE - p.y) / (p.w / (2 * Math.tan((p.fov * Math.PI) / 360) * this.stage.camera.aspect)));
+    p.y += Math.sin(this.t * 0.4 + 1) * 0.02 * still;
+  }
+  /** Reads the title's own layout, once it is there and again when the phone changes shape. Offsets, because the words are still sliding in. */
+  private fit(): Rig['room'] {
+    const g = this.room, { width, height } = this.stage;
+    if (g.w === width && g.h === height) return g;
+    const find = (s: string): HTMLElement | null => document.querySelector<HTMLElement>(`.title ${s}`), top = find('.top'), head = find('.head'), pill = find('.pill'), low = find('.low');
+    const tall = BASE.height * NEAR, foot = (low ? low.offsetTop : height * 0.785) - CLEAR;
+    let crown = (top && head ? top.offsetTop + head.offsetTop + head.offsetHeight : height * 0.25) + CLEAR;
+    if (head) {
+      // Pip stands on the right-hand corner. She fits beside a short last line, but under a long one she needs her own headroom.
+      const words = document.createRange(), under = head.getBoundingClientRect().bottom - 20;
+      words.selectNodeContents(head);
+      for (const r of words.getClientRects()) if (r.right > width * 0.62 && r.bottom > under) { crown += 58; break; }
+    }
+    // As big as fits, but never so close that it leaves the sides, nor so far back that the top of the wall shows.
+    const size = (from: number): number => Math.max(foot / 9.6, Math.min(width / 4.9, (foot - from) / tall));
+    g.unit = size(crown); g.shift = 0;
+    if (top && pill) {
+      // The best score hangs below the headline on the left. Step aside for it if there is room to, otherwise stand below it.
+      const side = (width - g.unit * WIDE) / 2;
+      g.shift = Math.max(0, top.offsetLeft + pill.offsetLeft + pill.offsetWidth + CLEAR - side);
+      if (g.shift > side - CLEAR) { g.shift = 0; crown = top.offsetTop + top.offsetHeight + CLEAR; g.unit = size(crown); }
+    }
+    g.top = crown + Math.max(0, foot - crown - tall * g.unit) / 2;
+    if (top && low) { g.w = width; g.h = height; }
+    return g;
   }
   private play(dt: number, top: number, still: number): void {
     // A contact flickering out for a tick is not the stack getting shorter.

@@ -1,11 +1,10 @@
 import * as THREE from 'three';
 import type { Loader } from '../boot/loader';
 import { rng } from '../sim/director';
-import { LIME } from './palette';
 import { buildFloor, buildWall } from './room/bathroom';
 import { buildMachine } from './room/machine';
 import { buildMotes, buildSky, Tiles } from './room/open';
-import { buildEnvironment, cleanShadows, clocks, cloudTexture, KEY, RIM, WALL_TOP } from './room/shared';
+import { buildEnvironment, cleanShadows, clocks, cloudTexture, FILL, KEY, levelShadows, WALL_TOP } from './room/shared';
 import wallAvif from '../assets/wall.avif';
 import wallWebp from '../assets/wall.webp';
 
@@ -16,7 +15,8 @@ const TEXEL_X = (HALF_W * 2) / MAP_W, TEXEL_Y = (HALF_H * 2) / MAP_H;
 export class Room {
   readonly group = new THREE.Group();
   readonly key = new THREE.DirectionalLight(0xffffff, 2.75);
-  private rim = new THREE.DirectionalLight(LIME, 1.35);
+  /** A white bounce from the player's side. The room only gives back plum, so this leans a hair the other way and shaded white stays white. */
+  private fill = new THREE.DirectionalLight(new THREE.Color(0.90, 1.0, 0.95), 0.92);
   private tiles: Tiles;
   private stale = false;
   private right = new THREE.Vector3(); private up = new THREE.Vector3();
@@ -33,17 +33,17 @@ export class Room {
     };
   }
   private constructor(photo: THREE.Texture) {
-    cleanShadows();
+    cleanShadows(); levelShadows();
     const rand = rng(41), cloud = cloudTexture();
     this.tiles = new Tiles(cloud, rand);
     this.group.add(buildMachine(cloud), buildWall(photo, cloud, rand), buildFloor(cloud), this.tiles.mesh, buildSky(cloud), buildMotes(rand));
 
     this.key.castShadow = true;
     const s = this.key.shadow, c = s.camera;
-    s.mapSize.set(MAP_W, MAP_H); s.bias = -0.0008; s.normalBias = 0.018; s.radius = 1.8;
+    s.mapSize.set(MAP_W, MAP_H); s.bias = -0.0001; s.normalBias = 0.012; s.radius = 1.8;
     c.left = -HALF_W; c.right = HALF_W; c.bottom = -HALF_H; c.top = HALF_H; c.near = 1; c.far = 26;
     this.right.crossVectors(THREE.Object3D.DEFAULT_UP, KEY).normalize(); this.up.crossVectors(KEY, this.right);
-    this.group.add(this.key, this.key.target, this.rim, this.rim.target);
+    this.group.add(this.key, this.key.target, this.fill, this.fill.target);
     this.aim(0);
   }
   /** Reflections for anything shiny. Build it once, after the renderer exists. */
@@ -58,7 +58,6 @@ export class Room {
     clocks.uTop.value += (topY - clocks.uTop.value) * Math.min(1, dt * 3);
     const out = THREE.MathUtils.smoothstep(topY, WALL_TOP - 2, WALL_TOP + 2.5);
     clocks.uAlt.value += (out - clocks.uAlt.value) * Math.min(1, dt * 1.6);
-    this.rim.intensity = 1.35 + 0.4 * clocks.uAlt.value;
     if (this.stale && clocks.uTop.value < 0.6) { this.stale = false; this.tiles.reset(); }
     if (!this.stale) this.tiles.update(topY);
     this.aim(topY);
@@ -71,6 +70,6 @@ export class Room {
     const t = this.key.target.position.set(0, topY - 1.9, -0.2), a = t.dot(this.right), b = t.dot(this.up);
     t.addScaledVector(this.right, Math.round(a / TEXEL_X) * TEXEL_X - a).addScaledVector(this.up, Math.round(b / TEXEL_Y) * TEXEL_Y - b);
     this.key.position.copy(KEY).multiplyScalar(13).add(t);
-    this.rim.target.position.copy(t); this.rim.position.copy(RIM).multiplyScalar(10).add(t);
+    this.fill.target.position.copy(t); this.fill.position.copy(FILL).multiplyScalar(10).add(t);
   }
 }

@@ -34,10 +34,12 @@ function wallGeometry(rand: () => number): THREE.BufferGeometry {
   };
   const L = WALL_LEFT, R = L + WIDTH, T = WALL_TOP, face = WALL_Z, bed = WALL_Z - 0.09, back = WALL_Z - 1.15;
   quad([L, FLOOR_Y, face], [R, FLOOR_Y, face], [R, T, face], [L, T, face], [0, 0, 1], 0, [[0, 0], [1, 0], [1, 0.9965], [0, 0.9965]]);
+  // The room's corner: plain dark plaster coming forward from the photo's left edge, for screens wide enough to see that far.
+  quad([L, FLOOR_Y, 9], [L, FLOOR_Y, face], [L, T, face], [L, T, 9], [1, 0, 0], 3);
   quad([L, T - 0.01, face - 0.02], [R, T - 0.01, face - 0.02], [R, T + 0.03, face - 0.02], [L, T + 0.03, face - 0.02], [0, 0, 1], 1);
   // Masonry blocks, two tiles wide, each broken off at its own height.
   for (let x = FIRST - PITCH * 1.5, last = 0; x < R; x += PITCH * 2) {
-    const h = rand() < 0.3 ? 0.06 : 0.2 + rand() * 0.75, e = PITCH * 2, front = bed - rand() * 0.12, y0 = T - 0.12, y1 = T + h;
+    const h = rand() < 0.3 ? 0.3 : 0.4 + rand() * 0.55, e = PITCH * 2, front = bed - rand() * 0.12, y0 = T - 0.12, y1 = T + h;
     quad([x, y0, front], [x + e, y0, front], [x + e, y1, front], [x, y1, front], [0, 0, 1], 2);
     quad([x, y1, front], [x + e, y1, front], [x + e, y1, back], [x, y1, back], [0, 1, 0], 2);
     const lo = T + Math.min(h, last), hi = T + Math.max(h, last);
@@ -75,18 +77,15 @@ export function buildWall(photo: THREE.Texture, cloud: THREE.Texture, rand: () =
           float glaze = 1.0 - smoothstep(0.024, 0.05, photo.g);
           col = photo * mix(vec3(0.34, 0.25, 0.32), vec3(1.95, 1.58, 1.90), pool * (0.16 + 0.84 * shade));
           col += glaze * glint(vW, tilt * vec2(0.07, 0.05) + wave * vec2(0.05, 0.03) + vec2(bow * 0.045, 0.0)) * (0.4 + 0.6 * shade);
-          // The lime light behind the cabinet washes the tiles nearest to it.
-          float near = max(sdBox(vW.xy - vec2(0.0, -2.35), vec2(1.45, 2.2), 0.5) + 0.42, 0.0);
-          float back = exp(-near * 4.2) * mix(0.3, 1.0, smoothstep(-1.7, 1.7, vW.x)) * smoothstep(-5.2, -2.8, vW.y);
-          col *= 1.0 - 0.7 * back;
+          // The tiles go dark where the cabinet stands close to them, and down into the corner of the floor.
+          col *= 1.0 - 0.62 * exp(-max(sdBox(vW.xy - vec2(0.0, -2.5), vec2(1.5, 2.5), 0.12), 0.0) * 3.2);
           col *= 0.35 + 0.65 * smoothstep(0.0, 0.9, vW.y - FLOOR_Y);
-          col += LIME * (0.4 + 0.6 * glaze) * 0.30 * back * (0.92 + 0.08 * sin(uTime * 0.7));
         } else {
-          float rough = texture2D(uCloud, vec2(vW.x + vW.z * 0.7, vW.y + vW.z) * 0.9).r;
+          float rough = vPart > 2.5 ? 0.3 : texture2D(uCloud, vec2(vW.x + vW.z * 0.7, vW.y + vW.z) * 0.9).r;
           vec3 body = mix(vec3(0.050, 0.040, 0.046), CARD * 0.8, step(1.5, vPart)) * (0.3 + 1.2 * rough);
           col = body * (0.3 + 1.9 * max(dot(vN, KEY), 0.0) * shade * (0.3 + 0.7 * pool));
           // Open sky behind the wall spills forward over the top of the break, brightest at the back.
-          col += LIME * 0.34 * max(vN.y, 0.0) * step(1.5, vPart) * pow(smoothstep(0.05, 1.15, WALL_Z - vW.z), 2.0) * (0.5 + rough);
+          col += LIME * 0.34 * dawn() * max(vN.y, 0.0) * step(1.5, vPart) * pow(smoothstep(0.05, 1.15, WALL_Z - vW.z), 2.0) * (0.5 + rough);
         }
         gl_FragColor = vec4(col, 1.0);
         FINISH
@@ -98,7 +97,7 @@ export function buildWall(photo: THREE.Texture, cloud: THREE.Texture, rand: () =
 
 /** Polished stone. The cabinet and its screen are mirrored by tracing one ray, so the reflection costs no extra pass. */
 export function buildFloor(cloud: THREE.Texture): THREE.Mesh {
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(34, 16).rotateX(-Math.PI / 2).translate(2, FLOOR_Y, WALL_Z + 8), new THREE.ShaderMaterial({
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(34, 32).rotateX(-Math.PI / 2).translate(2, FLOOR_Y, WALL_Z + 16), new THREE.ShaderMaterial({
     lights: true, uniforms: lit({ uCloud: { value: cloud } }),
     vertexShader: `varying vec3 vW; varying vec4 vS;${LIT}
       void main() { vW = position; vS = directionalShadowMatrix[0] * vec4(position, 1.0); gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`,
@@ -107,12 +106,15 @@ export function buildFloor(cloud: THREE.Texture): THREE.Mesh {
       void main() {
         float shade = softShadow(vS, 0.016);
         vec2 q = vW.xz + KEY.xz * (2.2 / KEY.y);
-        float near = sdBox(vW.xz, vec2(1.5, 0.95), 0.1), far = sdBox(q, vec2(1.7, 1.3), 0.3);
-        shade = min(shade, min(smoothstep(-0.05, 0.5, near), 0.25 + 0.75 * smoothstep(-0.5, 0.7, far)));
+        float near = max(sdBox(vW.xz, vec2(1.5, 0.95), 0.1), 0.0), far = sdBox(q, vec2(1.7, 1.3), 0.3);
+        shade = min(shade, 0.25 + 0.75 * smoothstep(-0.5, 0.7, far));
+        // Where it stands: black at the foot, open again within a hand's width, further out on the side the key light never reaches.
+        float lee = smoothstep(-0.4, 0.8, dot(normalize(vW.xz - clamp(vW.xz, vec2(-1.45, -0.9), vec2(1.45, 0.9)) + 1e-4), vec2(0.6, -0.8)));
+        float stand = (1.0 - 0.95 * exp(-near * mix(5.0, 2.2, lee))) * (1.0 - 0.4 * exp(-near * 0.9));
         float stone = texture2D(uCloud, vW.xz * 0.31).r * 0.7 + texture2D(uCloud, vW.xz * 1.7).g * 0.3;
         vec2 c = (vW.xz - vec2(-0.5, 0.6)) * vec2(0.24, 0.3);
         float pool = exp(-dot(c, c));
-        vec3 col = CARD * (0.3 + 0.9 * stone) * (0.25 + 1.2 * pool * shade);
+        vec3 col = CARD * (0.3 + 0.9 * stone) * (0.25 + 1.2 * pool * shade) * stand;
         vec3 v = normalize(vW - cameraPosition), n = normalize(vec3((stone - 0.5) * 0.012, 1.0, (stone - 0.5) * 0.02)), r = reflect(v, n);
         float fres = 0.08 + 0.55 * pow(1.0 - max(-v.y, 0.0), 4.0);
         vec3 mirror = CARD * 0.5;
@@ -122,12 +124,10 @@ export function buildFloor(cloud: THREE.Texture): THREE.Mesh {
           float body = 1.0 - smoothstep(-blur, blur, sdBox(h - vec2(0.0, -2.5), vec2(1.5, 2.5), 0.12));
           float lit = 1.0 - smoothstep(-blur, blur, sdBox(h - vec2(0.0, -2.12), vec2(0.97, 1.74), 0.05));
           mirror = mix(mirror, vec3(0.028, 0.026, 0.028), body);
-          mirror = mix(mirror, screenColour((h - vec2(-0.97, -3.86)) / vec2(1.94, 3.48), 0.0), lit);
+          // Its light thins to plum at the edges, never to olive.
+          mirror = mix(mix(mirror, PLUM * 0.5, lit), screenColour((h - vec2(-0.97, -3.86)) / vec2(1.94, 3.48), 0.0), lit * lit);
         }
-        col += mirror * fres;
-        float d = vW.z - 0.95;
-        col += LIME * 0.055 * exp(-max(sdBox(vW.xz - vec2(0.0, 1.5), vec2(1.0, 0.5), 0.3), 0.0) * 1.1) * smoothstep(-0.6, 0.6, d);
-        col += LIME * 0.075 * exp(-max(sdBox(vW.xz - vec2(0.2, -0.35), vec2(1.35, 0.6), 0.2), 0.0) * 5.0);
+        col += mirror * fres * (0.2 + 0.8 * stand);
         col *= 0.3 + 0.7 * smoothstep(0.0, 0.7, vW.z - WALL_Z);
         gl_FragColor = vec4(col, 1.0);
         FINISH
