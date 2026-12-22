@@ -4,7 +4,7 @@ import { engine } from './boot/engine';
 import { instantiateRapier } from './sim/rapier-glue';
 import { StackSim, folding, type Held, type Piece, type Rapier, type SimEvent } from './sim/world';
 import { CM, RULES } from './sim/params';
-import { SPECS, type Kind } from './sim/pieces';
+import { DIM, SPECS, type Kind } from './sim/pieces';
 import type { Loader, Task } from './boot/loader';
 import { Stage } from './render/stage';
 import { PERCH, Rig } from './render/camera';
@@ -28,6 +28,7 @@ const PUSH = 0.8;                     // the speed the simulation lets go with
 const BEAT = 0.07;                    // seconds after a contact that belong to the contact alone
 const SEEN = 0.2;                     // and by now the next piece has been on screen a tenth of a second, so a tap can be meant for it, and a nod to the last one comes too late
 const AFTER = 0.13;                   // seconds a clean landing's ring has to itself before the next outline sets off towards it
+const ROUND = DIM.tampon.radius * CM;  // a tampon's rolling is heard by how fast it turns, so one that is only carried along by the pile makes no sound
 const STIR = 0.08;                    // world units a second. A pile creaks while something in it moves faster than this. One that leans and holds does so in silence
 /** How far above its own middle each piece in the hand is drawn, pose by pose. A pad leans back to show its face, so its far edge is the highest thing about it. */
 const CREST: Record<Held['kind'], number[]> = { pad: [0.42, 0.55], liner: [0.24, 0.45], tampon: [0.16, 0.54, 0.13] };
@@ -289,7 +290,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
       if (!sim.asleep && mode !== 'end') for (const p of sim.pieces) {
         if (!p.supported) continue;
         const go = Math.abs(p.pos.x - p.prevPos.x) / h; shift = Math.max(shift, go, Math.abs(p.pos.y - p.prevPos.y) / h);
-        if (p.kind === 'tampon' && p.pose === 0) roll = Math.max(roll, go);
+        if (p.kind === 'tampon' && p.pose === 0) roll = Math.max(roll, Math.abs(p.spin) * ROUND);
       }
       if (mode === 'play' && landed && sim.tick - landed.landedAt > BEAT * sim.P.hz) {
         const lean = Math.max(sim.balance.raw, sim.balance.danger);
