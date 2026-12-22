@@ -1,9 +1,10 @@
 import type { Kind } from '../sim/pieces';
-import { BASELINE, Digits, count, widest } from './digits';
+import { BASELINE, Digits, lay, widest } from './digits';
 import { play, reduced } from './motion';
 
 const SEGMENTS = 21, DANGER = 13, HOT = 0.62, CRITICAL = 0.84;               // 13 / 21 is the 0.62 line
 const TICKS = 16;
+const MARGIN = 20, TOP = 13, CARD = 98, CARD_FOOT = 112;                     // where the number starts, and the room the next card takes, CSS px
 const CROSS = 'M12 8.6 17.9 2.7 21.3 6.1 15.4 12 21.3 17.9 17.9 21.3 12 15.4 6.1 21.3 2.7 17.9 8.6 12 2.7 6.1 6.1 2.7Z';
 const SHOCK = Array.from({ length: 8 }, (_, i) => { const a = ((i + 0.5) * Math.PI) / 4, c = Math.cos(a), s = Math.sin(a); return `M${12 + c * 15} ${12 + s * 15}L${12 + c * 24} ${12 + s * 24}`; }).join('');
 
@@ -18,7 +19,7 @@ export class Hud {
   voice: { say(line: string, ms?: number): void } | null = null;
 
   private digits = new Digits();
-  private num: HTMLElement; private cm: HTMLElement; private plus: HTMLElement; private marks: HTMLElement; private mark: SVGElement[];
+  private num: HTMLElement; private under: HTMLElement; private plus: HTMLElement; private marks: HTMLElement; private mark: SVGElement[];
   private card: HTMLElement; private shown: HTMLImageElement; private spare: HTMLImageElement;
   private meter: HTMLElement; private seg: HTMLElement[]; private dir: HTMLElement;
   private frame: HTMLElement; private line: HTMLElement; private best: HTMLElement;
@@ -26,7 +27,7 @@ export class Hud {
 
   private W = 0; private H = 0; private top = 0; private bottom = 0; private size = 0; private meterHeight = 0;
   private scale = 1; private scaleTo = 1; private kick = 0; private vkick = 0; private awake = true;
-  private taken = 0; private lit = 0; private mood = 0; private danger = -1; private inOpacity = -1; private floor = 0;
+  private taken = 0; private lit = 0; private mood = 0; private danger = -1; private inOpacity = -1; private floor = 0; private rest = 0; private beside = 0; private hung = 0;
   private bestCm = 0; private bestSeen = -1; private beaten = false;
 
   constructor(host: HTMLElement) {
@@ -35,13 +36,13 @@ export class Hud {
       <div class="ruler">${'<div class="tick"><i></i><span></span></div>'.repeat(TICKS)}</div>
       <div class="best"><i class="l"></i><i class="r"></i><span class="pill"></span></div>
       <div class="inset"></div>
-      <div class="read"><div class="num"></div><span class="cm">cm<span class="plus"></span></span>
-        <div class="marks">${`<svg class="mark" viewBox="0 0 24 24"><path class="shock" d="${SHOCK}"/><path class="x" d="${CROSS}"/></svg>`.repeat(3)}</div></div>
+      <div class="read"><div class="num"></div><span class="plus"></span>
+        <div class="under"><span class="cm">cm</span><div class="marks">${`<svg class="mark" viewBox="0 0 24 24"><path class="shock" d="${SHOCK}"/><path class="x" d="${CROSS}"/></svg>`.repeat(3)}</div></div></div>
       <div class="next"><span>Next</span><div class="slot"><img alt=""><img alt=""></div></div>
       <div class="lean"><div class="col">${'<i></i>'.repeat(SEGMENTS)}</div><div class="dir"><b></b></div></div>
       <div class="edge"></div>`;
     const $ = <T extends Element = HTMLElement>(s: string): T => this.el.querySelector<T>(s)!;
-    this.num = $('.num'); this.cm = $('.cm'); this.plus = $('.plus'); this.marks = $('.marks'); this.mark = [...this.el.querySelectorAll<SVGElement>('.mark')];
+    this.num = $('.num'); this.under = $('.under'); this.plus = $('.plus'); this.marks = $('.marks'); this.mark = [...this.el.querySelectorAll<SVGElement>('.mark')];
     this.card = $('.next'); [this.shown, this.spare] = this.el.querySelectorAll<HTMLImageElement>('.slot img') as unknown as [HTMLImageElement, HTMLImageElement];
     this.meter = $('.lean'); this.seg = [...this.meter.querySelectorAll<HTMLElement>('.col i')].reverse(); this.dir = $('.dir');
     this.frame = $('.inset'); this.line = $('.best'); this.best = $('.best .pill');
@@ -57,13 +58,15 @@ export class Hud {
   private fit(): void {
     const s = getComputedStyle(this.el);
     this.W = innerWidth; this.H = innerHeight; this.top = parseFloat(s.paddingTop) || 0; this.bottom = parseFloat(s.paddingBottom) || 0;
-    this.size = Math.round(Math.min(this.W * 0.545, this.H * 0.262));
+    this.size = Math.floor(Math.min(this.room / widest(199), this.H * 0.262));
     this.num.style.fontSize = `${this.size}px`;
     this.meterHeight = this.meter.offsetHeight;
     this.refit(); this.scale = this.scaleTo; this.awake = true;
   }
-  /** Longer numbers shrink to stay clear of the card. */
-  private refit(): void { this.scaleTo = Math.min(1, (this.W - 20 - 40 - 12 - 98) / (widest(count(this.digits.value)) * this.size)); }
+  /** From the margin to a clear gutter before the card. */
+  private get room(): number { return this.W - MARGIN - CARD - 16; }
+  /** Sized so the hundreds fit from the start: passing a metre makes the number bigger, never smaller. Only from 200 up does it give. */
+  private refit(): void { this.scaleTo = Math.min(1, this.room / (widest(this.digits.value) * this.size)); }
 
   height(cm: number): void {
     if (cm < this.digits.value || reduced()) this.digits.jump(cm); else this.digits.set(cm);
@@ -74,7 +77,8 @@ export class Hud {
   bonus(cm: number): void {
     this.vkick += 3.4; this.awake = true;
     this.plus.textContent = `+${cm}`;
-    play(this.plus, [{ opacity: 0, transform: 'translateY(14px) scale(.6)' }, { opacity: 1, transform: 'translateY(-4px) scale(1.12)', offset: 0.16 }, { opacity: 1, transform: 'none', offset: 0.26 }, { opacity: 1, transform: 'none', offset: 0.7 }, { opacity: 0, transform: 'translate(-26px,0) scale(.7)' }], 1100);
+    this.rest = lay(this.digits.value).width * this.size * this.scaleTo + 9; this.beside = 0; this.hung = 1;
+    play(this.plus, [{ opacity: 0, transform: 'translateY(14px) scale(.6)' }, { opacity: 1, transform: 'translateY(-1px) scale(1.12)', offset: 0.16 }, { opacity: 1, transform: 'none', offset: 0.26 }, { opacity: 1, transform: 'none', offset: 0.7 }, { opacity: 0, transform: 'translate(-26px,0) scale(.7)' }], 1100, 'linear');
   }
   next(kind: Kind, pose: number): void {
     const src = this.thumbs?.(kind, pose);
@@ -124,7 +128,7 @@ export class Hud {
   }
   /** Called every frame with a function from centimetres to screen y. Rules the left edge and marks the record. */
   world(yOf: (cm: number) => number): void {
-    const zero = yOf(0), pitch = zero - yOf(10), first = Math.max(1, Math.ceil((zero - this.H) / pitch)), low = this.H - this.bottom - (this.inOpacity > 0.3 ? 216 : 40);
+    const zero = yOf(0), pitch = zero - yOf(10), first = Math.max(1, Math.ceil((zero - this.H) / pitch)), low = this.H - this.bottom - 106 - 110 * Math.max(0, this.inOpacity);
     for (let k = 0; k < TICKS; k++) {
       const n = first + k, t = this.ticks[n % TICKS]!, y = yOf(n * 10), seen = Math.max(0, Math.min(1, (y - this.floor - 12) / 40, (low - y) / 40));
       if (seen !== t.seen) { t.seen = seen; t.el.style.opacity = seen.toFixed(2); }
@@ -143,14 +147,19 @@ export class Hud {
     if (!this.awake) return;
     const rolling = this.digits.step(dt);
     this.vkick += (-this.kick * 340 - this.vkick * 17) * dt; this.kick += this.vkick * dt;
-    this.scale += (this.scaleTo - this.scale) * (1 - Math.exp(-dt * 10));
+    this.scale += (this.scaleTo - this.scale) * (1 - Math.exp(-dt * 16));
     if (!rolling && Math.abs(this.kick) + Math.abs(this.vkick) * 0.05 < 0.0006 && Math.abs(this.scaleTo - this.scale) < 0.0004) { this.awake = false; this.kick = this.vkick = 0; this.scale = this.scaleTo; }
-    const s = this.scale * (1 + this.kick), px = this.size, foot = this.scale * px * BASELINE;
+    // However hard it is kicked, and whatever is still rolling, it stops short of the card.
+    const px = this.size, s = Math.min(this.scale * (1 + this.kick), (this.room + 10) / (this.digits.right * px)), foot = this.scale * px * BASELINE;
     this.num.style.transform = `translateY(${(foot - s * px * BASELINE).toFixed(2)}px) scale(${s.toFixed(4)})`;
-    const beside = `translate(${(s * px * this.digits.width + 11).toFixed(2)}px,${foot.toFixed(2)}px)`;
-    this.cm.style.transform = beside;
-    this.marks.style.transform = `translateY(${(foot + 20).toFixed(2)}px)`;
-    this.floor = this.top + 13 + foot + 58;
+    this.under.style.transform = `translateY(${(foot + 20).toFixed(2)}px)`;
+    // The bonus rides the last figure, on the number's own baseline: pushed out at once by anything that widens the number,
+    // eased back in as it narrows. While that puts it under the card, it hangs clear of the card.
+    const edge = this.digits.right * px * s + 9, ease = this.awake ? 1 - Math.exp(-dt * 22) : 1;
+    this.beside += (edge - this.beside) * (edge > this.beside ? 1 : ease);
+    this.hung += ((Math.max(this.beside, this.rest) + MARGIN + 44 > this.W - CARD ? 1 : 0) - this.hung) * ease;
+    this.plus.style.translate = `${this.beside.toFixed(2)}px ${(foot + this.hung * Math.max(0, CARD_FOOT - TOP + 27 - foot)).toFixed(2)}px`;
+    this.floor = this.top + TOP + foot + 58;
   }
   reset(): void { this.taken = 0; this.kick = this.vkick = 0; this.height(0); this.strikes(0); this.lean(0, 1); }
 }

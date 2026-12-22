@@ -3,19 +3,24 @@ button{position:relative;pointer-events:auto;touch-action:manipulation}
 :root{--weight:cubic-bezier(.2,.9,.25,1);--spring:cubic-bezier(.3,1.7,.45,1)}
 
 /* ---- numerals ---- */
-.digits{position:relative;display:block;height:.76em;color:var(--lime);font-variant-numeric:tabular-nums}
+.digits{position:relative;display:block;height:.76em;line-height:0;color:var(--lime);font-variant-numeric:tabular-nums}
+/* The reels are all out of flow. This gives the box a real baseline, so anything set beside a number can stand on it. */
+.digits::before{content:'';display:inline-block;height:.721em}
 .digits>span{position:absolute;left:0;top:0;width:.556em;height:.76em;overflow:hidden;will-change:transform}
 .digits>span>span{position:absolute;inset:0;will-change:transform}
-.digits i{position:absolute;left:0;top:calc(.0855em - var(--over,0em)/2);font-style:normal;line-height:.76em;letter-spacing:0}
+.digits i{position:absolute;left:0;top:.0855em;line-height:.76em;letter-spacing:0}
 .digits i:first-child{transform:translateY(-.92em)}
 
 /* ---- during a run ---- */
 .hud{position:absolute;inset:0;pointer-events:none;overflow:hidden;padding:var(--st) var(--sr) var(--sb) var(--sl)}
 .read{position:absolute;z-index:1;left:20px;top:calc(var(--st) + 13px);transition:transform .34s var(--weight),opacity .2s}
 .num{transform-origin:0 0;will-change:transform}
-.cm{position:absolute;left:0;top:-17px;font-size:22px;line-height:1;color:var(--muted);will-change:transform}
-.plus{position:absolute;left:0;bottom:30px;transform-origin:0 100%;font-size:30px;line-height:1;letter-spacing:-.03em;color:var(--lime);opacity:0}
-.marks{position:absolute;left:0;top:0;display:flex;gap:9px;margin-left:-3px;will-change:transform}
+/* The unit sits under the number, not after it: nothing that counts can push it about, and the figures get the whole row. */
+.under{position:absolute;left:0;top:0;display:flex;align-items:flex-end;will-change:transform}
+.cm{font-size:24px;line-height:1;letter-spacing:-.02em;color:var(--muted)}
+.under .cm{margin:0 18px 0 -1px}
+.plus{position:absolute;left:0;top:-23px;transform-origin:0 100%;font-size:28px;line-height:1;letter-spacing:-.03em;color:var(--lime);opacity:0}
+.marks{display:flex;gap:9px}
 .mark{display:block;width:27px;height:27px;overflow:visible}
 .mark path{transform-origin:12px 12px}
 .mark .x{fill:none;stroke:rgba(255,255,255,.3);stroke-width:1.15;stroke-linejoin:round}
@@ -59,7 +64,7 @@ button{position:relative;pointer-events:auto;touch-action:manipulation}
 
 .tick{position:absolute;left:0;top:0;height:0;opacity:0;will-change:transform}
 .tick i{position:absolute;left:0;top:-.5px;width:9px;height:1px;background:rgba(255,255,255,.3)}
-.tick span{position:absolute;left:14px;top:-6px;font-size:11px;line-height:12px;color:rgba(255,255,255,.4)}
+.tick span{position:absolute;left:14px;top:-7px;font-size:13px;line-height:14px;color:var(--muted)}
 .tick.major i{width:14px;background:var(--muted)}
 .tick.major span{left:19px;color:var(--body)}
 
@@ -85,10 +90,8 @@ button{position:relative;pointer-events:auto;touch-action:manipulation}
 .stagepip img{position:absolute;left:0;top:0;transform-origin:54% 85%;will-change:transform}
 .stagepip canvas{position:absolute;left:0;top:0;will-change:transform}
 .shadow{position:absolute;left:0;top:0;width:60px;height:12px;margin:-6px 0 0 -30px;background:radial-gradient(closest-side,rgba(0,0,0,.62),transparent)}
-.ledge{position:absolute;left:0;bottom:calc(var(--sb) + 95px);width:172px;height:1px;background:linear-gradient(90deg,var(--muted),var(--hair) 70%,transparent);transform:scaleX(0);transform-origin:0 0;transition:transform .3s var(--weight)}
-.on-ledge .ledge{transform:none}
 .sayer{position:absolute;left:0;top:0;width:100%;height:0;will-change:transform}
-.say{position:absolute;max-width:206px;width:max-content;background:var(--card);box-shadow:inset 0 0 0 1px var(--hair);color:var(--ink);font-size:16px;line-height:1.18;letter-spacing:-.005em;padding:9px 13px 10px;border-radius:6px;opacity:0;text-wrap:balance}
+.say{position:absolute;max-width:220px;width:max-content;background:var(--card);box-shadow:inset 0 0 0 1px var(--hair);color:var(--ink);font-size:16px;line-height:1.18;letter-spacing:-.005em;padding:9px 13px 10px;border-radius:6px;opacity:0;white-space:pre-line}
 .say.on{opacity:1}
 .say::before{content:'';position:absolute;top:-6px;width:13px;height:7px;background:var(--card);clip-path:polygon(50% 0,100% 100%,0 100%)}
 .say.from-right{right:0;transform-origin:calc(100% - var(--tail)) -8px}
@@ -105,14 +108,15 @@ button{position:relative;pointer-events:auto;touch-action:manipulation}
 @media (max-height:700px){.go{height:66px;font-size:27px}}
 
 .title{justify-content:space-between;pointer-events:none}
-.title::before{content:'';position:absolute;inset:0;background:linear-gradient(to bottom,rgba(21,6,9,.78),rgba(21,6,9,0) 38%),linear-gradient(to top,rgba(21,6,9,.94) 12%,rgba(21,6,9,.7) 26%,rgba(21,6,9,0) 46%);transition:opacity .3s}
+.title::before{content:'';position:absolute;inset:0;background:linear-gradient(to bottom,rgba(21,6,9,.78),rgba(21,6,9,0) 38%),linear-gradient(to top,rgba(21,6,9,.8) calc(var(--sb) + 60px),rgba(21,6,9,.5) calc(var(--sb) + 112px),rgba(21,6,9,.34) calc(var(--sb) + 165px),rgba(21,6,9,0) calc(var(--sb) + 200px));transition:opacity .3s}
 .title>*{position:relative}
-.title .head{font-size:min(17vw,11vh);margin-left:-.03em}
+.title .head{font-size:min(17vw,11vh)}
 .title .pill{display:inline-block;font-size:24px;line-height:1;margin-top:18px}
-.title .row{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:16px}
+.title .row{display:flex;justify-content:space-between;align-items:last baseline;margin-bottom:16px}
 .how{font-size:17px;line-height:1.42;color:var(--muted)}
-.how b{font-weight:400;color:var(--ink)}
-.title .quiet{margin-bottom:-13px;text-align:right}
+.how b{color:var(--ink)}
+.title .quiet{margin:-14px 0}
+.sound{padding-right:0;text-align:right}
 .title .top{animation:sink .5s var(--weight) backwards .1s}
 .title .low{animation:rise .5s var(--weight) backwards .16s}
 @keyframes sink{from{transform:translateY(-46px);opacity:0}}
@@ -130,19 +134,21 @@ button{position:relative;pointer-events:auto;touch-action:manipulation}
 .end>.wall::after{content:'';position:absolute;inset:0;background:linear-gradient(to bottom,rgba(21,6,9,.1),rgba(21,6,9,.62))}
 .end>*{position:relative}
 .end>.wall{position:absolute}
-.end .plate{width:min(148px,20vh);padding:14px 16px;margin-left:-2px}
+.end .plate{width:min(148px,20vh);padding:14px 16px}
 .score{display:flex;align-items:baseline;margin-top:auto}
-.score .cm{position:static;font-size:26px;margin-left:10px}
+.score .cm{font-size:26px;margin-left:10px}
 .end .rank{margin-top:14px;height:30px;font-size:24px;line-height:1;color:var(--muted)}
 .end .rank .pill{display:inline-block}
-.verdict{display:flex;align-items:center;height:74px;margin-top:auto;color:var(--ink);font-size:25px;line-height:1.08;letter-spacing:-.02em;text-wrap:balance}
+/* Both blocks take their size from the longest row in copy.ts, in em, so on a narrow phone the words get smaller and never wrap. `node scripts/lab/lines.mjs` checks. */
+.verdict{--fit:calc((100vw - 116px)/10);display:flex;align-items:center;height:74px;margin-top:auto;color:var(--ink);font-size:min(25px,var(--fit));line-height:1.08;letter-spacing:-.02em;white-space:pre}
 .verdict .spot{flex:none;width:76px;height:70px;margin-left:-8px}
-.stat{margin-top:auto;font-size:min(7.6vw,3.9vh);line-height:1.05;text-wrap:balance}
-.stat .pill{padding:calc(.13em - var(--over,0em)) .16em 0;margin-left:-.02em;margin-right:.06em}
+.stat{margin-top:auto;font-size:min(calc((100vw - 49px)/12.3),3.9vh)}
+/* All capitals, so it is centred on the capitals. */
+.stat .pill{display:inline-block;line-height:.88;padding:.207em .16em 0;margin-bottom:.16em}
 .end .go{margin-top:auto}
 .end .pair{display:flex;justify-content:space-between;align-items:center;margin-top:12px}
 .end .share{color:var(--ink);font-size:20px;height:52px;width:calc(50% - 6px);text-align:center;border-radius:6px;box-shadow:inset 0 0 0 1px var(--hair)}
 .end .verdict p,.end .stat,.end .rank{animation:rise .4s var(--weight) backwards .34s}
 .end .stat{animation-delay:.42s}
-@media (max-height:600px){.go{height:60px}.end .plate{padding:10px 12px}.end .rank{margin-top:10px;height:26px;font-size:21px}.end .verdict{height:66px;font-size:22px}}
+@media (max-height:600px){.go{height:60px}.end .plate{padding:10px 12px}.end .rank{margin-top:10px;height:26px;font-size:21px}.end .verdict{height:66px;font-size:min(22px,var(--fit))}}
 @media (prefers-reduced-motion:reduce){.hud *,.cover,.cover *{animation:none!important;transition:none!important}}

@@ -12,7 +12,7 @@ const make: Record<string, (i: number) => Step> = {
 };
 const sim = new StackSim(R, 7, JSON.parse(phys)), log: string[] = [];
 for (let i = 0; i < 50; i++) {
-  let g = 0; while (!sim.canDrop && !sim.over && g++ < 500) sim.step();
+  let g = 0; while (!(sim.canDrop && sim.settled) && !sim.over && g++ < 500) sim.step();
   if (!sim.held) break;
   let [kind, x, pose] = make[name]!(i);
   if (kind === swap[0]) { kind = swap[1] as never; pose = Number(swap[2] ?? 0); }

@@ -17,8 +17,13 @@ export class Sculpt {
     const out = this.v(this.nor, a).add(this.v(this.nor, b)).add(this.v(this.nor, c));
     this.idx.push(a, ...(n.dot(out) >= 0 ? [b, c] : [c, b]));
   }
-  /** Joins two rows of vertices. Each quad is cut along its shorter diagonal. */
+  /** Joins two rows of vertices. Each quad is cut along its shorter diagonal. The first row may be twice as fine as the second. */
   bridge(a: number[], b: number[], closed = false): void {
+    if (a.length > b.length) {
+      const n = b.length, at = (k: number): number => a[k % a.length]!;
+      for (let i = 0; i < (closed ? n : n - 1); i++) { const p = b[i]!, q = b[(i + 1) % n]!; this.tri(at(i * 2), at(i * 2 + 1), p); this.tri(at(i * 2 + 1), at(i * 2 + 2), q); this.tri(at(i * 2 + 1), q, p); }
+      return;
+    }
     for (let i = 0; i < a.length - (closed ? 0 : 1); i++) {
       const j = (i + 1) % a.length, [p, q, r, s] = [a[i]!, a[j]!, b[j]!, b[i]!];
       if (this.v(this.pos, p).distanceTo(this.v(this.pos, r)) <= this.v(this.pos, q).distanceTo(this.v(this.pos, s))) { this.tri(p, q, r); this.tri(p, r, s); } else { this.tri(p, q, s); this.tri(q, r, s); }

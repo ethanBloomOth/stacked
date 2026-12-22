@@ -1,0 +1,53 @@
+// Reads every line of copy back off the screen, in its real place, on every width of phone, and names any row that breaks
+// where nobody broke it or runs past its margin. usage: lines.mjs [engine]   Needs a VITE_LAB build at $URL.
+import * as copy from '../../src/ui/copy.ts';
+import { hang } from '../../src/ui/type.ts';
+import { DEVICES, open } from './browser.mjs';
+const engine = process.argv[2] ?? 'chromium', SIZES = [[320, 568], [320, 693], [344, 882], [360, 640], [360, 780], [375, 667], [393, 852], [412, 915], [430, 932], [480, 640]];
+const flat = (x) => (typeof x === 'string' ? [x] : Array.isArray(x) ? x.flatMap(flat) : []);
+const speech = flat([copy.PERCH, copy.OPEN, copy.STREAK, copy.HERO, copy.RECORD, copy.NERVOUS, copy.CRITICAL, copy.STRIKE, copy.MILESTONE]), verdicts = flat([copy.END.low, copy.END.mid, copy.END.high, copy.END.record]);
+const boot = [...copy.LOADING_LINES, copy.FAILED].map((l) => [l, hang(l)]);
+let bad = 0;
+for (const [width, height] of SIZES) {
+  DEVICES.any = { viewport: { width, height }, deviceScaleFactor: 2 };
+  const { browser, page, errors } = await open({ device: 'any', engine });
+  const r = await page.evaluate(async ({ speech, verdicts, boot, how }) => {
+    const s = window.__stacked, out = [], slack = {}, edge = innerWidth - 24;
+    /** The rows a reader sees, letter by letter. */
+    const rows = (el) => {
+      const seen = [], range = document.createRange(), walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let n; (n = walk.nextNode());) for (let i = 0; i < n.data.length; i++) {
+        if (!n.data[i].trim()) { if (seen.length) seen.at(-1).text += ' '; continue; }
+        range.setStart(n, i); range.setEnd(n, i + 1);
+        const b = range.getBoundingClientRect(), y = b.top + b.height / 2, row = seen.at(-1);
+        if (row && Math.abs(row.y - y) < b.height * 0.4) { row.text += n.data[i]; row.right = b.right; } else seen.push({ y, text: n.data[i], right: b.right });
+      }
+      return seen.map((x) => ({ text: x.text.trim(), right: x.right }));
+    };
+    const check = (where, el, want, limit) => {
+      const got = rows(el), right = Math.max(...got.map((x) => x.right));
+      slack[where] = Math.min(slack[where] ?? 1e3, limit - right);
+      if (got.map((x) => x.text).join('\n') !== want || right > limit + 0.5) out.push(`${where}: ${got.map((x) => x.text).join(' / ')}${right > limit + 0.5 ? `  (${(right - limit).toFixed(1)} px over)` : ''}`);
+    };
+    document.getAnimations().forEach((a) => a.cancel());
+    check('title', document.querySelector('.title .head'), 'How high\ncan you\nget?', edge);
+    document.querySelectorAll('.how p').forEach((p, i) => check('how', p, how[i].join(' '), document.querySelector('.title .sound').getBoundingClientRect().left - 8));
+    for (const l of speech) { s.pip.say(l, 9000); const card = document.querySelector('.say'); for (const a of card.getAnimations()) a.cancel(); check('speech', card, l, card.getBoundingClientRect().right - 12); }
+    const page = new DOMParser().parseFromString(await (await fetch('/')).text(), 'text/html'), b = document.importNode(page.getElementById('boot'), true);
+    document.body.append(b);
+    for (const [want, html] of boot) { b.querySelector('#boot-line').innerHTML = html; check('loading', b.querySelector('#boot-line'), want, edge); }
+    b.remove();
+    s.screens.end({ cm: 105, best: 210, record: false, pieces: 9, reason: 'strikes' }, false);
+    document.getAnimations().forEach((a) => a.cancel());
+    check('stat', document.querySelector('.stat'), '3 in 5\nAustralian women use\nmakeshift solutions.', edge);
+    const p = document.querySelector('.verdict p');
+    for (const l of verdicts) { p.textContent = l; check('verdict', p, l, edge); }
+    return { out, slack, px: getComputedStyle(p).fontSize };
+  }, { speech, verdicts, boot, how: copy.HOW });
+  bad += r.out.length + errors.length;
+  console.log(`${engine} ${width}x${height}  verdict ${r.px}  room left: ${Object.entries(r.slack).map(([k, v]) => `${k} ${v.toFixed(1)}`).join(', ')}`);
+  for (const l of [...r.out, ...errors]) console.log('  BREAKS', l);
+  await browser.close();
+}
+console.log(bad ? `${bad} wrong` : `${engine}: every line breaks where it is written`);
+process.exit(bad ? 1 : 0);

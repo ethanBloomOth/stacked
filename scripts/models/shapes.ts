@@ -97,9 +97,15 @@ export function rounded(points: [number, number, number][]): V2[] {
     const from = Math.atan2(z + u[1] * run - c[1], x + u[0] * run - c[0]);
     let to = Math.atan2(z + v[1] * run - c[1], x + v[0] * run - c[0]);
     if (to - from > Math.PI) to -= Math.PI * 2; else if (from - to > Math.PI) to += Math.PI * 2;
-    for (let k = 0; k <= 12; k++) { const t = lerp(from, to, k / 12); out.push([c[0] + Math.cos(t) * r, c[1] + Math.sin(t) * r]); }
+    for (let k = 0; k <= 24; k++) { const t = lerp(from, to, k / 24); out.push([c[0] + Math.cos(t) * r, c[1] + Math.sin(t) * r]); }
   });
   return out;
+}
+/** An open curve with its last hard bends relaxed. The ends stay where they are. */
+export function relaxed(line: V2[], passes: number): V2[] {
+  const pts = spread(line, 241, 0);
+  for (let k = 0; k < passes; k++) { const q = pts.map((p) => [...p] as V2); for (let i = 1; i < 240; i++) for (const j of [0, 1] as const) pts[i]![j] = (q[i - 1]![j] + 2 * q[i]![j] + q[i + 1]![j]) / 4; }
+  return pts;
 }
 /** Points along an open polyline, evenly spaced but gathered where it bends. */
 export function spread(line: V2[], count: number, gather = 1.6): V2[] {
