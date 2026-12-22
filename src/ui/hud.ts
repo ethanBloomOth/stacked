@@ -18,7 +18,7 @@ export class Hud {
   /** Pictures of the pieces, supplied by the renderer. Until they exist the card stays empty. */
   thumbs: ((kind: Kind, pose: number) => string) | null = null;
   /** Whoever does the talking. */
-  voice: { say(line: string, ms?: number, wait?: number): void; seat(on: boolean): void; ledge: number; roof: number; bump: ((px: number) => void) | null } | null = null;
+  voice: { say(line: string, ms?: number, wait?: number): void; thud(): void; seat(on: boolean): void; ledge: number; roof: number; bump: ((px: number) => void) | null } | null = null;
   /** The lowest line of the readout, CSS px from the top, with the number at its biggest. Whatever is in the hand belongs below it. */
   foot = 0;
 
@@ -93,7 +93,9 @@ export class Hud {
     this.hung = widest(this.digits.value) * this.size * this.scaleTo + 9 + MARGIN + 44 > this.W - CARD ? 1 : 0; this.clear = this.hung ? performance.now() + 1000 : 0;
     play(this.plus, [{ opacity: 0, transform: 'translateY(14px) scale(.6)' }, { opacity: 1, transform: 'translateY(-1px) scale(1.12)', offset: 0.16 }, { opacity: 1, transform: 'none', offset: 0.26 }, { opacity: 1, transform: 'none', offset: 0.7 }, { opacity: 0, transform: 'translate(-26px,0) scale(.7)' }], 1100, 'linear');
   }
+  /** The next one comes out as the last one lands, and she is right underneath. */
   next(kind: Kind, pose: number): void {
+    this.voice?.thud();
     const src = this.thumbs?.(kind, pose);
     if (!src) return;
     const out = this.shown, inn = this.spare;

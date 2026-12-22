@@ -62,6 +62,17 @@ export const CRITICAL = [
   'Hold me.',
   'Everyone back\naway slowly.',
 ];
+/** From behind her ledge, when it has been going to fall for a while and has not. */
+export const HIDING = [
+  'Is it over?',
+  'I live\nhere now.',
+  'Still up.\nDon’t ask how.',
+  'Tell me\nwhen.',
+  'Who keeps\nadding to it?',
+  'Bold of you\nto carry on.',
+  'Physics is\non a break.',
+  'Nobody tell\nthe floor.',
+];
 export const STRIKE = [
   ['That’s one.', 'One down.\nLiterally.', 'Five second\nrule.', 'The floor\nhas one now.'],
   ['That’s two.\nBe so careful.', 'Two.\nEarrings off.', 'Two gone.\nLast one, diva.'],
