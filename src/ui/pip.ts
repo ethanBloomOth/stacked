@@ -81,7 +81,7 @@ export class Pip {
     this.W = innerWidth; this.H = innerHeight;
     this.safe = parseFloat(getComputedStyle(this.el).paddingBottom) || 0;
     this.native = 300 / ratio;                                               // drawn at 1:1 and only ever scaled down from there
-    this.size = Math.min(this.native / PEAK, 94);
+    this.size = Math.min(this.native / PEAK, 94, this.W * 0.22);             // no bigger beside a small screen than beside a large one
     this.unit = this.size / 83;
     this.img.style.width = this.img.style.height = `${this.native}px`;
     this.air.width = this.air.height = AIR * crisp; this.air.style.width = this.air.style.height = `${AIR}px`;
@@ -124,7 +124,8 @@ export class Pip {
     if (!this.on) return;
     // She rides the machine down the screen. As it sinks out of sight the little view of the base opens, and she hops up onto its frame.
     this.ledge = ledge;
-    if (ledge) { x = 14 + 88 / 2; y = this.H - this.safe - 96 - 112; }
+    // On its right-hand half: the ruler's figures run down the left.
+    if (ledge) { x = 14 + 58; y = this.H - this.safe - 96 - 112; }
     if (this.ax < 0) { this.x = x; this.y = y; this.leap(this.hx < 0 ? x : this.hx, this.hy, x, y); }
     else if (Math.hypot(x - this.ax, y - this.ay) > 60) this.leap(this.x, this.y, x, y);
     this.ax = x; this.ay = y;

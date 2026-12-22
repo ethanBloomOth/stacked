@@ -53,7 +53,7 @@ export class Screens {
     this.wire(el, muted, this.onAgain);
 
     const digits = new Digits(), score = el.querySelector<HTMLElement>('.score')!, spot = el.querySelector<HTMLElement>('.spot')!;
-    const { width } = lay(r.cm), size = Math.min((innerWidth - 48 - 46) / width, (innerHeight * (innerHeight < 600 ? 0.195 : 0.232)) / CAP);
+    const { width } = lay(r.cm), size = Math.min((innerWidth - 48 - 46) / width, (innerHeight * (innerHeight < 500 ? 0.17 : innerHeight < 600 ? 0.195 : 0.232)) / CAP);
     score.prepend(digits.el);
     digits.el.style.fontSize = `${size}px`; digits.el.style.width = `${width * size}px`;
     const box = spot.getBoundingClientRect(), wall = el.getBoundingClientRect().top;
