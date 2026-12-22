@@ -9,7 +9,7 @@ import type { Loader, Task } from './boot/loader';
 import { Stage } from './render/stage';
 import { PERCH, Rig } from './render/camera';
 import { Products } from './render/products';
-import { Room } from './render/room';
+import { Room, type Photo } from './render/room';
 import { Fx, HOP, Weight, falling, hoist, sure, tidy } from './render/fx';
 import { Inset } from './render/inset';
 import { Sound } from './audio/engine';
@@ -33,7 +33,7 @@ const HUSH = 0.1;                     // and then it falls this long in silence,
 const buzz = (p: number | number[]): void => { try { navigator.vibrate?.(p); } catch { /* not on this phone */ } };
 
 /** Everything is off the network by now. `work` is the last of the bar, and it moves only when a step of this is really over. */
-export async function start(loader: Loader, work: Task): Promise<void> {
+export async function start(loader: Loader, work: Task, wall: Photo): Promise<void> {
   const app = document.getElementById('app')!;
   let sofar = 0, seen = 0;
   /** `share` is how much of the whole that step took, in hundredths, timed on a slowed-down Android. After every one the page may breathe, and a slow phone is made to: the bar is never more than one step behind. */
@@ -47,7 +47,7 @@ export async function start(loader: Loader, work: Task): Promise<void> {
   const audio = new Sound(); await did(5);
   const [products, room] = await Promise.all([
     Products.prepare(loader)().then((p) => did(1).then(() => p)),
-    Room.prepare(loader)().then((r) => did(8).then(() => r)),
+    Room.prepare(wall).then((r) => did(8).then(() => r)),
     loader.fetch(engine.url, loader.task(0)).then((b) => instantiateRapier(b)).then(() => did(3)),
   ]);
   const jobs = audio.jobs();

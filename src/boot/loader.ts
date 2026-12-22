@@ -6,13 +6,14 @@ interface Early { stop: AbortController; res: Promise<Response> }
 interface File { task: Task; body: Promise<ArrayBuffer> }
 
 const SILENCE = 8;                    // seconds with not one byte from anywhere before every open download is given up on and asked for again
+const AGAIN = 5;                      // and the second time, when it is clear what this is
 const TRIES = 3;                      // a silence uses up two of them: she has already sat through eight seconds of it
 
 export class Loader {
   private tasks = new Set<Task>();
   private files = new Map<string, File>();
   private live = new Set<AbortController>();
-  private shown = 0; private quiet = 0; private clock = 0;
+  private shown = 0; private quiet = 0; private patience = SILENCE; private clock = 0;
   constructor(private onProgress: (fraction: number) => void) {}
 
   /** `bytes` is its weight on the bar, in bytes as they travel. */
@@ -39,6 +40,8 @@ export class Loader {
     body.catch(() => { this.files.delete(url); this.tasks.delete(task); });
     return body;
   }
+  /** The game goes on without this one. It may still arrive, but nobody is waiting for it, so it is off the bar. */
+  spare(url: string): void { const f = this.files.get(url); if (f) this.tasks.delete(f.task); }
   /** The same for a part of the game that has a task of its own. If the file was begun before, its bytes are on the bar already and `t` weighs nothing. */
   fetch(url: string, t: Task): Promise<ArrayBuffer> {
     const had = this.files.get(url);
@@ -60,7 +63,7 @@ export class Loader {
         let got = 0;
         for (;;) {
           const { done, value } = await reader.read();
-          this.quiet = 0;
+          this.quiet = 0; this.patience = SILENCE;
           if (done) break;
           chunks.push(value); got += value.length;
           this.advance(t, (t.bytes * got) / size);
@@ -77,6 +80,6 @@ export class Loader {
   private watch(stop: AbortController): void {
     if (!this.live.size) this.quiet = 0;
     this.live.add(stop);
-    this.clock ||= window.setInterval(() => { if (++this.quiet >= SILENCE) { this.quiet = 0; for (const s of this.live) s.abort(); } }, 1000);
+    this.clock ||= window.setInterval(() => { if (++this.quiet >= this.patience) { this.quiet = 0; this.patience = AGAIN; for (const s of this.live) s.abort(); } }, 1000);
   }
 }

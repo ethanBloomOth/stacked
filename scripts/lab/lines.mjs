@@ -10,7 +10,7 @@ import { DEVICES, open } from './browser.mjs';
 const engine = process.argv[2] ?? 'chromium', SIZES = [[320, 454, 2], [360, 560, 2], [375, 549, 2], [390, 600, 3], [360, 616, 2], [375, 628, 3], [390, 664, 3], [320, 568, 2], [320, 693, 3], [344, 882, 2.625], [360, 640, 3], [360, 780, 3], [375, 667, 2], [393, 852, 3], [412, 915, 2.625], [430, 932, 3], [480, 640, 2]];
 const flat = (x) => (typeof x === 'string' ? [x] : Array.isArray(x) ? x.flatMap(flat) : []);
 const perch = copy.PERCH, speech = flat([copy.OPEN, copy.STREAK, copy.HERO, copy.RECORD, copy.NERVOUS, copy.CRITICAL, copy.HIDING, copy.STRIKE, copy.MILESTONE]), verdicts = flat([copy.END.low, copy.END.mid, copy.END.high, copy.END.record]);
-const boot = copy.LOADING_LINES.map((l) => [l, hang(l)]);
+const boot = [...copy.LOADING_LINES, ...copy.NO_SIGNAL].map((l) => [l, hang(l)]);
 let bad = 0;
 for (const [width, height, deviceScaleFactor] of SIZES) {
   DEVICES.any = { viewport: { width, height }, deviceScaleFactor };

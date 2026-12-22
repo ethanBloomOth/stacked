@@ -10,6 +10,8 @@ export const LOADING_LINES = [
   'Lining up\nthe liners.',
   'Two seconds.\nRude.',
 ];
+/** While the bar stands still because nothing is arriving. */
+export const NO_SIGNAL = ['Signal’s\ngone.\nTypical.', 'Waving\nthe phone\nabout.', 'One bar.\nOne.'];
 export const GATE = { head: 'Get your\nphone out,\ndiva.', line: 'Cute desk.\nWrong screen.' };
 export const START = { head: 'How high\ncan you\nget?', go: 'Stack it' };
 export const HOW: ReadonlyArray<readonly [string, string]> = [['Drag', 'to line it up.'], ['Double tap', 'to turn it.'], ['Let go', 'to drop it.']];
