@@ -140,8 +140,8 @@ export class Fx {
     this.until = Math.max(this.until, born + life); this.buffer.needsUpdate = true;
   }
   private ring(p: Piece, grow: number, life: number, delay: number, power: number): void {
-    const f = foot(p), sheet = p.kind !== 'tampon', tilt = 2 * Math.atan2(p.rot.z, p.rot.w), seam = sheet && !p.pose ? DIM[p.kind as 'pad' | 'liner'].rise * CM : 0;      // both ends curve down, and that is where it shows
-    this.put(RING, LIME, p.pos.x, p.pos.y + f.lo - seam, 0, f.hx, f.hz, sheet ? tilt : 0, life, grow, delay, 0, 1, power, sheet ? 0 : 1);
+    const f = foot(p), sheet = p.kind !== 'tampon', tilt = 2 * Math.atan2(p.rot.z, p.rot.w), seam = sheet && !p.pose ? DIM[p.kind as 'pad' | 'liner'].rise * CM : 0;      // both ends curve down, and that is where it shows. Never under the machine's top
+    this.put(RING, LIME, p.pos.x, Math.max(0, p.pos.y + f.lo - seam), 0, f.hx, f.hz, sheet ? tilt : 0, life, grow, delay, 0, 1, power, sheet ? 0 : 1);
   }
   private spark(tint: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, delay = 0, gravity = 6): void { this.put(SPARK, tint, x, y, z, vx, vy, vz, life, size, delay, gravity, 2.2); }
   /** One ribbon climbing around a centre line, thinning to nothing at its tail. */
