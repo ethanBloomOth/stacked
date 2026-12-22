@@ -12,7 +12,9 @@ export const PHYS = {
   // rocks as it lands. Much lower and heavy stacks press into each other, because overlap is pushed out at 3 times this a second.
   lengthUnit: 0.2,
   allowedError: 0.0005,              // this and prediction are in world units, whatever lengthUnit is
-  prediction: 0.005,
+  // How near counts as touching. Never less than the 0.05 of lengthUnit above. The engine goes by the gap it last measured, so at half that, an end
+  // of a pad measured 0.65 mm up came down to rest with nothing holding it, looked level, and threw the next column set down there.
+  prediction: 0.01,
   ccdSubsteps: 2,
   softCcd: 0.12,                     // pads and liners look ahead one tick of fall, so thin wings are met before they are inside anything
   skin: 0,
