@@ -36,8 +36,9 @@ const AIR = 8;                           // CSS px between that crown and the la
 const CHASE = 5.4, LEAD = 2 / CHASE;     // how quickly the view goes after the top, and the seconds that trails a steady fall by. It looks that far ahead of a falling pile, so it goes down level with it
 const CROWN = 0.5;                       // where the top of a fall sits, -1 to 1 up the screen, unless the readout comes down further than that
 const STILL = 0.5, HOLD = 0.15;          // a leaning piece counts as part of the stack once it has moved slower than this, turn and fall together, for this many seconds. A pile that rocks does. A pad on its way over the side is never slower than 0.7
-const FOOT = 0.1, TIP = 0.2;             // how far a standing tampon can lean before its middle is past its foot, in radians, and the seconds of spin that carry it on from where it is now
+const LEANS = 0.1, TIP = 0.2;            // how far a standing tampon can lean before its middle is past its foot, in radians, and the seconds of spin that carry it on from where it is now
 const SPREAD = 7.6, MORE = 1.1;          // world units across when a tower goes over, and how much more for a pile of eighty. As wide as the simulation lets anything fly
+const FOOT = 2;                          // floor to keep in view below the machine's foot. A pile spills out towards the player, and near things are lower on the screen
 const TIGHT = 0.03;                      // how much closer the view comes to a stack that is about to go
 const OPEN = 5.25;                       // world units across at the start of a run: a piece as far out as it goes is still clear of the lean meter
 const EYE = -2.8, CLEAR = 14;            // title: the camera's own height, about knee high, and the least air around the machine in CSS px
@@ -58,7 +59,9 @@ export class Rig {
   private now = pose(); private from = pose(); private live = pose();
   private k = 1; private secs = 1; private t = 0; private seen = 0;
   private top = new Spring(); private wide = new Spring(4.4); private kick = new Spring(); private swell = new Spring(); private sink = new Spring();
-  private crest = 0; private standing = false; private kept: number[] = [];
+  /** In a fall, how high the pile still reaches: its middle and its spread, so one tampon thrown clear of it does not count. It only ever goes down. The light and the sky go by this too. */
+  crest = 0;
+  private standing = false; private kept: number[] = [];
   private tension = 0; private roll = 0; private shake = 0; private shiver = 0;
   private drop = 0;
 
@@ -76,15 +79,16 @@ export class Rig {
     if (shot === 'play') { this.seen = this.drop = this.kept.length = 0; this.top.set(0); this.wide.set(this.spanAt(0)); this.tension = 0; }
     this.shot = shot;
   }
-  /** `top` is what to keep in frame: the stack top in play, the highest thing still in the air in a fall. */
+  /** `top` is the stack top in play. A fall finds its own, see `crest`. */
   update(dt: number, top: number, danger: number, dir: number, pieces?: readonly Piece[]): void {
     const s = this.stage, tall = s.height / s.width, still = this.calm.matches ? 0.06 : 1;
     this.t += dt;
-    if (this.shot === 'title') this.title(tall, still); else if (this.shot === 'play') this.play(dt, top, still, pieces); else this.fall(top, tall, pieces);
+    if (this.shot === 'title') this.title(tall, still); else if (this.shot === 'play') this.play(dt, top, still, pieces); else this.fall(tall, pieces);
 
     this.k = Math.min(1, this.k + dt / this.secs);
     const n = this.now, a = this.from, b = this.live, turn = smooth(this.k), move = still < 1 ? turn : crane(this.k);
-    n.x = a.x + (b.x - a.x) * turn; n.y = this.shot === 'fall' ? this.sink.to(b.y, dt, 4.4, 1) : a.y + (b.y - a.y) * move; n.w = this.shot === 'fall' ? this.wide.to(b.w, dt, 4.2, 1) : a.w + (b.w - a.w) * turn;
+    // A short screen has less below the pile, so there the view has to be down at the floor sooner.
+    n.x = a.x + (b.x - a.x) * turn; n.y = this.shot === 'fall' ? this.sink.to(b.y, dt, 4.4 * Math.max(1, 1.9 / tall), 1) : a.y + (b.y - a.y) * move; n.w = this.shot === 'fall' ? this.wide.to(b.w, dt, 4.2, 1) : a.w + (b.w - a.w) * turn;
     n.yaw = a.yaw + (b.yaw - a.yaw) * turn; n.pitch = a.pitch + (b.pitch - a.pitch) * turn; n.fov = a.fov + (b.fov - a.fov) * turn;
 
     // Real instability tips the frame the way the stack is going and lets it breathe. Past critical it shivers.
@@ -195,19 +199,24 @@ export class Rig {
     const kept = this.kept[p.id] = Math.max(0, Math.min(2 * HOLD, (before ?? 0) + (p.supported && spin + Math.abs(down) < STILL ? dt : -2 * dt)));
     if (before === undefined || down > FALLS) return false;            // on the frame it lands nobody knows yet how it is turning
     if (kept >= HOLD || !p.supported) return kept >= HOLD;
-    if (round && up > 0.9) return Math.abs(2 * (q.w * q.z - q.x * q.y) + p.spin * TIP) < FOOT;
+    if (round && up > 0.9) return Math.abs(2 * (q.w * q.z - q.x * q.y) + p.spin * TIP) < LEANS;
     return (round && !p.pose ? 0 : spin) + 3 * (round ? Math.abs(up) : Math.sqrt(Math.max(0, 1 - up * up))) < 0.6;
   }
   /**
    * Goes down with the pile, from the first instant and at the speed it already had, and opens up at once, to all the room the simulation gives it, until the machine's foot is in
    * view. It never climbs back and never closes in. A pile in the air is judged by its middle and its spread, so one tampon thrown clear of it takes nothing along.
    */
-  private fall(top: number, tall: number, pieces: readonly Piece[] = []): void {
+  private fall(tall: number, pieces: readonly Piece[] = []): void {
     const p = this.live, n = Math.max(1, pieces.length);
-    if (!this.standing) { let m = 0, s = 0; for (const q of pieces) { m += q.pos.y / n; s += (q.pos.y * q.pos.y) / n; } top = Math.min(top, m + 1.6 * Math.sqrt(Math.max(0, s - m * m))); }
+    let top = 0, m = 0, s = 0;
+    for (const q of pieces) { const y = q.pos.y; top = Math.max(top, y); m += y / n; s += (y * y) / n; }
+    if (!this.standing) top = Math.min(top, m + 1.6 * Math.sqrt(Math.max(0, s - m * m)));
     this.crest = Math.min(this.crest, top);
-    const at = Math.min(CROWN, this.under()), hi = 0.7 + Math.max(1.4, this.crest), need = (hi + BASE.height + 0.5) / ((1 + at) / 2);
-    p.w = Math.max(p.w, this.standing ? Math.max(7.2, Math.min(10.5, need / tall)) : SPREAD + MORE * Math.min(1, n / 80));
+    const at = Math.min(CROWN, this.under()), share = (1 + at) / 2;
+    if (!this.standing) p.w = Math.max(p.w, SPREAD + MORE * Math.min(1, n / 80));
+    // It stops at a little over the machine, or on a short screen as much lower as it takes to have the whole heap in the picture.
+    const hi = Math.max(this.standing ? 2.1 : Math.min(2.1, p.w * tall * share - BASE.height - FOOT), 0.7 + this.crest), need = (hi + BASE.height + 0.5) / share;
+    if (this.standing) p.w = Math.max(p.w, 7.2, Math.min(10.5, need / tall));
     p.fov = 26; p.pitch = 0.1; p.yaw = 0.27; p.x = 0;
     p.y = this.crownAt(hi, p, at) + Math.max(0, p.w * tall - need) * 0.4;
   }

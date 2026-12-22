@@ -177,7 +177,10 @@ export function cotton(kind: 'pad' | 'liner', relief: THREE.Texture, print = fal
       .replace('#include <envmap_fragment>', '')
       .replace(/vec3 outgoingLight = [^;]+;/, `
         vec3 bounce = mix(BOUNCE, vec3(1.0), max(vKit.y, smoothstep(0.0, 0.5, reflectedLight.directDiffuse.g)));
-        vec3 outgoingLight = knee((reflectedLight.directDiffuse * mix(1.0, open, 0.6) * (1.0 - under) + ambient(normal) * bounce) * shelter(open)) * mix(vec3(1.0), mix(BARE, BACKED, vKit.w), vKit.y) * mix(vec3(1.0), PRESSED, press * (1.0 - 0.8 * near));`);
+        vec3 outgoingLight = knee((reflectedLight.directDiffuse * mix(1.0, open, 0.6) * (1.0 - under) + ambient(normal) * bounce) * shelter(open)) * mix(vec3(1.0), mix(BARE, BACKED, vKit.w), vKit.y) * mix(vec3(1.0), PRESSED, press * (1.0 - 0.8 * near));
+        // The back of a sheet is one flat film. What there is to see on it is the strip of peel-off paper down the middle, and the film falling away round the core.
+        float back = vKit.y * step(dot(normal, cross(vZ, vX)), 0.0), strip = max((abs(vAlong) - 0.76) * 1.15, abs(vAcross) - 0.15), edge = fwidth(strip) * 0.7 + 0.003;
+        outgoingLight *= 1.0 - back * (0.30 * (1.0 - smoothstep(edge, edge + 0.010, abs(strip))) + 0.26 * smoothstep(0.0, 0.26, strip));`);
     if (print) s.fragmentShader = s.fragmentShader.replace('#include <colorspace_fragment>', PRINT);
   };
   m.customProgramCacheKey = () => (print ? 'cotton-print' : 'cotton');
