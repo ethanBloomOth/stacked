@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { BASE, RULES } from '../sim/params';
-import { FRONT } from './fx';
+import { FRONT, HOIST } from './fx';
 import { letGo } from './room/shared';
 import type { Stage } from './stage';
 
@@ -27,7 +27,7 @@ const smooth = (k: number): number => k * k * (3 - 2 * k);
 /** In and out with a small crouch before the move and a small overshoot after it. */
 const crane = (k: number): number => { const c = 0.95; return k < 0.5 ? ((2 * k) ** 2 * ((c + 1) * 2 * k - c)) / 2 : ((2 * k - 2) ** 2 * ((c + 1) * (2 * k - 2) + c) + 2) / 2; };
 
-const HEAD = RULES.hover + 0.95 + 0.1 + 0.25;   // stack top to the crown of the tallest thing that can be held: a standing tampon, which is drawn a quarter of a unit up
+const HEAD = RULES.hover + 0.95 + 0.1 + HOIST;   // stack top to the crown of the tallest thing that can be held: a standing tampon
 const AIR = 8;                           // CSS px between that crown and the last line of the height readout
 const CROWN = 0.5;                       // where the top of a fall sits, -1 to 1 up the screen
 const BEAT = 0.34;                       // seconds the frame holds still before the camera goes down with a collapse

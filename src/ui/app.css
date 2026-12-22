@@ -86,7 +86,8 @@ button{position:relative;pointer-events:auto;touch-action:manipulation}
 .off .lean,.off .ruler,.off .best,.off .inset,.off .edge{opacity:0!important}
 
 /* ---- Pip ---- */
-.stagepip{position:absolute;inset:0;padding-bottom:var(--sb);pointer-events:none;z-index:5;transition:opacity .15s}
+/* In front of the loading screen as well, so she is solid from the frame she takes over from the one on the bar. */
+.stagepip{position:absolute;inset:0;padding-bottom:var(--sb);pointer-events:none;z-index:7}
 .stagepip.off{opacity:0}
 .stagepip img{position:absolute;left:0;top:0;transform-origin:54% 85%;will-change:transform}
 .stagepip canvas{position:absolute;left:0;top:0;will-change:transform}
@@ -120,8 +121,9 @@ button{position:relative;pointer-events:auto;touch-action:manipulation}
 .how b{color:var(--ink)}
 .title .quiet{margin:-14px 0}
 .sound{padding-right:0;text-align:right}
-.title .top{animation:sink .5s var(--weight) backwards .1s}
-.title .low{animation:rise .5s var(--weight) backwards .16s}
+/* Not before the loading screen is out of the way, which takes .3s: nothing crosses the lockup, and no words cross other words. */
+.title .top{animation:sink .5s var(--weight) backwards .3s}
+.title .low{animation:rise .5s var(--weight) backwards .3s}
 @keyframes sink{from{transform:translateY(-46px);opacity:0}}
 @keyframes rise{from{transform:translateY(60px);opacity:0}}
 .title.gone::before{opacity:0}

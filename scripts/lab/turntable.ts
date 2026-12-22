@@ -14,7 +14,7 @@ renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
 document.body.append(renderer.domElement);
 await instantiateRapier(await (await fetch(chooseEngine().url)).arrayBuffer());
 const products = await Products.prepare(new Loader(() => {}))();
-products.dress(buildEnvironment(renderer)); products.shoot(renderer);
+products.dress(buildEnvironment(renderer)); void products.shoot(renderer, () => Promise.resolve());
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(20, 1, 0.5, 60), key = new THREE.DirectionalLight(0xffffff, 2.6), rim = new THREE.DirectionalLight(0xc0ff71, 1.3);
 const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.ShadowMaterial({ opacity: 0.35 }));
 floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;

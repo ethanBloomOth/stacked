@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import type { Loader } from '../boot/loader';
-import type { Kind } from '../sim/pieces';
+import type { Kind, Quat } from '../sim/pieces';
 import type { Held, Piece } from '../sim/world';
 import { GHOST_COPIES, cotton, outlineMaterial, pearl, shadowOf, uTime } from './products/materials';
 import { readModels } from './products/model';
 import { CORD, Soft, feel, turnOf } from './products/soft';
 import { drawThumbs } from './products/thumbs';
+import { hoist } from './fx';
 import modelUrl from '../assets/products.glb?url';
 import modelBytes from '../assets/products.glb?bytes';
 import reliefAvif from '../assets/cotton.avif';
@@ -13,11 +14,9 @@ import reliefWebp from '../assets/cotton.webp';
 import reliefBytes from '../assets/cotton.avif?bytes';
 
 const KINDS: Kind[] = ['pad', 'tampon', 'liner'];
-const MAX = 90;
+const MAX = 400;                      // of each kind. More than anyone will ever stand up, so no piece can go missing
 /** How far the piece in the hand is tipped towards the player, in radians. Seen edge-on a liner is a white sliver; the outline below shows the true pose. */
 const LEAN: Record<Kind, number> = { pad: 0.36, tampon: 0, liner: 0.5 };
-/** An upright tampon is held this much higher than it hangs in the simulation, or its plunger would hide inside its own landing outline. */
-const HOIST = 0.25;
 interface Batch { mesh: THREE.InstancedMesh; lanes: THREE.InstancedBufferAttribute[] }
 /** What the shaders read for each piece: the attribute's name and how many numbers it holds. */
 const SHEET_LANES: Array<[string, number]> = [['aSoft', 4], ['aLimp', 4], ['aBack', 2], ['aOver', 3]], CORD_LANES: Array<[string, number]> = [['aLay', 16]];
@@ -35,6 +34,7 @@ export class Products {
   private hand: Record<Kind, Soft> = { pad: new Soft('pad'), tampon: new Soft('tampon'), liner: new Soft('liner') };
   private holding: Held | null = null; private age = 0; private tilt = 0; private at = new THREE.Vector3();
   private turn = 0; private dt = 0;
+  private pieces: Piece[] = []; private solid = { id: -1, kind: 'tampon' as Kind, pos: this.at, rot: { x: 0, y: 0, z: 0, w: 1 } as Quat, lost: false };      // the held tampon, as its string sees it
   private thumbs = new Map<string, string>();
   private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private q2 = new THREE.Quaternion(); private p = new THREE.Vector3(); private s = new THREE.Vector3();
   private X = new THREE.Vector3(1, 0, 0); private Z = new THREE.Vector3(0, 0, 1);
@@ -75,7 +75,7 @@ export class Products {
   /** `alpha` blends the last two physics ticks. Returns true if anything on screen moved. */
   sync(pieces: Piece[], alpha: number, dt: number): boolean {
     this.dt = dt; uTime.value = (uTime.value + dt) % 1000;
-    this.look(pieces);
+    this.pieces = pieces; this.look(pieces);
     let moved = false;
     for (const p of pieces) {
       let i = this.slot.get(p.id), s = this.softs.get(p.id);
@@ -121,10 +121,12 @@ export class Products {
    */
   setHeld(h: Held | null, x: number, bob: number, tilt: number): void {
     if (!h || this.used[h.kind] >= MAX) { this.holding = null; return; }
-    const s = this.hand[h.kind], y = h.y + bob + (h.kind === 'tampon' && h.pose === 1 ? HOIST : 0), dt = this.dt;
+    const s = this.hand[h.kind], y = h.y + bob + hoist(h), dt = this.dt;
     if (this.holding !== h) { this.holding = h; this.age = 0; s.take(new Soft(h.kind)); s.phase = turnOf(uTime.value * 7); this.at.y = y + 0.3; }
     this.age += dt; this.tilt = tilt;
     this.at.set(x, this.at.y + (y - this.at.y) * (1 - Math.exp(-dt * 20)), 0);
+    // A quick tap falls most of the way in the hand, so the string has to feel for the pile there too.
+    if (h.kind === 'tampon') { if (this.at.y - h.ghostY < 0.8) { this.solid.rot = h.rot; feel(s, this.solid, this.pieces, this.softs); } else s.hang(); }
     s.step(x, this.at.y, dt);
     s.flutter = Math.max(s.flutter, 0.0025);
     this.q.set(h.rot.x, h.rot.y, h.rot.z, h.rot.w).premultiply(this.q2.setFromAxisAngle(this.X, LEAN[h.kind])).premultiply(this.q2.setFromAxisAngle(this.Z, tilt));
@@ -144,7 +146,7 @@ export class Products {
   /** The piece that landed squashes; whatever is under it bulges at the sides, less the further down it is. */
   impact(p: Piece, strength: number): void {
     const s = this.softs.get(p.id);
-    if (s) { s.squash.v += 14 * strength; s.flutter = Math.max(s.flutter, 0.02 * strength); }
+    if (s) { s.squash.v += 14 * strength; s.flutter = Math.max(s.flutter, 0.012 * strength); }
     if (s && p.kind === 'tampon') s.sway[0].v += 2.6 * strength * (p.id & 1 ? 1 : -1);      // the string whips
     for (const [id, o] of this.softs) {
       const q = this.places.get(id);
@@ -156,10 +158,10 @@ export class Products {
   /** The room's reflections, for the plastic. */
   dress(env: THREE.Texture | null): void { this.plastic.envMap = env; this.plastic.needsUpdate = true; }
   /** Draws the next-piece pictures. Call once while loading, after `dress`. */
-  shoot(renderer: THREE.WebGLRenderer): void {
+  async shoot(renderer: THREE.WebGLRenderer, rest: () => Promise<void>): Promise<void> {
     const ink = { pad: cotton('pad', this.relief, true), tampon: pearl(true), liner: cotton('liner', this.relief, true) };
     ink.tampon.envMap = this.plastic.envMap;
-    this.thumbs = drawThumbs(renderer, (k, q, standing) => {
+    this.thumbs = await drawThumbs(renderer, rest, (k, q, standing) => {
       const mesh = new THREE.InstancedMesh(this.shapes[k], ink[k], 1), s = new Soft(k);
       if (standing) { s.drop.x = -CORD.r; s.trail[1]!.x = 8; }
       this.q.copy(q); this.p.set(0, 0, 0); this.write(k, 0, s);

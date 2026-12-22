@@ -140,8 +140,8 @@ export class Fx {
     this.until = Math.max(this.until, born + life); this.buffer.needsUpdate = true;
   }
   private ring(p: Piece, grow: number, life: number, delay: number, power: number): void {
-    const f = foot(p), sheet = p.kind !== 'tampon', tilt = 2 * Math.atan2(p.rot.z, p.rot.w), seam = sheet && !p.pose ? DIM[p.kind as 'pad' | 'liner'].rise * CM : 0;      // both ends curve down, and that is where it shows
-    this.put(RING, LIME, p.pos.x, p.pos.y + f.lo - seam, 0, f.hx, f.hz, sheet ? tilt : 0, life, grow, delay, 0, 1, power, sheet ? 0 : 1);
+    const f = foot(p), sheet = p.kind !== 'tampon', tilt = 2 * Math.atan2(p.rot.z, p.rot.w), seam = sheet && !p.pose ? DIM[p.kind as 'pad' | 'liner'].rise * CM : 0;      // both ends curve down, and that is where it shows. Never under the machine's top
+    this.put(RING, LIME, p.pos.x, Math.max(0, p.pos.y + f.lo - seam), 0, f.hx, f.hz, sheet ? tilt : 0, life, grow, delay, 0, 1, power, sheet ? 0 : 1);
   }
   private spark(tint: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, delay = 0, gravity = 6): void { this.put(SPARK, tint, x, y, z, vx, vy, vz, life, size, delay, gravity, 2.2); }
   /** One ribbon climbing around a centre line, thinning to nothing at its tail. */
@@ -194,11 +194,12 @@ export class Fx {
     for (let i = 0; i < 16; i++) this.put(MOTE, LIME, p.pos.x + spread(hero ? 0.2 : 0.95), y + R() * 0.6, spread(0.5), spread(0.25), 1 + R() * 1.6, spread(0.2), 0.8 + R() * 0.8, 0.012 + R() * 0.014, R() * 0.35, -0.2, 1.4, 0.1);
   }
   /** `x` only says which side it went. The mark is made where the player is looking. */
-  strike(x: number): void {
+  strike(x: number, n: number): void {
+    const tone = n < 3 ? WHITE : RED;                    // red is the last warning's alone
     const s = x < 0 ? -1 : 1, top = this.topY, px = s * 1.36, py = top < 2.6 ? 0.3 + top * 0.45 : top - 0.95;
-    this.put(CRACK, RED, px, py + 0.05, 0.4, 0, 0, 0, 0.6, 1.05, 0, 0, 1, 0, s * 0.3);
-    this.put(CRACK, RED, px, py - 0.1, 0.4, 0, 0, 0, 0.42, 0.55, 0.04, 0, 1, 0, s * -0.75);
-    for (let i = 0; i < 46; i++) this.spark(RED, px, py + spread(0.35), 0.3 + spread(0.3), s * (0.6 + R() * R() * 8), -1.4 + R() * 6, spread(1.6), 0.4 + R() * 0.55, 0.0045 + R() * 0.007, R() * 0.04, 11);
+    this.put(CRACK, tone, px, py + 0.05, 0.4, 0, 0, 0, 0.6, 1.05, 0, 0, 1, 0, s * 0.3);
+    this.put(CRACK, tone, px, py - 0.1, 0.4, 0, 0, 0, 0.42, 0.55, 0.04, 0, 1, 0, s * -0.75);
+    for (let i = 0; i < 46; i++) this.spark(tone, px, py + spread(0.35), 0.3 + spread(0.3), s * (0.6 + R() * R() * 8), -1.4 + R() * 6, spread(1.6), 0.4 + R() * 0.55, 0.0045 + R() * 0.007, R() * 0.04, 11);
   }
   /** Over the top of the wall and into the open. */
   milestone(y: number): void {
@@ -263,10 +264,12 @@ export function sure(p: Piece, worst: number, lean: number): boolean {
 export const HOP = 0.085;
 /** How a piece differs from a falling brick, `q` of the way down: it floats, rocks and slides, and is back on the true line as it lands. */
 const FLOAT: Record<Kind, number> = { pad: 0, tampon: -0.05, liner: 0.17 };
+/** An upright tampon is held this much higher than it hangs in the simulation, or its plunger would hide inside its own landing outline. The fall gives it back evenly. */
+export const HOIST = 0.25, hoist = (p: { kind: Kind; pose: number }): number => (p.kind === 'tampon' && p.pose === 1 ? HOIST : 0);
 export const glide = { x: 0, y: 0, turn: 0 };
-export function falling(kind: Kind, q: number): typeof glide {
-  const t = clamp((Math.sqrt(0.021 + Math.max(0, q)) - 0.145) / 0.865, 0, 1), arc = Math.sin((kind === 'liner' ? t ** 1.5 : t) * 3.1416), rock = kind === 'liner' ? Math.sin(t * 6.2832) * arc : 0;   // t: the share of the fall's time that has gone
-  glide.y = FLOAT[kind] * arc; glide.x = rock * 0.08; glide.turn = rock * -0.19;
+export function falling(p: { kind: Kind; pose: number }, q: number): typeof glide {
+  const kind = p.kind, t = clamp((Math.sqrt(0.021 + Math.max(0, q)) - 0.145) / 0.865, 0, 1), arc = Math.sin((kind === 'liner' ? t ** 1.5 : t) * 3.1416), rock = kind === 'liner' ? Math.sin(t * 6.2832) * arc : 0;   // t: the share of the fall's time that has gone
+  glide.y = FLOAT[kind] * arc + hoist(p) * (1 - t); glide.x = rock * 0.08; glide.turn = rock * -0.19;
   return glide;
 }
 /** Squash given to the piece that lands, and to the first soft layer under it. Each layer further down gets less than half of the one above. */
@@ -319,7 +322,7 @@ export class Weight {
       const p = pieces[i]!, s = this.all[i]!, a = p.prevPos, b = p.pos, z = a.z + (b.z - a.z) * alpha;
       let x = a.x + (b.x - a.x) * alpha, y = a.y + (b.y - a.y) * alpha, turn = 0;
       if (p.lost) s.sink = s.v = 0;
-      else if (!p.landed) { const g = falling(p.kind, (s.from - y) / s.far); x += g.x * s.side; y += g.y; turn = g.turn * s.side; }
+      else if (!p.landed) { const g = falling(p, (s.from - y) / s.far); x += g.x * s.side; y += g.y; turn = g.turn * s.side; }
       else {
         const t = s.since; s.since += dt;
         if (p.kind === 'tampon' && t < HOP * 1.6) { const first = t < HOP, k = first ? t / HOP : (t - HOP) / (HOP * 0.6); y += (first ? 0.17 : 0.045) * s.hit * k * (1 - k); }
