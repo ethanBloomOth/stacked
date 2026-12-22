@@ -1,3 +1,5 @@
+import { level } from './type';
+
 // The numerals. Helvetica's figures all share one width, so a count never shifts sideways. Each column is a window
 // holding two figures and rolls by transform, so the number passes through everything on the way and lands with weight.
 const COLUMNS = 5, PITCH = 0.92, STEP = 0.518;                               // em. STEP is the 0.556 advance, tracked in
@@ -7,10 +9,11 @@ const PLACE = [1, 10, 100, 1000, 10000];
 /** Height of a figure, top of ink to baseline, and where that baseline sits in the box. In em. */
 export const CAP = 0.703, BASELINE = 0.721;
 
-export const count = (n: number): number => (n >= 10000 ? 5 : n >= 1000 ? 4 : n >= 100 ? 3 : n >= 10 ? 2 : 1);
-export const widest = (figures: number): number => (figures - 1) * STEP + 0.486;
+const count = (n: number): number => (n >= 10000 ? 5 : n >= 1000 ? 4 : n >= 100 ? 3 : n >= 10 ? 2 : 1);
 /** A 1 is a thin stroke in a wide cell. Without this it drifts away from its neighbours at display size. */
 const kern = (before: number, d: number): number => (before === 1 ? -0.118 : 0) + (d === 1 ? -0.056 : 0);
+/** The widest any number as long as `n` gets, still or turning, em. One that opens with a 1 is a good deal narrower. */
+export const widest = (n: number): number => (count(n) - 1) * STEP + 0.486 - (String(n)[0] === '1' && n > 9 ? 0.184 : 0);
 
 /** Where each figure of `n` sits at rest, in em from the optical left edge. Shared with the share card. */
 export function lay(n: number): { x: number[]; width: number } {
@@ -19,25 +22,12 @@ export function lay(n: number): { x: number[]; width: number } {
   return { x, width: x.at(-1)! + RIGHT[figures.at(-1)!]! };
 }
 
-/**
- * Chrome on a Mac pads the ascent of anything called Helvetica, phones do not. Ask the browser what it really uses and
- * publish the surplus, so numerals and pills sit in the same place everywhere.
- */
-let checked = false;
-function level(): void {
-  if (checked) return;
-  checked = true;
-  const g = document.createElement('canvas').getContext('2d')!;
-  g.font = "400 1000px 'Helvetica Roman'";
-  document.documentElement.style.setProperty('--over', `${(g.measureText('0').fontBoundingBoxAscent / 1000 - 0.718).toFixed(4)}em`);
-}
-
-interface Column { el: HTMLElement; roll: HTMLElement; now: Text; next: Text; a: number; b: number; x: number }
+interface Column { el: HTMLElement; roll: HTMLElement; now: Text; next: Text; a: number; b: number; x: number; home: boolean }
 
 export class Digits {
   readonly el = document.createElement('span');
-  /** Right edge of the ink, em. Eased, so whatever sits beside the number travels with it. */
-  width = 0.486;
+  /** Right edge of the ink as it is this frame, em. */
+  right = 0.486;
   value = 0;
   private v = 0; private speed = 0;
   private cols: Column[] = [];
@@ -49,14 +39,17 @@ export class Digits {
       const el = document.createElement('span'), roll = document.createElement('span'), a = document.createElement('i'), b = document.createElement('i');
       const now = document.createTextNode(''), next = document.createTextNode('');
       a.append(now); b.append(next); roll.append(b, a); el.append(roll); this.el.append(el);
-      this.cols.push({ el, roll, now, next, a: -2, b: -2, x: 0 });
+      this.cols.push({ el, roll, now, next, a: -1, b: -1, x: -LEFT[1]!, home: true });
     }
     this.jump(0);
   }
   /** Count up to `n`. */
-  set(n: number): void { this.value = n; this.el.setAttribute('aria-label', String(n)); }
+  set(n: number): void {
+    if (n !== this.value) for (const col of this.cols) col.home = false;
+    this.value = n; this.el.setAttribute('aria-label', String(n));
+  }
   /** Be `n`, now. */
-  jump(n: number): void { this.set(n); this.v = n; this.speed = 0; this.draw(1e3); }
+  jump(n: number): void { this.set(n); this.v = n; this.speed = 0; this.draw(1e3); this.draw(1e3); }
 
   /** Returns false once everything has come to rest. */
   step(dt: number): boolean {
@@ -74,25 +67,28 @@ export class Digits {
   }
 
   private draw(dt: number): boolean {
-    const v = this.v, to = this.value, n = Math.max(count(to), count(Math.floor(v))), ease = 1 - Math.exp(-dt * 17);
-    let x = 0, before = -1, home = true, moving = false;
+    const v = this.v, to = this.value, n = Math.min(count(to), count(Math.ceil(v - 1e-6))), ease = 1 - Math.exp(-dt * 40);
+    let x = 0, before = -1, moving = false;
     for (let c = COLUMNS - 1; c >= 0; c--) {
-      const col = this.cols[c]!, p = PLACE[c]!, base = Math.floor(v / p + 1e-6);
+      const col = this.cols[c]!, p = PLACE[c]!, base = Math.floor(v / p + 1e-6), open = c < n;
       const turn = Math.max(0, Math.min(1, c ? v - (base + 1) * p + 1 : v - base));   // a column only turns while the one beside it goes 9 to 0
-      const a = base || !c ? base % 10 : -1, b = (base + 1) % 10;
+      const a = open && (base || !c) ? base % 10 : -1, b = open ? (base + 1) % 10 : -1;
       if (a !== col.a) { col.a = a; col.now.data = a < 0 ? '' : String(a); }
-      if (b !== col.b) { col.b = b; col.next.data = String(b); }
-      col.roll.style.transform = `translateY(${(turn * PITCH).toFixed(4)}em)`;
-      if (c >= n) continue;
-      // Kerning belongs to a number that has arrived. While a figure is still turning it keeps its plain tabular cell.
-      const goal = Math.floor(to / p) % 10;
-      home &&= a === goal && turn < 0.3;
-      const d = home ? goal : -1;
-      x = c === n - 1 ? -(d < 0 ? 0.035 : LEFT[d]!) : x + STEP + kern(before, d);
+      if (b !== col.b) { col.b = b; col.next.data = b < 0 ? '' : String(b); }
+      if (!open) { col.x = -LEFT[1]!; continue; }
+      // Kerning belongs to a figure that has arrived, and once it has it stays: the bounce at the end must not undo it.
+      // Until then a slow column is set as the figure it shows, and the units, all blur, keep a plain tabular cell.
+      const goal = Math.floor(to / p);
+      col.home ||= v > goal * p - 0.3;
+      const d = col.home ? goal % 10 : !c ? -1 : a < 0 || (a === 1 && turn > 0) ? b : a, first = c === n - 1;
+      x = first ? -(d < 0 ? 0.035 : LEFT[d]!) : x + STEP + kern(before, d);
       before = d;
       if (Math.abs(x - col.x) > 0.0005) { col.x += (x - col.x) * ease; moving = true; } else col.x = x;
+      // A new leading 1 comes down only as fast as the others make room for it.
+      const room = first && c ? Math.max(0, Math.min(1, (this.cols[c - 1]!.x - col.x - 0.26) / 0.08)) : 1;
+      col.roll.style.transform = `translateY(${((a < 0 ? Math.min(turn, room) : turn + room - 1) * PITCH).toFixed(4)}em)`;
       col.el.style.transform = `translateX(${col.x.toFixed(4)}em)`;
-      if (!c) this.width += (x + (d < 0 ? 0.52 : RIGHT[d]!) - this.width) * ease;
+      if (!c) this.right = col.x + (d < 0 ? 0.523 : RIGHT[d]!);
     }
     return moving;
   }

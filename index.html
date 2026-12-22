@@ -13,16 +13,16 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Stacked">
 <link rel="preload" as="image" type="image/avif" href="/src/assets/wall.avif" fetchpriority="high">
-<link rel="preload" as="font" type="font/woff2" href="/src/assets/helvetica-roman.woff2" crossorigin>
 <link rel="preload" as="image" type="image/svg+xml" href="/src/assets/logo_mascot.svg">
 <link rel="icon" type="image/png" href="/src/assets/pip.png">
 <style>
-@font-face{font-family:'Helvetica Roman';src:url('/src/assets/helvetica-roman.woff2') format('woff2');font-weight:400;font-style:normal;font-display:swap}
-/* Metric-matched stand-in: same advance widths and vertical metrics, so a late font can never move anything. */
+/* The brand face travels inside this file (6 KB), so it cannot arrive late or fail on its own. */
+@font-face{font-family:'Helvetica Roman';src:url('/src/assets/helvetica-roman.woff2?inline') format('woff2');font-weight:400;font-style:normal;font-display:block}
+/* Only for a phone that refuses every web font, such as one in Lockdown Mode. Same widths, same metrics. */
 @font-face{font-family:'Helvetica Roman Fallback';src:local('Helvetica'),local('Arial');font-weight:400;ascent-override:71.8%;descent-override:20.7%;line-gap-override:0%;size-adjust:100%}
 :root{--lime:#C0FF71;--lime-hover:#A6E950;--house:#170709;--canvas:#150609;--card:#221019;--popover:#1C0D14;--cocoa:#381405;--red:#ED3F21;--ink:#FFFFFF;--body:rgba(255,255,255,.82);--muted:rgba(255,255,255,.55);--hair:rgba(255,255,255,.12);
 --st:env(safe-area-inset-top,0px);--sr:env(safe-area-inset-right,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px)}
-*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+*{box-sizing:border-box;margin:0;padding:0;font-weight:400;font-style:normal;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 html,body{height:100%;overflow:hidden;overscroll-behavior:none;background:var(--canvas);color:var(--body);-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body{position:fixed;inset:0;touch-action:none;font:400 16px/1.3 'Helvetica Roman','Helvetica Roman Fallback';font-synthesis:none;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
 button{font:inherit;color:inherit;background:none;border:0;touch-action:manipulation}
@@ -33,15 +33,17 @@ button{font:inherit;color:inherit;background:none;border:0;touch-action:manipula
 .pip{display:block;width:var(--pip,100px);height:var(--pip,100px);transform-origin:50% 85%}
 .pill{background:var(--lime);color:var(--cocoa);padding:calc(.2em - var(--over,0em)) .3em 0;border-radius:.08em;-webkit-box-decoration-break:clone;box-decoration-break:clone}
 .head{color:var(--ink);text-transform:uppercase;letter-spacing:-.025em;line-height:.95}
+.hang{display:block}
 .screen{position:absolute;inset:0;display:none;flex-direction:column}
 #boot{z-index:6;justify-content:space-between;padding:calc(var(--st) + 24px) 24px calc(var(--sb) + 34px)}
 #boot>*{position:relative}
 #boot>.wall,#turn>.wall{position:absolute}
 #boot .plate{width:100%;max-width:min(400px,58vh);padding:26px 28px}
-#boot .line{font-size:min(12.4vw,7.4vh);max-width:7em;text-wrap:balance}
+#boot .line{font-size:min(11vw,6.6vh)}
 /* The count is the bar's own value, read straight off it, so it is as honest as the bar. */
 #boot .track{position:relative;height:5px;margin-top:min(48vw,27vh);background:var(--hair)}
 #boot .track::before{content:attr(aria-valuenow);position:absolute;left:0;bottom:calc(100% + 18px);margin-left:-.036em;color:var(--lime);font-size:min(40vw,22vh);line-height:.72;letter-spacing:-.038em;font-variant-numeric:tabular-nums}
+#boot .track[aria-valuenow^="1"]::before{margin-left:-.101em}
 #boot .fill{height:100%;background:var(--lime);transform:scaleX(0);transform-origin:0 50%}
 #boot .pip{position:absolute;right:-14px;bottom:calc(5px - var(--pip)*.15);transform-origin:54% 85%;animation:wait 2.6s infinite}
 @keyframes wait{0%,34%{transform:rotate(-4deg) scale(.86)}17%{transform:rotate(-4.6deg) scale(.885,.83)}39%{transform:rotate(-5deg) scale(.93,.77);animation-timing-function:ease-out}45%{transform:translateY(-7%) rotate(1deg) scale(.81,.92);animation-timing-function:ease-in}51%{transform:rotate(6deg) scale(.93,.79)}58%,86%{transform:rotate(4deg) scale(.86)}72%{transform:rotate(4.6deg) scale(.885,.83)}90%{transform:rotate(5deg) scale(.93,.77);animation-timing-function:ease-out}95%{transform:translateY(-7%) rotate(0) scale(.81,.92);animation-timing-function:ease-in}100%{transform:rotate(-4deg) scale(.86)}}
@@ -51,13 +53,13 @@ button{font:inherit;color:inherit;background:none;border:0;touch-action:manipula
 #boot.gone .low{transform:translateY(60%);opacity:0;transition:transform .32s cubic-bezier(.6,0,1,.6),opacity .2s .08s}
 #turn{background:var(--canvas)}
 #turn-body{position:absolute;inset:0;display:flex;align-items:center;gap:clamp(8px,5vw,48px);padding:20px calc(var(--sl) + 32px)}
-#turn .head{font-size:min(20vh,10vw);max-width:6.4em}
+#turn .head{font-size:min(20vh,10vw)}
 #turn p{margin-top:16px;font-size:19px;color:var(--body)}
 /* She is standing up perfectly well, on what will be the floor. It is the phone that is lying down. */
 #turn .side{position:absolute;right:14px;top:0;bottom:0;width:0;box-shadow:0 0 0 .5px var(--hair)}
 #turn .side .pip{position:absolute;left:calc(var(--pip)*-.54);top:calc(50% - var(--pip)*.85);transform-origin:54% 85%;animation:wait 2.6s infinite}
 #turn .side>div{position:absolute;inset:0;transform:rotate(-90deg)}
-/* No text paints until the brand face is in, so a fallback glyph is never on screen. */
+/* No text paints until the brand face is unpacked, so a fallback glyph is never on screen. */
 html:not([data-type]) .line,html:not([data-type]) #boot .track::before,html:not([data-type]) #gate-body,html:not([data-type]) #turn-body{visibility:hidden}
 html[data-mode=phone] #boot{display:flex}
 html[data-mode=gate] #gate{display:flex}
@@ -79,7 +81,8 @@ html[data-mode=phone] #app{display:block}
     w.dispatchEvent(new Event('stacked:mode'));
   }
   d.style.setProperty('--pip',Math.min(100,300/(w.devicePixelRatio||1))+'px');
-  document.fonts.load("16px 'Helvetica Roman'").then(function(){d.dataset.type=''});
+  function type(){d.dataset.type=''}
+  document.fonts.load("16px 'Helvetica Roman'").then(type,type);
   read();
   w.addEventListener('resize',read);
   w.matchMedia('(pointer:coarse)').addEventListener('change',read);
@@ -92,13 +95,13 @@ html[data-mode=phone] #app{display:block}
   <div class="wall"></div>
   <span class="plate"><img src="/src/assets/logo_mascot.svg" alt="On The House" width="264" height="115"></span>
   <div class="low">
-    <p class="head line" id="boot-line">Hold on, diva.</p>
+    <p class="head line" id="boot-line"><span class="hang" style="margin-left:-.077em">Hold on,</span> <span class="hang" style="margin-left:-.081em">diva.</span></p>
     <div class="track" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="fill" id="boot-fill"></div></div>
     <img class="pip" src="/src/assets/pip.png" alt="" width="300" height="300">
   </div>
 </section>
 <section id="gate" class="screen" aria-label="Phone only"><div class="wall"></div><div id="gate-body"></div></section>
-<section id="turn" class="screen" aria-label="Turn your phone"><div id="turn-body"><div><h1 class="head">Stand up straight, diva.</h1><p>Turn your phone. I’ve got your stack.</p></div><div class="side"><div><img class="pip" src="/src/assets/pip.png" alt="" width="300" height="300"></div></div></div></section>
+<section id="turn" class="screen" aria-label="Turn your phone"><div id="turn-body"><div><h1 class="head"><span class="hang" style="margin-left:-.061em">Stand up</span> <span class="hang" style="margin-left:-.061em">straight,</span> <span class="hang" style="margin-left:-.081em">diva.</span></h1><p>Turn your phone. I’ve got your stack.</p></div><div class="side"><div><img class="pip" src="/src/assets/pip.png" alt="" width="300" height="300"></div></div></div></section>
 <noscript>Stacked needs JavaScript. Take what you need.</noscript>
 <script type="module" src="/src/boot/main.ts"></script>
 </body>

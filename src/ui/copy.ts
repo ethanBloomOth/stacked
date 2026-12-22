@@ -1,20 +1,22 @@
 // Every word in the game. Pip is talking. Short, confident, never explaining herself.
+// A line too long for one row is broken here, by hand, where she would take a breath. Nothing downstream rebalances it.
 export const LOADING_LINES = [
-  'Hold on, diva.',
-  'Fluffing the pads.',
-  'Checking under the door.',
-  'Nobody touch the tampons.',
-  'Doing my lashes.',
-  'Someone’s in here.',
-  'Lining up the liners.',
-  'Two seconds. Rude.',
+  'Hold on,\ndiva.',
+  'Fluffing\nthe pads.',
+  'Checking\nunder\nthe door.',
+  'Nobody touch\nthe tampons.',
+  'Doing\nmy lashes.',
+  'Someone’s\nin here.',
+  'Lining up\nthe liners.',
+  'Two seconds.\nRude.',
 ];
-export const GATE = { head: 'Get your phone out, diva.', line: 'Cute desk.\nWrong screen.' };
-export const START = { head: 'How high can you get?', go: 'Stack it' };
+export const FAILED = 'That did\nnot load.\nTap to\ngo again.';
+export const GATE = { head: 'Get your\nphone out,\ndiva.', line: 'Cute desk.\nWrong screen.' };
+export const START = { head: 'How high\ncan you\nget?', go: 'Stack it' };
 export const HOW: ReadonlyArray<readonly [string, string]> = [['Drag', 'to line it up.'], ['Double tap', 'to turn it.'], ['Let go', 'to drop it.']];
-export const PERCH = ['Machine’s free. You’re not busy.', 'I’ll move. Eventually.', 'You going to press it or what?', 'It’s on the house. I’m on the machine.'];
+export const PERCH = ['Machine’s free.\nYou’re not busy.', 'I’ll move. Eventually.', 'You going to\npress it or what?', 'It’s on the house.\nI’m on the machine.'];
 
-export const OPEN = ['Pads first, panic later.', 'Go on then.', 'Take what you need. Stack the rest.', 'Let’s make a mess.', 'Big day for the cotton industry.'];
+export const OPEN = ['Pads first, panic later.', 'Go on then.', 'Take what you need.\nStack the rest.', 'Let’s make a mess.', 'Big day for the\ncotton industry.'];
 export const STREAK = [
   'Five clean. Show off.',
   'Neat freak.',
@@ -24,20 +26,20 @@ export const STREAK = [
   'Tidy. Suspiciously tidy.',
   'Stop it. No, keep going.',
   'You’ve done this before.',
-  'Clean hands, clean stack.',
-  'Smooth. Who taught you that?',
+  'Clean hands,\nclean stack.',
+  'Smooth.\nWho taught you that?',
 ];
 export const HERO = [
   'Standing ovation.',
   'Bold. Upright. Correct.',
-  'Load-bearing tampon. Iconic.',
+  'Load-bearing tampon.\nIconic.',
   'The girls that get it, get it.',
   'Posture, darling.',
-  'An architect. In this economy.',
-  'One tampon. Holding up everyone.',
+  'An architect.\nIn this economy.',
+  'One tampon.\nHolding up everyone.',
   'Two extra. On the house.',
 ];
-export const RECORD = ['New best. Obviously.', 'Highest you’ve ever been.', 'Old you is furious.', 'Personal best. Take it personally.'];
+export const RECORD = ['New best. Obviously.', 'Highest you’ve\never been.', 'Old you is furious.', 'Personal best.\nTake it personally.'];
 export const NERVOUS = [
   'Bit of a lean.',
   'It’s fine. It’s fine.',
@@ -56,42 +58,42 @@ export const CRITICAL = [
   'It’s going.',
   'Nobody breathe.',
   'Hold me.',
-  'Everyone back away slowly.',
+  'Everyone\nback away slowly.',
 ];
 export const STRIKE = [
   ['That’s one.', 'One down. Literally.', 'Five second rule.', 'The floor has one now.'],
-  ['That’s two. One more and we’re done.', 'Two. I’m taking my earrings off.', 'Two gone. Last chance, diva.'],
-  ['That’s three.', 'Three. Somebody get a mop.', 'Three. Lights on, everyone out.'],
+  ['That’s two.\nOne more and we’re done.', 'Two.\nI’m taking my earrings off.', 'Two gone.\nLast chance, diva.'],
+  ['That’s three.', 'Three.\nSomebody get a mop.', 'Three.\nLights on, everyone out.'],
 ];
-export const MILESTONE = ['You’ve left the bathroom.', 'We’re above the tiles now.', 'No walls. No rules.'];
+export const MILESTONE = ['You’ve left the bathroom.', 'We’re above\nthe tiles now.', 'No walls. No rules.'];
 
-export const STAT = { count: '3 in 5', rest: 'Australian women use makeshift solutions.' };
+export const STAT = { count: '3 in 5', rest: 'Australian women use\nmakeshift solutions.' };
 export const END = {
   low: [
     'It was tall in your heart.',
     'Gravity one. Diva nil.',
     'I’ve worn taller heels.',
     'That’s a pile, darling.',
-    'We don’t talk about that one.',
+    'We don’t talk\nabout that one.',
     'The house always wins.',
   ],
   mid: [
-    'Respectable. Messy, but respectable.',
-    'It’s on the house. And the floor.',
-    'Good height. Terrible ending.',
-    'I’ve seen worse. Today, even.',
-    'You took plenty. Then dropped it.',
+    'Respectable.\nMessy, but respectable.',
+    'It’s on the house.\nAnd the floor.',
+    'Good height.\nTerrible ending.',
+    'I’ve seen worse.\nToday, even.',
+    'You took plenty.\nThen dropped it.',
     'Nearly furniture.',
   ],
   high: [
     'You’re a menace, diva.',
-    'Somebody call the ceiling.',
+    'Somebody\ncall the ceiling.',
     'Unhinged. Do it again.',
-    'That’s not a stack. That’s real estate.',
+    'That’s not a stack.\nThat’s real estate.',
     'Planes were diverted.',
     'Council’s been in touch.',
   ],
-  record: ['Old you could never.', 'New best. Tell the group chat.', 'Look who’s insufferable now.', 'Frame it. Then beat it.'],
+  record: ['Old you could never.', 'New best.\nTell the group chat.', 'Look who’s\ninsufferable now.', 'Frame it. Then beat it.'],
   go: 'Go again',
   share: 'Share it',
 };

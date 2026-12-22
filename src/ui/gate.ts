@@ -2,6 +2,7 @@ import qrcode from 'qrcode-generator';
 import logo from '../assets/logo_mascot.svg';
 import pip from '../assets/pip.png';
 import { GATE } from './copy';
+import { hang, level } from './type';
 import './gate.css';
 
 /** Built from wherever this copy of the site is actually living, so no rebuild is needed for a new domain. */
@@ -17,10 +18,11 @@ function qr(text: string): string {
 
 export function showGate(el: HTMLElement): void {
   const url = window.location.origin;
+  void document.fonts.load("16px 'Helvetica Roman'").then(level, () => {});
   el.style.setProperty('--native', `${300 / (window.devicePixelRatio || 1)}px`);
   el.innerHTML = `
     <span class="plate"><img src="${logo}" alt="On The House" width="264" height="115"></span>
-    <h1 class="head">${GATE.head}</h1>
+    <h1 class="head">${hang(GATE.head)}</h1>
     <div class="gate-code">
       <img class="gate-pip" src="${pip}" alt="" width="300" height="300">
       <p class="gate-line">${GATE.line}</p>
