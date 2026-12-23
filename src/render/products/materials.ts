@@ -207,7 +207,8 @@ export function cotton(kind: 'pad' | 'liner', relief: THREE.Texture, print = fal
           * saturate(saturate((vAlong - vOver.w) * 8.0) + saturate((vRoof.w - vAlong) * 8.0) - step(vOver.w, vRoof.w));
         open *= (1.0 - under * (0.12 + 0.78 * smoothstep(0.5, 0.86, vHigh))) * (1.0 - 0.45 * (1.0 - vKit.y) * level * (1.0 - smoothstep(0.15, 0.6, vHigh)));`)
       .replace('#include <shadowmap_pars_fragment>', `#include <shadowmap_pars_fragment>\n${SHADE}`)
-      .replace('#include <lights_fragment_begin>', `float over_;\n${THREE.ShaderChunk.lights_fragment_begin.replace(/(getShadow\( directional[^;]+) : 1\.0;/, '( ( over_ = overhead( vDirectionalShadowCoord[ i ], inverseTransformDirection( normalize( vNormal ), viewMatrix ) ) ) >= 1.0 ? soft : mix( firm( $1 ), soft, over_ ) ) : 1.0;')}`)
+      // The near shadow is asked for 2 mm closer to the light, or a cushion's foot catches its own as a row of specks.
+      .replace('#include <lights_fragment_begin>', `float over_;\n${THREE.ShaderChunk.lights_fragment_begin.replace(/(getShadow\( directional[^;]+)vDirectionalShadowCoord\[ i \] \) : 1\.0;/, '( ( over_ = overhead( vDirectionalShadowCoord[ i ], inverseTransformDirection( normalize( vNormal ), viewMatrix ) ) ) >= 1.0 ? soft : mix( firm( $1vDirectionalShadowCoord[ i ] - vec4( 0.0, 0.0, 0.0008, 0.0 ) ) ), soft, over_ ) ) : 1.0;')}`)
       .replace('#include <lights_lambert_pars_fragment>', `
         varying vec3 vViewPosition;
         struct LambertMaterial { vec3 diffuseColor; float specularStrength; };
