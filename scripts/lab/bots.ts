@@ -1,5 +1,6 @@
-// Stand-in players. They only use what a person can see: the stack, the piece in hand, the next piece, the lean.
+// Stand-in players. They only use what a person can see: the stack, the piece in hand, the next piece. The meter they never look at and they never stop, unless they are told to `heed` it.
 import type { StackSim } from '../../src/sim/world';
+import { RULES } from '../../src/sim/params';
 import { rotate } from '../../src/sim/pieces';
 export type Skill = 'first' | 'learning' | 'expert';
 /** 'long' lays every pad lengthwise. 'both' lays them as they are dealt, wings-out ones too, and turns a liner to match the pad it goes on. */
@@ -63,15 +64,35 @@ function aim(sim: StackSim, skill: Skill, rnd: { u(): number; g(): number }): Ch
   if (up.length) return { x: up.reduce((s, p) => s + p.pos.x, 0) / up.length + err, pose: 0 };
   return { x: clamp(-com * 0.8, cx - 0.35, cx + 0.35) + err, pose: h.kind === 'pad' ? 0 : h.pose };
 }
+/**
+ * What there is to do about an alarm: the next pieces go flat, over the middle of whatever the leaning part stands on. No further than 4 cm from the piece on top, or they start a lean of their own.
+ * Anyone can see that place, the lean points away from it. Null while there are tampons standing on top, because then there is only one place for a pad.
+ */
+export function counter(sim: StackSim, skill: Skill, rnd: { g(): number }): Choice | null {
+  const live = sim.pieces.filter((p) => p.supported && !p.lost), top = sim.balance.supportedTop, deck = live.filter((p) => p.kind !== 'tampon').sort((a, b) => b.top - a.top)[0];
+  if (!deck || live.some((p) => p.kind === 'tampon' && p.top > top - 0.04 && Math.abs(rotate(p.rot, [0, 1, 0])[1]) > 0.97)) return null;
+  const foot = (sim.balance.left + sim.balance.right) / 2;
+  return { x: Math.max(deck.pos.x - 0.4, Math.min(deck.pos.x + 0.4, foot)) + rnd.g() * NOISE[skill], pose: sim.held!.kind === 'tampon' ? 2 : 0 };
+}
+/**
+ * `pace`: how many times as long she thinks. A real first-timer is slower than ours. `heed`: from this second of the run on she minds the meter. When it swells she lets the pile go
+ * quiet, for `wait` seconds at most, 3 unless told otherwise, and then sets pieces against the lean until the meter has come well down. `hold`: from this second on she lets go of nothing more.
+ */
+export interface Style { pace?: number; heed?: number; wait?: number; hold?: number }
+const EASY = 0.39;                    // of the meter, for a pile at rest: about 2.7 degrees to spare
 /** Plays one whole run and returns when it ends (or at the cap). */
-export function play(sim: StackSim, skill: Skill, seed: number, onTick?: () => void, maxPieces = 160, lay: Lay = 'long'): void {
-  const rnd = rngOf(seed), hand = handOf(seed), hz = sim.P.hz;
-  let wait = THINK[skill] * hz;
-  while (!sim.over && sim.pieces.length < maxPieces && sim.time < 900) {
-    if (sim.canDrop && --wait <= 0) {
-      const c = choose(sim, skill, rnd, lay);
+export function play(sim: StackSim, skill: Skill, seed: number, onTick?: () => void, maxPieces = 160, lay: Lay = 'long', { pace = 1, heed = Infinity, wait: most = 3, hold = Infinity }: Style = {}): void {
+  const rnd = rngOf(seed), hand = handOf(seed), hz = sim.P.hz, think = THINK[skill] * hz * pace;
+  let wait = think, scared = false, still = 0, held = 0;
+  while (!sim.over && sim.pieces.length < maxPieces && sim.time < 900 * pace) {
+    if (sim.time >= heed) {
+      still = sim.stir < 0.05 ? still + 1 : 0;
+      if (sim.balance.danger > RULES.alarmOn) scared = true; else if (still > 0.1 * hz && sim.balance.danger < EASY) scared = false;
+    }
+    if (sim.canDrop && sim.time < hold && --wait <= 0 && !(scared && still < 0.4 * hz && ++held < most * hz)) {
+      let c = choose(sim, skill, rnd, lay); if (scared) c = counter(sim, skill, rnd) ?? c;
       for (let g = 0; sim.held!.pose !== c.pose && g < 4; g++) sim.rotateHeld();
-      sim.moveTo(c.x); letGo(sim, airOf(hand)); wait = THINK[skill] * hz * (0.7 + 0.6 * rnd.u());
+      sim.moveTo(c.x); letGo(sim, airOf(hand)); wait = think * (0.7 + 0.6 * rnd.u()); held = 0;
     }
     sim.step(); onTick?.();
   }

@@ -58,6 +58,8 @@ export const RULES = {
   thetaRef: 9,                       // degrees of spare tilt that count as completely safe
   foldRef: 2.3,                      // the same for a storey on upright tampons. Standing straight it has 3.3, so it has to lean a degree before it counts at all
   still: 0.56,                       // the most a pile that stands still can read. It is under the line where the first alarm, the meter and Pip let go, so everything above that means something is happening
+  brink: 0.93, brinkOff: 0.88,       // but one: a pile that comes to rest this near its edge, about 0.6 degrees, swells the meter once, and not again until it has stood better than the second. It is the last moment there is time to do something about it
+  brinkAfter: 0.3, brinkFor: 1, brinkTo: 0.67,   // once it has stood there this long, for this many seconds, up to here, which is over alarmOn and well under criticalOn
   sways: 0.12, shock: 0.25, sure: 0.45,            // the speed, 12 mm a second, at which she can see it move. Seconds past its edge that are only the shake of a landing, and how many more until it is as good as gone
   news: 0.3,                         // and the speed something has to have, 3 cm a second, for a lean that has got worse to be news. Of 133 swells of the meter with less than that going on, one came to anything
   turns: 0.35,                       // seconds the lean has to be to the other side before anything says so
@@ -68,6 +70,8 @@ export const RULES = {
   criticalOn: 0.84, criticalOff: 0.7,// second warning: it is going now
   alarmHold: 0.7,                    // seconds the stack must be calm before an alarm clears
   alarmGap: 5,                       // and the least time before the same alarm may ring again
-  warnMemory: 12,                    // seconds a lean warning counts towards "told twice"
+  scare: 2.5,                        // seconds. Alarms and crosses closer together than this are one scare, and one scare is being told once
+  plain: 0.8,                        // and nobody could miss it: it cost a cross, or the meter went red, or it stayed swollen for this many seconds
+  warnMemory: 12,                    // seconds a scare that cost nothing counts towards "told twice". One that cost a cross counts for the whole run
   wallTopCm: 42,                     // where the bathroom wall ends
 };
