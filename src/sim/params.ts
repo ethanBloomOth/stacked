@@ -48,8 +48,9 @@ export const RULES = {
   streakBonusCm: 1,
   heroBonusCm: 2,
   heroPieces: 3,
-  slumpCm: 7, slumpFraction: 0.12,   // the top falls this far below its best and stays there: a storey went, that is a warning
+  slumpCm: 7, slumpFraction: 0.12,   // the top falls this far below its best and stays there: a storey lay down. What is left is measured afresh
   collapseCm: 16, collapseFraction: 0.38, // this far is a collapse, and ends the run
+  ruinCm: 30, ruinFraction: 0.5,     // and this far in one fall ends it even if that fall has already cost a warning
   noticeSec: 1.2,                    // to count, a warning must be at least this old when the fall starts
   quiet: 0.3, fallMost: 6, wreckMost: 2.5, // a fall is over once the pile has been still this long, seconds, or this long after its warning at the very most, and the next piece never waits longer than that
   thetaRef: 9,                       // degrees of spare tilt that count as completely safe

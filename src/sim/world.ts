@@ -117,6 +117,7 @@ export class StackSim {
   private tips = 0; private heft = 0; private past = 0; private off = 0;                       // how much of the pile is past its edge now, 0.7 for one piece to 1 for half of it, and when any last was. For how many seconds, and for how many a piece has had nothing under it
   private lately = 12; private used = 12; private sagging = 0;           // the spare tilt of the last tenth of a second, the one she is used to, and for how many seconds the reading has wanted to fall
   private ref = 0;                   // height that a collapse is measured from
+  private high = 0;                  // and what it was when the fall now going on began
   private passedWall = false;
   private order = 0;
   private heldAt = 0;
@@ -536,7 +537,7 @@ export class StackSim {
   /**
    * From how near its edge the pile stands to how worried anyone should be. A pile that stands still, however near, is at most `still` of the way up and in lime: nothing but the next
    * piece can take it. The rest of the scale has to be earned. Either the lean is worse than the one she is used to, or some of it has been past its edge, and moving
-   * so that it can be seen, for longer than a landing shakes it, or something already has nothing under it, or a storey has just gone and is about to be charged for. Until the warning is given the reading holds, because the pile left behind is steadier than ever.
+   * so that it can be seen, for longer than a landing shakes it, or something already has nothing under it, or most of the tower has just gone and is about to be charged for. Until the warning is given the reading holds, because the pile left behind is steadier than ever.
    */
   private signal(): void {
     const b = this.balance, dt = 4 / this.P.hz, over = this.tips > 0 && this.stir > RULES.sways, clamp = (v: number): number => Math.max(0, Math.min(1, v)), spare = Math.max(-6, Math.min(12, b.spare));
@@ -546,7 +547,7 @@ export class StackSim {
     this.lately += (spare - this.lately) * 0.25;
     const worse = clamp((this.used - this.lately - 2.5) / 2.5), gone = this.heft * clamp((this.past - RULES.shock) / RULES.sure);
     let raw = RULES.still * b.lean + (1 - RULES.still) * Math.max(gone, 0.6 * worse);
-    if (this.off > 0.08 || (this.below > 0 && !this.warned)) raw = Math.max(raw, b.danger, 0.88);
+    if (this.off > 0.08 || (this.deep > 0 && !this.warned)) raw = Math.max(raw, b.danger, 0.88);
     // She gets used to a worse lean in a second or two, sooner if nothing stirs, and to a better one at once.
     this.used += ((spare - this.used) * dt) / (spare > this.used ? 0.3 : this.stir > 0.05 ? 2 : 0.8);
     // Up at once, and down only after a moment at the top: a meter that twitches says nothing.
@@ -570,18 +571,20 @@ export class StackSim {
   }
 
   private watchCollapse(top: number): void {
+    const from = this.fallAt < 0 ? this.time : this.fallAt, gone = this.high - top;
+    // Never lose without being told twice, in time to do something about it: a warning for an earlier fall, or an alarm, that was over a second old when this one began.
+    const early = (t: number): boolean => from - t > RULES.noticeSec, told = (): boolean => this.strikes - (early(this.lastStrike) ? 0 : 1) + this.lastWarn.filter((t) => early(t) && from - t < RULES.warnMemory).length >= 2;
+    // Most of the tower went in this one fall. That is the end of it, whether or not the first piece over the side has already cost a warning: nobody wants to build on a stump.
+    if (this.warned && this.fallAt >= 0 && gone > Math.max(RULES.ruinCm * CM, this.high * RULES.ruinFraction) && told()) { this.events.push({ type: 'collapse' }); this.finish('collapse'); return; }
     const fell = this.ref - top, slump = Math.max(RULES.slumpCm * CM, this.ref * RULES.slumpFraction), total = Math.max(RULES.collapseCm * CM, this.ref * RULES.collapseFraction);
     if (fell < slump) { this.below = this.deep = 0; return; }
     const dt = 4 / this.P.hz;
     this.below += dt; this.deep = fell > total ? this.deep + dt : 0;
     if (this.deep > 0.12) {
-      // Never lose without being told twice, in time to do something about it: a warning for an earlier fall, or an alarm, that was over a second old when this one began.
-      const from = this.fallAt < 0 ? this.time : this.fallAt, early = (t: number): boolean => from - t > RULES.noticeSec;
-      const told = this.strikes - (early(this.lastStrike) ? 0 : 1) + this.lastWarn.filter((t) => early(t) && from - t < RULES.warnMemory).length;
       this.events.push({ type: 'collapse' });
       this.ref = top; this.below = this.deep = 0;
-      if (told >= 2 && !this.warned) this.finish('collapse'); else this.strike(null);      // otherwise it costs a warning, not the run, and nothing more if it has already cost one
-    } else if (this.below > 0.5) { this.ref = top; this.below = this.deep = 0; this.strike(null); }
+      if (!this.warned && told()) this.finish('collapse'); else this.strike(null);      // otherwise it costs a warning, not the run, and nothing more if it has already cost one
+    } else if (this.below > 0.5) { this.ref = top; this.below = this.deep = 0; }      // a storey lay down and stayed. The height is gone, which is enough: only a piece over the side is a warning
   }
   /**
    * One fall costs one warning, and nothing is handed out over a wreck. A fall is over when what is left of the pile has been still for a moment. It
@@ -590,10 +593,10 @@ export class StackSim {
   private watchRest(sinks: boolean): void {
     const hz = this.P.hz, since = this.time - this.lastStrike;
     this.rest = this.stir < 0.15 ? this.rest + 1 : 0;
-    if (sinks) { this.sank = this.tick; if (++this.sinking > 0.05 * hz && this.fallAt < 0) this.fallAt = this.time - 0.05; }
+    if (sinks) { this.sank = this.tick; if (++this.sinking > 0.05 * hz && this.fallAt < 0) { this.fallAt = this.time - 0.05; this.high = this.ref; } }
     else { this.sinking = 0; if (this.tick - this.sank > 0.5 * hz) this.fallAt = -1; }
     const quiet = this.rest > RULES.quiet * hz;
-    if (this.warned && (quiet || since > RULES.fallMost)) { this.warned = false; this.ref = Math.min(this.ref, this.balance.supportedTop); this.below = this.deep = 0; for (const p of this.pieces) p.spent ||= p.stood - p.pos.y > 0.5; }      // it has been paid for: the height it took, and whatever it left hanging off the side or propped against it
+    if (this.warned && (quiet || (since > RULES.fallMost && this.fallAt < 0))) { this.warned = false; this.ref = Math.min(this.ref, this.balance.supportedTop); this.below = this.deep = 0; for (const p of this.pieces) p.spent ||= p.stood - p.pos.y > 0.5; }      // it has been paid for: the height it took, and whatever it left hanging off the side or propped against it
     if (quiet || this.time - this.since > RULES.wreckMost) this.wreck = false;
     if (this.owes && !this.wreck) { this.owes = false; if (!this.held && !this.over) this.takeNext(); }
   }
