@@ -40,8 +40,10 @@ const WAIT = 0.2, STAMP = 1.2, OPEN = 3.5;        // seconds before a warning is
 const LANDS = 0.5;                    // seconds its cross takes to come down. The meter stays red under it, however calm the pile already is
 const UNEASY = 0.45;                  // from here up the tower has to be at rest as well, and not past its edge, before anyone is glad of anything
 const HEED = 0.4;                     // seconds the meter has to stay swollen before she says a word about it. Half the swells that come to nothing are over by the time she would open her mouth
+const GLAD = 1.8;                     // seconds she is pleased for
+const FRESH = 2;                      // seconds a bonus may wait for the pile to stand better. After that it is old news, and only counted
 const STANDS = 0.3;                   // seconds a tampon that has earned its bonus has to go on standing before anyone is told
-const ALONE = 1;                      // and before anything but bad news follows it: the cross has landed and been read
+const ALONE = 1;                      // and before anything but bad news follows it: the cross has landed and been read, or the meter has been down again for as long
 const REBUILD = 12;                   // cm. A fall that takes this much is one to come back from
 const CLEAR = 0.35;                   // seconds a warning has to itself. If a good part of the tower lands in them, that is heard as soon as they are over
 const FOLDS = 0.3, HALF = 0.5, LONG = 1.6;       // this much of the stack dropping at once is a tower folding, and it is shown at half speed, for so many seconds at most: the same ticks, slower
@@ -105,7 +107,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
 
   // A warning that is still being held back and since when, how many crosses are lit, when the run ended and the tower went, when it crashed, when anything heavy last hit, how much is hitting now, and what is left of the show.
   let owed: { strikes: number; x: number; open: boolean; at: number } | null = null, owedAt = 0, lit = 0, ended = 0, fell = 0, crashed = 0, knocked = 0, downAt = 0, din = 0, foldAt = -9, folds = -9, stamped = -9, peeks = false, sorry = false, skip = false;
-  let uneasy = 0, ripe = 0;          // since when the meter has been swollen with nothing said about it, and from when a bonus may be shown
+  let uneasy = 0, ripe = 0, earned = 0, glad = -9, swelled = -9;      // since when the meter has been swollen with nothing said about it, from when a bonus may be shown, when it was earned, when she was last pleased, and when the meter was last swollen
   let lost = 0;                      // how high the tower was before the last big fall, until she is back up there
   let slammed = 0, slamAt = -9;      // how much of the pile came down in the last slam, and when
   let treat: SimEvent & { type: 'bonus' } | null = null, spoilt = false;      // a bonus she has not been shown yet, and whether a warning has come first: then it is only counted
@@ -208,7 +210,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
     hud.next((dealt = sim.next).kind, dealt.pose); hud.strikes(0);
     light(strip); weight.clear(); forget(); hand = grip = landed = null; hush = shown = 0; wait = 0.2; slid = false; coming = true;
     if (mode === 'title') pip.move();
-    mode = 'play'; stage.retry(); rig.cut('play'); acc = 0; pace = 1; x = still = 0; owed = treat = null; spoilt = false; lit = ended = fell = crashed = knocked = downAt = din = slammed = lost = uneasy = ripe = 0; folds = foldAt = stamped = slamAt = -9; peeks = sorry = skip = false; told = false; bonus = gauge = 0; input.start(); pip.show(true); pip.mood('idle', 0);
+    mode = 'play'; stage.retry(); rig.cut('play'); acc = 0; pace = 1; x = still = 0; owed = treat = null; spoilt = false; lit = ended = fell = crashed = knocked = downAt = din = slammed = lost = uneasy = ripe = 0; folds = foldAt = stamped = slamAt = glad = swelled = -9; peeks = sorry = skip = false; told = false; bonus = gauge = 0; input.start(); pip.show(true); pip.mood('idle', 0);
     clearTimeout(hello); hello = window.setTimeout(() => { if (mode === 'play') hud.say(pick(copy.OPEN)); }, 900);
   }
   screens.onStart = begin; screens.onAgain = begin; screens.onMute = (m) => audio.setMuted(m);
@@ -226,7 +228,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
       case 'settle':
         if (landed === e.piece) { if (e.clean) cheer(e.piece, e.streak); landed = null; }
         break;
-      case 'bonus': if (e.reason === 'hero') ripe = clock + STANDS; treat = treat ? { ...e, cm: treat.cm + e.cm, reason: 'streak' } : e; break;      // two at once are one, and then no remark that counts them
+      case 'bonus': earned = clock; if (e.reason === 'hero') ripe = clock + STANDS; treat = treat ? { ...e, cm: treat.cm + e.cm, reason: 'streak' } : e; break;      // two at once are one, and then no remark that counts them
       case 'height': hud.height(e.cm - unseen()); break;
       case 'alarm': before = -1; if (e.level === 2) { uneasy = 0; audio.alarm(); buzz([20, 40, 20]); pip.mood('braced', 1600); if (clock - stamped > ALONE) hud.say(pick(copy.CRITICAL)); } else { buzz(12); pip.mood('nervous', 1600); uneasy = clock; } break;
       case 'strike': uneasy = 0; owed = { strikes: e.strikes, x: e.piece?.pos.x ?? sim.balance.dir, open: e.open, at: sim.time }; owedAt = clock; break;
@@ -256,18 +258,28 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
     else if (up > HEED + 0.25) uneasy = 0;
     else if (up > HEED && up - dt <= HEED) { if (clock < big) { big = 0; pip.clear(0); hud.say(pick(copy.NERVOUS)); } else pip.mutter(pick(copy.NERVOUS)); }
   }
-  /** Good news waits until the tower stands and the meter itself has shrunk: nobody cheers at one that is leaning over, or on the heels of a warning. If a warning comes first, the extra is counted without a word. */
+  /** She is pleased, and says so. */
+  function beam(line: string): void { glad = clock; pip.mood('delighted', GLAD * 1000); hud.say(line); }
+  /** And stops at once, words and all, when the meter swells: a compliment beside a swollen meter says two things at the same time. */
+  function sober(): void {
+    if (sim.balance.danger <= RULES.alarmOn) return;
+    if (clock - glad < GLAD) { pip.clear(0); pip.say(''); pip.mood('idle', 0); }
+    swelled = clock; glad = -9;
+  }
+  /** Good news waits until the tower stands, clear of the brink, and the meter has shrunk and stayed so for a moment: nobody cheers at one that is leaning over, or on the heels of a warning. If a warning comes first, or it has to wait too long, the extra is counted without a word. */
   function cheers(): void {
-    const d = Math.max(sim.balance.danger, gauge);
-    if (owed || clock < ripe || clock - stamped < ALONE || (!spoilt && !sim.over && (d >= RULES.alarmOff || (d > UNEASY && (sim.stir > 0.05 || sim.balance.spare < 0))))) return;
-    if (treat) {
+    const d = Math.max(sim.balance.danger, gauge), wary = !sim.over && (sim.balance.lean > RULES.brinkOff || clock - swelled < ALONE || d >= RULES.alarmOff || (d > UNEASY && (sim.stir > 0.05 || sim.balance.spare < 0)));
+    if (owed || clock < ripe || clock - stamped < ALONE) return;
+    if (treat) spoilt ||= clock - earned > FRESH;
+    if (treat && (spoilt || !wary)) {
       const { piece, cm, reason } = treat, quiet = spoilt || sim.over || piece.lost; treat = null; spoilt = false; hud.height(sim.scoreCm);
-      if (!quiet) { if (reason === 'hero') audio.hero(); else audio.five(); fx.bonus(piece); hud.bonus(cm); pip.mood('delighted', 1800); if (clock > big) hud.say(pick(reason === 'hero' ? copy.HERO : copy.STREAK)); }
+      if (!quiet) { if (reason === 'hero') audio.hero(); else audio.five(); fx.bonus(piece); hud.bonus(cm); if (clock > big) beam(pick(reason === 'hero' ? copy.HERO : copy.STREAK)); else pip.mood('delighted', GLAD * 1000); }
     }
+    if (wary) return;
     const high = sim.heightCm;
-    if (!told && best > 0 && sim.scoreCm > best && !sim.over) { told = true; lost = 0; audio.record(false); hud.say(pick(copy.RECORD)); pip.mood('delighted', 1800); }
+    if (!told && best > 0 && sim.scoreCm > best && !sim.over) { told = true; lost = 0; audio.record(false); beam(pick(copy.RECORD)); }
     // A good part of the tower went and she carried on. The number has stood still ever since, so the moment it moves again is worth something.
-    else if (lost && high > lost && !sim.over) { lost = 0; audio.five(); pip.mood('delighted', 1800); hud.say(pick(copy.BACK)); }
+    else if (lost && high > lost && !sim.over) { lost = 0; audio.five(); beam(pick(copy.BACK)); }
     if (high - sim.balance.supportedTop / CM > REBUILD) lost = high;
   }
   /** A warning, once it is plain that it is only a warning. */
@@ -325,6 +337,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
       while (acc >= h && guard++ < 8) { const stood = !sim.flown; sim.step(); if (stood && sim.flown) { acc = 0; break; } if (stood) { ear.listen(sim, heard); const much = ear.slam(sim.P.hz, mode !== 'play' || clock - stamped < CLEAR); if (much) { audio.slam(much); if (much !== slammed) rig.rattle(0.5 + 0.5 * much); slammed = much; slamAt = clock; } } acc -= h; }
       if (guard >= 8) acc = 0;                                               // never spiral on a slow frame
       if (hand && air) hand.y = from = sim.canDrop ? from : Math.max(from, hand.y);      // the hand follows the top of the pile. A fall that has begun does not, once that top has been measured
+      sober();
       for (const e of sim.drain()) on(e);
       if (dealt !== sim.next) hud.next((dealt = sim.next).kind, dealt.pose);      // not when a piece lands: while the last one brings half the pile down, nothing is handed out
       if (owed && (sim.over || (!torn() && ((clock - folds > 0.3 && clock - owedAt > WAIT) || clock - owedAt > STAMP)))) stamp();

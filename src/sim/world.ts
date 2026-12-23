@@ -110,7 +110,7 @@ export class StackSim {
   private landedAt = -99;
   private quiet = 0;
   private settleQuiet = 0;
-  private level = 0; private calm = 0; private rang = [0, -99, -99];
+  private level = 0; private calm = 0; private rang = [0, -99, -99];    // the alarm that is on, for how many seconds the meter has been under it, and when each last rang. The first is the careful now
   private tellings: Telling[] = []; private hot = 0;                    // every scare so far, and for how many seconds the meter has been swollen
   private lastStrike = -99;
   private below = 0; private deep = 0;
@@ -125,7 +125,7 @@ export class StackSim {
   private slack = 90;                                                   // the spare tilt of the part the danger goes by, on the scale of a wide footing. balance.spare is in real degrees
   private leaning = 0; private crossing = 0; private drift = 0;          // the side the worst of it leans to, for how many seconds that has not been the side she is told, and how fast what is moving goes, right or left
   private lately = 12; private used = 12; private sagging = 0;           // the spare tilt of the last half second, which a landing's shake is too short to move, the one she is used to, and for how many seconds the reading has wanted to fall
-  private near = 0; private swell = -99;                                 // for how many seconds the pile has stood on the brink, -1 once that has been said, and when it was
+  private near = 0; private swell = -99; private mere = false;           // for how many seconds the pile has stood on the brink, below 0 once that has been said, until it has stood better for as long, when it was said, and whether that is all the meter is swollen for
   private ref = 0;                   // height that a collapse is measured from
   private high = 0;                  // and what it was when the fall now going on began
   private passedWall = false;
@@ -635,9 +635,11 @@ export class StackSim {
     if (this.warned && this.stir > RULES.sways) raw = Math.max(raw, 0.66);      // the fall is not over while what it left behind is still swaying
     if (this.off > 0.08 || (this.deep > 0 && !this.warned)) raw = Math.max(raw, b.danger, 0.88);
     // A pile at rest on the brink says so once and then settles back into lime. Any later and it is on its way, and nothing she can put on it brings it back.
-    if (b.lean < RULES.brinkOff) this.near = 0;
-    else if (this.near >= 0 && b.lean > RULES.brink && this.stir < RULES.sways && (this.near += dt) > RULES.brinkAfter) { this.near = -1; this.swell = this.time; }
-    if (this.time - this.swell < RULES.brinkFor) raw = Math.max(raw, RULES.brinkTo);
+    if (this.near < 0) this.near = b.lean < RULES.brinkOff ? Math.min(0, this.near + dt) : -RULES.brinkRest;
+    else if (b.lean < RULES.brinkOff) this.near = 0;
+    else if (b.lean > RULES.brink && this.stir < RULES.sways && (this.near += dt) > RULES.brinkAfter) { this.near = -RULES.brinkRest; this.swell = this.time; }
+    const said = this.time - this.swell < RULES.brinkFor; this.mere = raw < RULES.alarmOn && (said || (this.mere && b.danger > RULES.alarmOn));      // on the way down as well
+    if (said && this.mere) raw = RULES.brinkTo;        // only while nothing real is up there, so that whoever reads exactly this knows there is nothing else to it
     // She gets used to a worse lean in a second or two, sooner if nothing stirs, and to a better one at once.
     this.used += ((spare - this.used) * dt) / (spare > this.used ? 0.3 : this.stir > 0.05 ? 2 : 0.8);
     // Up at once, and down only after a moment at the top: a meter that twitches says nothing.
@@ -653,10 +655,12 @@ export class StackSim {
   private isWing(p: Piece, handle: number): boolean { const i = p.colliders.findIndex((c) => c.handle === handle); return i >= 0 && !!p.spec.parts[i]!.wing; }
 
   private watchAlarm(): void {
-    const d = this.balance.danger, dt = 4 / this.P.hz;
-    if (this.level < 1 && d > RULES.alarmOn) this.raise(1);
+    const d = this.balance.danger, dt = 4 / this.P.hz, up = d > RULES.alarmOn, real = up && !this.mere;
+    // A careful now turns her head and no more. It is no scare, however long it lasts, and the first alarm still rings for whatever comes after it.
+    if (up && this.mere && !this.level && this.rang[0]! < this.swell) { this.rang[0] = this.time; this.events.push({ type: 'alarm', level: 1 }); }
+    if (this.level < 1 && real) this.raise(1);
     if (this.level < 2 && d > RULES.criticalOn) this.raise(2);
-    this.hot = d > RULES.alarmOn ? this.hot + dt : 0;
+    this.hot = real ? this.hot + dt : 0;
     const w = this.tellings.at(-1);
     if (w && this.time - w.last < RULES.scare && (d > RULES.criticalOn || this.hot > RULES.plain)) w.plain = Math.min(w.plain, this.time);
     this.calm = d < (this.level === 2 ? RULES.criticalOff : RULES.alarmOff) ? this.calm + dt : 0;
