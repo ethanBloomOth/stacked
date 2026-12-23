@@ -3,8 +3,8 @@
 // Reports every minute: frame times, the work the page does per frame, and its memory. usage: URL=https://... soak.mjs <device> [cpu throttle] [minutes]
 import { readFileSync } from 'node:fs';
 import { open } from './browser.mjs';
-const [device = 'android', throttle = '4', minutes = '5'] = process.argv.slice(2), SEED = 3;
-const TURNS = readFileSync(new URL('./live.mjs', import.meta.url), 'utf8').match(/TURNS = '(\d+)'/)[1];
+const [device = 'android', throttle = '4', minutes = '5'] = process.argv.slice(2), live = readFileSync(new URL('./live.mjs', import.meta.url), 'utf8');
+const SEED = Number(live.match(/SEED = (\d+)/)[1]), TURNS = live.match(/TURNS = '(\d+)'/)[1];
 const { browser, ctx, page, errors } = await open({ device, wait: false, url: 'about:blank' });
 await ctx.addInitScript((seed) => {
   const real = crypto.getRandomValues.bind(crypto); crypto.getRandomValues = (a) => (a instanceof Uint32Array && a.length === 1 ? ((a[0] = seed), a) : real(a));
