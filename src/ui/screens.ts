@@ -12,7 +12,7 @@ export interface Result { cm: number; best: number; record: boolean; first: bool
 export interface Beat { what: 'shut' | 'tick' | 'land' | 'best'; mood?: Mood }
 /** Milliseconds the end screen's wall takes to come down, `shutter` in app.css, and from the number stopping to the pill hitting the wall. */
 const DOWN = 300, STAMP = 230;
-/** Milliseconds. A tap this soon after the last one, or after the wall started down, belongs to what came before it. */
+/** Milliseconds. A tap this soon after the last touch belongs to what came before it. */
 const BEAT = 600;
 const SPEAK: Keyframe[] = [{ transform: 'translateX(-10px)', opacity: 0 }, { transform: 'none', opacity: 1 }];
 
@@ -32,7 +32,15 @@ export class Screens {
   /** The lockup, wherever it can be had without asking the network. */
   private logo = logo;
 
-  constructor(private host: HTMLElement) { addEventListener('resize', () => this.refit?.()); }
+  /** When the glass was last touched or let go of, and the time before that. */
+  private touched = -1e4;
+  private before = -1e4;
+
+  constructor(private host: HTMLElement) {
+    addEventListener('resize', () => this.refit?.());
+    const touch = (): void => { this.before = this.touched; this.touched = performance.now(); };
+    addEventListener('pointerdown', touch, { capture: true, passive: true }); addEventListener('pointerup', touch, { capture: true, passive: true });
+  }
 
   /** The loading screen goes up like a roller door and the room is simply there behind it. Returns exactly how its Pip was standing, so the real one takes over mid-breath. */
   reveal(): Stance {
@@ -72,12 +80,11 @@ export class Screens {
       <button class="go">${END.go}</button>
       <div class="pair"><button class="quiet share">${END.share}</button>${this.toggle(muted)}</div>`);
     this.wire(el, muted, this.onAgain);
-    // A button that looks ready is ready. A tap on it while it is still deaf is kept and answered the moment it can hear, unless it belongs to a beat that began before the wall was down.
-    const go = el.querySelector<HTMLButtonElement>('.go')!; let last = performance.now(), wants = false;
+    // A button that looks ready is ready. A tap on it while it is still deaf is kept and answered the moment it can hear, unless it belongs to a beat that began before.
+    const go = el.querySelector<HTMLButtonElement>('.go')!; const up = performance.now(); let wants = false;
     el.addEventListener('pointerdown', (e) => {
-      const now = performance.now(), b = go.getBoundingClientRect(), on = e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom;
-      if (on && !wants && now - last > BEAT && el.classList.contains('deaf')) { wants = true; go.classList.add('hit'); }
-      last = now;
+      const b = go.getBoundingClientRect(), on = e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom;
+      if (on && !wants && this.touched - up > DOWN && this.touched - this.before > BEAT && el.classList.contains('deaf')) { wants = true; go.classList.add('hit'); }
     });
 
     const digits = new Digits(true), score = el.querySelector<HTMLElement>('.score')!, spot = el.querySelector<HTMLElement>('.spot')!;
