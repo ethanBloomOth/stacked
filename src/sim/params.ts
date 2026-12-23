@@ -50,11 +50,14 @@ export const RULES = {
   heroPieces: 3,
   slumpCm: 7, slumpFraction: 0.12,   // the top falls this far below its best and stays there: a storey went, that is a warning
   collapseCm: 16, collapseFraction: 0.38, // this far is a collapse, and ends the run
-  noticeSec: 1.2,                    // the first of the two warnings must be at least this old when the fall starts
+  noticeSec: 1.2,                    // to count, a warning must be at least this old when the fall starts
+  quiet: 0.3, fallMost: 6, wreckMost: 2.5, // a fall is over once the pile has been still this long, seconds, or this long after its warning at the very most, and the next piece never waits longer than that
   thetaRef: 9,                       // degrees of spare tilt that count as completely safe
-  alarmOn: 0.62, alarmOff: 0.48,     // first warning
+  still: 0.56,                       // the most a pile that stands still can read. It is under the line where the first alarm, the meter and Pip let go, so everything above that means something is happening
+  sways: 0.12, shock: 0.25, sure: 0.45,            // the speed, 12 mm a second, at which she can see it move. Seconds past its edge that are only the shake of a landing, and how many more until it is as good as gone
+  alarmOn: 0.62, alarmOff: 0.57,     // first warning: this lean is worse than it was
   lying: 0.55, rolling: 1.5,         // the most a tampon lying still on top can read, and the spin, in radians a second (a centimetre a second), at which it is no longer still
-  criticalOn: 0.84, criticalOff: 0.7,// second warning
+  criticalOn: 0.84, criticalOff: 0.7,// second warning: it is going now
   alarmHold: 0.7,                    // seconds the stack must be calm before an alarm clears
   alarmGap: 5,                       // and the least time before the same alarm may ring again
   warnMemory: 12,                    // seconds a lean warning counts towards "told twice"

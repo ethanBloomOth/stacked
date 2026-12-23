@@ -123,7 +123,8 @@ export class Sound {
   }
   five(): void { this.phrase(pick(FIVES), 0.15, 0.085); }
   hero(): void { this.phrase(pick(HEROES), 0.16, 0.075); }
-  strike(n: number): void { this.play('warn', 0.7, 1, Math.min(2, Math.max(0, n - 1))); }
+  /** Each louder than the last, and the third is the loudest thing before the crash. The limiter leans on a long note, so the steps are bigger here than they come out. */
+  strike(n: number): void { const last = n > 2; this.play('warn', last ? 1 : 0.72, 1, last ? 2 : n - 1); }
   alarm(): void { this.creakAt = Math.max(this.creakAt, (this.ctx?.currentTime ?? 0) + 0.8); this.play('crack', 0.6, 0.96 + Math.random() * 0.08); }
   milestone(): void { this.play('sting', 0.7); }
   /** The tower goes. A crack, and a whistle that falls until something stops it. */

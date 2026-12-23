@@ -2,6 +2,7 @@ import * as RAPIER from '@dimforge/rapier3d';
 import { Quaternion } from 'three';
 import { engine } from './boot/engine';
 import { instantiateRapier } from './sim/rapier-glue';
+import type { Deal } from './sim/director';
 import { StackSim, folding, type Held, type Piece, type Rapier, type SimEvent } from './sim/world';
 import { CM, RULES } from './sim/params';
 import { DIM, SPECS, type Kind } from './sim/pieces';
@@ -34,6 +35,7 @@ const STIR = 0.08;                    // world units a second. A pile creaks whi
 const CREST: Record<Held['kind'], number[]> = { pad: [0.42, 0.55], liner: [0.24, 0.45], tampon: [0.16, 0.54, 0.13] };
 const DIP = 0.09;                     // seconds a tapped piece only sinks in the hand, 5 mm, before it falls. The second tap of a quick pair catches it there. A piece that was held or dragged goes at once
 const HUSH = 0.1;                     // and then it falls this long in silence, so a tap that turns out to be a turn never says it dropped
+const STALE = 0.8;                    // a piece let go of this long before it arrived waited for a fall to end. It stays where it was aimed, but nothing lets go by itself
 const WAIT = 0.2, STAMP = 1.2;                    // seconds before a warning is given, in case the tower is about to fold as well, and the most it is held back while it does
 const FOLDS = 0.3, HALF = 0.5, LONG = 1.6;       // this much of the stack dropping at once is a tower folding, and it is shown at half speed, for so many seconds at most: the same ticks, slower
 /** The fall, seconds after everything has been thrown. Time all but stops while it hangs, the crash waits for the first real weight to come down, and the wall for the last of it. */
@@ -103,6 +105,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
   // Every fall begins in the hand, `air` seconds of it so far, `from` this height, so it moves on the very next frame. It
   // need not ask whether the pile is ready: the simulation takes a new piece long before a fall could reach it. `dip` is how much of `air` goes by first, for a tap made at `since`. `grip` is the hand's piece as it is drawn, turning.
   // `ahead` is aim for a piece that is not in the hand yet, `sent` the aim of one that was let go before it even arrived.
+  let dealt: Deal | null = null;                                    // what the card shows
   let lift: 0 | 1 | 2 = 0, since = 0, air = 0, dip = 0, tip = 1, from = 0, drawn = 0, tuck = 0, blown = false, coming = false, hand: Held | null = null, grip: Held | null = null;
   const ahead = { x: 0, turns: 0 }, sent = { x: 0, turns: 0 }, none = { x: 0, turns: 0 };
   let hush = 0, wait = 0, was = 0, before = 0, worst = 0, shown = 0, slid = false, kept = 0, cut = 0, landed: Piece | null = null;      // `kept` is where the piece in the hand was aimed, `cut` where there was room for it
@@ -154,7 +157,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
   function hands(dt: number): void {
     if (sim.held !== hand) {
       hand = sim.held; grip = null; tip = 1; kept = cut;
-      if (hand) { const a = lift ? sent : ahead; for (; a.turns > 0; a.turns--) sim.rotateHeld(); slid = a.x !== 0; if (slid) sim.moveTo(a.x); a.x = 0; grip = Object.assign(Object.create(hand) as Held, { rot: new Quaternion().copy(hand.rot as Quaternion) }); }
+      if (hand) { const a = lift ? sent : ahead; if (lift && clock - since > STALE) { lift = 0; Object.assign(ahead, none); } for (; a.turns > 0; a.turns--) sim.rotateHeld(); slid = a.x !== 0; if (slid) sim.moveTo(a.x); a.x = 0; grip = Object.assign(Object.create(hand) as Held, { rot: new Quaternion().copy(hand.rot as Quaternion) }); }
     }
     if (!hand || !lift || coming) return;
     if (!air) { from = hand.y - tuck; tuck = 0; dip = lift === 1 ? Math.max(0, DIP - (clock - dt - since)) : 0; }      // a tap that has waited for its piece has waited enough
@@ -191,7 +194,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
   function begin(): void {
     audio.unlock(); audio.altitude(0);
     sim.free(); sim = fresh(); products.clear(); fx.reset(); room.reset(); hud.reset(); hud.record(best); hud.show(true);
-    hud.next(sim.next.kind, sim.next.pose); hud.strikes(0);
+    hud.next((dealt = sim.next).kind, dealt.pose); hud.strikes(0);
     light(strip); weight.clear(); forget(); hand = grip = landed = null; hush = shown = 0; wait = 0.2; slid = false; coming = true;
     if (mode === 'title') pip.move();
     mode = 'play'; rig.cut('play'); acc = 0; pace = 1; x = 0; owed = null; lit = ended = fell = crashed = knocked = downAt = din = 0; folds = foldAt = stamped = -9; peeks = sorry = skip = false; told = false; bonus = 0; input.start(); pip.show(true); pip.mood('idle', 0);
@@ -207,8 +210,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
         const k = e.piece.kind;
         audio.land(k, e.impact, HOP, met(sim.pieces, e.piece, e.x, e.y), Math.min(1, sim.best / 20)); weight.land(e.piece, e.impact); fx.land(e.x, e.y, e.piece, e.impact);
         rig.thump(e.impact * e.piece.spec.mass); buzz(k === 'pad' ? 16 : k === 'liner' ? 5 : [7, HOP * 1000 - 7, 4]);
-        landed = e.piece; before = was; hush = worst = shown = 0; wait = 0.2; slid = false;
-        hud.next(sim.next.kind, sim.next.pose); break;
+        landed = e.piece; before = was; hush = worst = shown = 0; wait = 0.2; slid = false; break;
       }
       case 'settle':
         if (landed === e.piece) { if (e.clean) cheer(e.piece, e.streak); landed = null; }
@@ -288,6 +290,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
       if (guard >= 8) acc = 0;                                               // never spiral on a slow frame
       if (hand && air) hand.y = from = sim.canDrop ? from : Math.max(from, hand.y);      // the hand follows the top of the pile. A fall that has begun does not, once that top has been measured
       for (const e of sim.drain()) on(e);
+      if (dealt !== sim.next) hud.next((dealt = sim.next).kind, dealt.pose);      // not when a piece lands: while the last one brings half the pile down, nothing is handed out
       if (owed && ((clock - folds > 0.3 && clock - owedAt > WAIT) || clock - owedAt > STAMP || sim.over)) stamp();
       if (mode === 'fall') ending(dt);
       worst = Math.max(worst, sim.balance.danger);
@@ -301,7 +304,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
       }
       if (mode === 'play' && landed && sim.tick - landed.landedAt > BEAT * sim.P.hz) {
         const lean = Math.max(sim.balance.raw, sim.balance.danger);
-        if (sure(landed, worst, lean)) cheer(landed, sim.streak + 1); else if (hush < SEEN && tidy(landed, worst, lean, before, shift)) cheer(landed, 0);
+        if (sure(landed, worst, lean, sim.balance.spare)) cheer(landed, sim.streak + 1); else if (hush < SEEN && tidy(landed, worst, lean, before, shift)) cheer(landed, 0);
       }
       audio.roll(Math.min(1, roll / 1.6)); audio.slide(sim.flown || mode === 'end' ? 0 : ear.rush);      // loops: they hold the last thing they were told, so the frame that ends a run is the one that stops them
       if (shift > STIR) stirred = clock;
@@ -332,7 +335,9 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
     rig.foot = hud.foot; rig.update(dt, top, mode === 'play' ? b.danger : 0, b.dir, mode === 'title' ? undefined : sim.pieces);
     if (mode === 'fall' || mode === 'end') top = rig.crest;
     fx.aim(show, drawn + tuck); room.update(dt, top, clock, top * (1 + (bonus * CM) / Math.max(1, sim.best))); fx.update(dt, top, mode === 'play' ? b.danger : 0);
-    hud.lean(mode === 'play' ? b.danger : 0, b.dir); hud.update(dt);
+    // Lost is lost: the meter stays full and red and the frame stands still until the wall is down.
+    if (mode === 'play') hud.lean(b.danger, b.dir); else if (mode === 'fall') hud.lean(1, b.dir, true);
+    hud.update(dt);
     still = moving ? 0 : still + 1;
     if (still < 3) stage.renderer.shadowMap.needsUpdate = true;
     bonus += (sim.bonusCm - bonus) * Math.min(1, dt * 5);
