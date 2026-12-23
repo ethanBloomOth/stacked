@@ -103,6 +103,8 @@ export class StackSim {
   private warned = false; private wreck = false; private since = 0; private owes = false;  // this fall has cost its warning, the pile is coming down or still on the move after it, since when, and a piece is owed
   private firm = 90; private strain = 0;                               // the spare tilt by weight alone, and what the danger would be if it went by that, moving or not. Only sleep asks for the one, and only the dealing of an easy piece for the other
   private tips = 0; private heft = 0; private past = 0; private off = 0;                       // how much of the pile is past its edge now, 0.7 for one piece to 1 for half of it, and when any last was. For how many seconds, and for how many a piece has had nothing under it
+  private fold: { spare: number; dir: number } | null = null;            // the storey on columns that is nearest to folding, in real degrees, and the way it would go
+  private slack = 90;                                                   // the spare tilt of the part the danger goes by, on the scale of a wide footing. balance.spare is in real degrees
   private lately = 12; private used = 12; private sagging = 0;           // the spare tilt of the last tenth of a second, the one she is used to, and for how many seconds the reading has wanted to fall
   private ref = 0;                   // height that a collapse is measured from
   private passedWall = false;
@@ -505,9 +507,51 @@ export class StackSim {
       const mass = tilt(mx / m + going, l, r, h), was = Math.min(lying ? RULES.lying : 1, risk(0.72 + 0.28 * share, mass));
       if (was > light || (light === 0 && mass < firm)) { light = Math.max(light, was); firm = mass; }
     }
-    const b = this.balance; this.firm = firm; this.tips = tips; this.strain += (light - this.strain) * (light > this.strain ? 0.4 : 0.07);
-    this.balance = { ...b, lean: worst, dir: dir || b.dir, comX: cx, left: cl, right: cr, spare, supportedTop: top };
+    // Columns have 3 degrees where a wide footing has 9, and a storey that stands straight has nothing the matter with it. So the first degree is free, and the rest is stretched over the same scale.
+    this.fold = null;
+    for (const s of this.storeys(up, rests, loads, vel)) {
+      if (!this.fold || s.spare < this.fold.spare) this.fold = s;
+      const weight = 0.7 + 0.3 * Math.min(1, (s.m / total) * 2.5), theta = (s.spare * RULES.thetaRef) / RULES.foldRef, lean = risk(weight, theta);
+      if (theta < 0) tips = Math.max(tips, weight);
+      if (lean > worst) { worst = lean; spare = theta; dir = s.dir; cx = s.x; cl = s.l; cr = s.r; }
+    }
+    const b = this.balance; this.firm = firm; this.tips = tips; this.slack = spare; this.strain += (light - this.strain) * (light > this.strain ? 0.4 : 0.07);
+    this.balance = { ...b, lean: worst, dir: dir || b.dir, comX: cx, left: cl, right: cr, spare: Math.min(spare, this.fold?.spare ?? 90), supportedTop: top };
     return top;
+  }
+  /**
+   * The other way a pile goes. A floor on a pair of columns is a hand's width from the end of what holds it up, and yet both columns can lean over together
+   * under it, like the sides of a gate. So every storey that stands on nothing but upright tampons is asked again: how many degrees until its columns fold?
+   * One folds when its load is past the edge of its foot, 6 mm out and 105 mm down. Together they go when the pushes of all of them, each by the load it bears, add up
+   * to that. A storey that rests on anything else as well cannot go this way, because that holds it still. Reads the same contacts and loads as `weigh` and touches nothing.
+   */
+  private storeys(up: number[][], rests: Array<Array<[number, number, number]>>, loads: Array<Array<[number, number, number]>>, vel: number[]): Array<{ spare: number; m: number; dir: number; x: number; l: number; r: number }> {
+    const P = this.pieces, out: ReturnType<StackSim['storeys']> = [], done = new Set<number>(), column = (i: number): boolean => { const p = P[i]!; return p.kind === 'tampon' && p.pose === 1 && Math.abs(rotate(p.rot, [0, 1, 0])[1]) > 0.8; };
+    for (let i = 0; i < P.length; i++) {
+      if (done.has(i) || !up[i]!.length || !P[i]!.supported || !column(i)) continue;
+      // Everything that would travel with the floor on top of this one, and every other column that would have to lean for it.
+      const legs = new Set([i]), floor = new Set<number>(), todo = [...up[i]!]; let held = false;
+      while (todo.length && !held) {
+        const k = todo.pop()!;
+        if (floor.has(k)) continue;
+        floor.add(k); todo.push(...up[k]!);
+        for (const [low, f] of loads[k]!) if (f > 0 && !floor.has(low)) { if (low < 0) held = true; else if (!column(low)) todo.push(low); else if (!legs.has(low)) { legs.add(low); todo.push(...up[low]!); } }
+      }
+      let push = 0, right = 0, left = 0, m = 0, mv = 0, mx = 0, l = Infinity, r = -Infinity;
+      for (const k of floor) { m += P[k]!.spec.mass; mv += P[k]!.spec.mass * vel[k]!; }
+      for (const c of legs) {
+        done.add(c); held ||= floor.has(c);
+        let f = 0, t = 0, y = 0, n = 0, foot = 0, a = Infinity, b = -Infinity;
+        for (const u of new Set(up[c]!)) { for (const [low, load, turn] of loads[u]!) if (low === c) { f += load; t += turn; } for (const [low, , at] of rests[u]!) if (low === c) { y += at; n++; } }
+        for (const [, x, at] of rests[c]!) { a = Math.min(a, x); b = Math.max(b, x); foot += at; }
+        if (!f || !n || !rests[c]!.length) continue;
+        const h = Math.max(0.3, y / n - foot / rests[c]!.length), x = t / f + (mv / m) / Math.sqrt(-this.P.gravity / h);
+        push += f; right += (f * (b - x)) / h; left += (f * (x - a)) / h; mx += f * x; l = Math.min(l, a); r = Math.max(r, b);
+      }
+      if (held || !push) continue;
+      out.push({ spare: (Math.atan(Math.min(left, right) / push) * 180) / Math.PI, m, dir: right < left ? 1 : -1, x: mx / push, l, r });
+    }
+    return out;
   }
   /**
    * From how near its edge the pile stands to how worried anyone should be. A pile that stands still, however near, is at most `still` of the way up and in lime: nothing but the next
@@ -515,7 +559,7 @@ export class StackSim {
    * so that it can be seen, for longer than a landing shakes it, or something already has nothing under it. While that falls the reading holds, because the pile it has left behind is steadier than ever.
    */
   private signal(): void {
-    const b = this.balance, dt = 4 / this.P.hz, over = this.tips > 0 && this.stir > RULES.sways, clamp = (v: number): number => Math.max(0, Math.min(1, v)), spare = Math.max(-6, Math.min(12, b.spare));
+    const b = this.balance, dt = 4 / this.P.hz, over = this.tips > 0 && this.stir > RULES.sways, clamp = (v: number): number => Math.max(0, Math.min(1, v)), spare = Math.max(-6, Math.min(12, this.slack));
     if (over) this.heft = this.tips;
     this.past = over ? Math.min(RULES.shock + RULES.sure, this.past + dt) : Math.max(0, this.past - 2 * dt);
     this.off = this.pieces.some((p) => p.landed && !p.lost && !p.supported && !p.spent) ? this.off + dt : 0;
