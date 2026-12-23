@@ -52,7 +52,7 @@ export const RULES = {
   slumpCm: 7, slumpFraction: 0.12,   // the top falls this far below its best and stays there: a storey lay down. What is left is measured afresh
   collapseCm: 16, collapseFraction: 0.38, // this far is a collapse, and ends the run
   ruinCm: 30, ruinFraction: 0.5,     // and this far in one fall ends it even if that fall has already cost a warning
-  openCm: 40,                        // a tower this tall can still end the run in the fall that has just cost a warning, so the warning waits to see: 5 of 83 did, and none of 41 from lower, where she is told at once
+  openCm: 40,                        // a tower this tall can still end the run in the fall that has just cost a warning, if she had been told twice before it, so that warning waits to see. That is 1 in 90. Any other is shown at once
   noticeSec: 1.2,                    // to count, a warning must be at least this old when the fall starts
   quiet: 0.3, fallMost: 6, wreckMost: 2.5, // a fall is over once the pile has been still this long, seconds, or this long after its warning at the very most, and the next piece never waits longer than that
   thetaRef: 9,                       // degrees of spare tilt that count as completely safe
@@ -71,7 +71,7 @@ export const RULES = {
   criticalOn: 0.84, criticalOff: 0.7,// second warning: it is going now
   alarmHold: 0.7,                    // seconds the stack must be calm before an alarm clears
   alarmGap: 5,                       // and the least time before the same alarm may ring again
-  scare: 2.5,                        // seconds. Alarms and crosses closer together than this are one scare, and one scare is being told once
+  scare: 2.5,                        // seconds. Alarms and crosses closer together than this are one scare, and one scare is being told once, as long as it is over before the fall it is counted for begins
   plain: 0.8,                        // and nobody could miss it: it cost a cross, or the meter went red, or it stayed swollen for this many seconds because of something the pile did. The swell at the brink is none of these
   warnMemory: 12,                    // seconds a scare that cost nothing counts towards "told twice". One that cost a cross counts for the whole run
   wallTopCm: 42,                     // where the bathroom wall ends
