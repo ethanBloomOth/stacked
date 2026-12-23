@@ -59,8 +59,10 @@ export const RULES = {
   foldRef: 2.3,                      // the same for a storey on upright tampons. Standing straight it has 3.3, so it has to lean a degree before it counts at all
   still: 0.56,                       // the most a pile that stands still can read. It is under the line where the first alarm, the meter and Pip let go, so everything above that means something is happening
   sways: 0.12, shock: 0.25, sure: 0.45,            // the speed, 12 mm a second, at which she can see it move. Seconds past its edge that are only the shake of a landing, and how many more until it is as good as gone
+  news: 0.3,                         // and the speed something has to have, 3 cm a second, for a lean that has got worse to be news. Of 133 swells of the meter with less than that going on, one came to anything
   turns: 0.35,                       // seconds the lean has to be to the other side before anything says so
   topple: 0.24, tipping: 0.8,        // a piece that has turned this far in one go, 14 degrees, and is still turning at least this fast, radians a second, is going over
+  slide: 0.2,                        // and one that has gone this far in one go, 2 cm, and is still going fast enough to see, is on its way off
   alarmOn: 0.62, alarmOff: 0.57,     // first warning: this lean is worse than it was
   lying: 0.55, rolling: 1.5,         // the most a tampon lying still on top can read, and the spin, in radians a second (a centimetre a second), at which it is no longer still
   criticalOn: 0.84, criticalOff: 0.7,// second warning: it is going now

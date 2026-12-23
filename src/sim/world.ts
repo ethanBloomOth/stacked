@@ -11,7 +11,7 @@ export interface Piece {
   pos: Vec; rot: Quat; prevPos: Vec; prevRot: Quat;
   landed: boolean; lost: boolean; loose: boolean; supported: boolean; droppedAt: number; landedAt: number; order: number;
   top: number; hero: boolean; interlocked: boolean; stood: number; spent: boolean;      // how high it came to rest, and that it came down in a fall that has been paid for
-  restX: number; restY: number; restTurn: number; spin: number; turned: number;                        // how fast it is turning in the plane of play, and how far it has turned in one go, radians
+  restX: number; restY: number; restTurn: number; spin: number; turned: number; slid: number;          // how fast it is turning in the plane of play, how far it has turned in one go, radians, and how far it has travelled in one go since it came down
 }
 export interface Held extends Deal { x: number; y: number; rot: Quat; ghostY: number; ghostOn: boolean }
 export type SimEvent =
@@ -270,7 +270,7 @@ export class StackSim {
     this.asleep = false;
     for (const p of this.pieces) p.body.wakeUp();
     const pos = { x: h.x, y: h.y, z: 0 };
-    const piece: Piece = { id, kind: h.kind, spec, pose: h.pose, body, colliders, pos, rot: h.rot, prevPos: pos, prevRot: h.rot, landed: false, lost: false, loose: false, supported: false, droppedAt: this.tick, landedAt: 0, order: ++this.order, top: h.y, hero: false, interlocked: false, stood: 0, spent: false, restX: 0, restY: 0, restTurn: 0, spin: 0, turned: 0 };
+    const piece: Piece = { id, kind: h.kind, spec, pose: h.pose, body, colliders, pos, rot: h.rot, prevPos: pos, prevRot: h.rot, landed: false, lost: false, loose: false, supported: false, droppedAt: this.tick, landedAt: 0, order: ++this.order, top: h.y, hero: false, interlocked: false, stood: 0, spent: false, restX: 0, restY: 0, restTurn: 0, spin: 0, turned: 0, slid: 0 };
     this.pieces.push(piece);
     this.held = null;
     return piece;
@@ -315,6 +315,7 @@ export class StackSim {
       }
       if (this.flown) { this.fly(p, v); continue; }
       p.spin = toGame(w).z; p.turned = Math.abs(p.spin) > 0.15 ? p.turned + p.spin / P.hz : 0;
+      p.slid = go > RULES.sways && this.tick - p.landedAt > RULES.shock * P.hz ? p.slid + go / P.hz : 0;
       fastest = Math.max(fastest, go); spin = Math.max(spin, turn);
       if (p.lost) continue;
       stir = Math.max(stir, go, turn / 2); sinks ||= (p.prevPos.y - p.pos.y) * P.hz > 0.6;
@@ -608,8 +609,8 @@ export class StackSim {
   }
   /**
    * From how near its edge the pile stands to how worried anyone should be. A pile that stands still, however near, is at most `still` of the way up and in lime: nothing but the next
-   * piece can take it. The rest of the scale has to be earned. Either the lean is worse than the one she is used to, or some of it has been past its edge, and moving
-   * so that it can be seen, for longer than a landing shakes it, or something already has nothing under it, or most of the tower has just gone and is about to be charged for. One piece going over is worth the first alarm by itself, however long the pile below it has been leaning. Until the warning is given the reading holds, because the pile left behind is steadier than ever.
+   * piece can take it. The rest of the scale has to be earned. Either the lean is worse than the one she is used to and she can see something move, or some of it has been past its edge, and moving
+   * so that it can be seen, for longer than a landing shakes it, or something already has nothing under it, or most of the tower has just gone and is about to be charged for. One piece going over is worth the first alarm by itself, however long the pile below it has been leaning, and so is one that slides: of the slides nothing else gave away, half ended in a loss once they had gone 2 cm, and more than eight in ten once they had gone 5. Until the warning is given the reading holds, because the pile left behind is steadier than ever.
    * A storey on columns goes another way: past its folding point it leans on by itself, at first so slowly that nobody sees it move, and then all at once. Three in four that are still past it after a landing's shake come down, so that alone is
    * the first alarm, and four degrees further it is red. Nothing else that creeps past an edge is a sign of much: one in eight.
    */
@@ -617,13 +618,14 @@ export class StackSim {
     const b = this.balance, dt = 4 / this.P.hz, over = this.tips > 0 && this.stir > RULES.sways, clamp = (v: number): number => Math.max(0, Math.min(1, v)), spare = Math.max(-6, Math.min(12, this.slack));
     if (over) this.heft = this.tips;
     this.past = over ? Math.min(RULES.shock + RULES.sure, this.past + dt) : Math.max(0, this.past - 2 * dt);
-    let loose = false, topple = 0, weight = 0, along = 0;
-    for (const p of this.pieces) if (p.landed && !p.lost && !p.spent) { loose ||= !p.supported; const vx = (p.pos.x - p.prevPos.x) * this.P.hz; if (Math.hypot(vx, (p.pos.y - p.prevPos.y) * this.P.hz) > 0.6) { weight += p.spec.mass; along += p.spec.mass * vx; } if (Math.abs(p.spin) > RULES.tipping && (p.kind !== 'tampon' || p.pose)) topple = Math.max(topple, Math.abs(p.turned)); }      // a roller only rolls
+    let loose = false, topple = 0, slide = 0, weight = 0, along = 0;
+    for (const p of this.pieces) if (p.landed && !p.lost && !p.spent) { loose ||= !p.supported; slide = Math.max(slide, p.slid); const vx = (p.pos.x - p.prevPos.x) * this.P.hz; if (Math.hypot(vx, (p.pos.y - p.prevPos.y) * this.P.hz) > 0.6) { weight += p.spec.mass; along += p.spec.mass * vx; } if (Math.abs(p.spin) > RULES.tipping && (p.kind !== 'tampon' || p.pose)) topple = Math.max(topple, Math.abs(p.turned)); }      // a roller only rolls
     this.off = loose ? this.off + dt : 0;
     this.lately += (spare - this.lately) * 0.06;
-    const worse = clamp((this.used - this.lately - 2.5) / 2.5), gone = this.heft * clamp((this.past - RULES.shock) / RULES.sure);
+    const worse = this.stir > RULES.news ? clamp((this.used - this.lately - 2.5) / 2.5) : 0, gone = this.heft * clamp((this.past - RULES.shock) / RULES.sure);
     let raw = RULES.still * b.lean + (1 - RULES.still) * Math.max(gone, 0.6 * worse);
     if (topple > RULES.topple) raw = Math.max(raw, Math.min(0.8, 0.6 + topple / 4));
+    if (slide > RULES.slide) raw = Math.max(raw, Math.min(0.8, 0.6 + slide * 0.3));
     const folded = this.fold ? -this.fold.spare : -1;
     this.folds = folded > 0 ? this.folds + dt : Math.max(0, this.folds - 2 * dt);
     if (this.folds > RULES.shock) raw = Math.max(raw, 0.66 + 0.24 * clamp(folded / 4));
