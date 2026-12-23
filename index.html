@@ -12,61 +12,138 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Stacked">
-<link rel="preload" as="image" type="image/avif" href="/src/assets/wall.avif" fetchpriority="high">
-<link rel="preload" as="font" type="font/woff2" href="/src/assets/helvetica-roman.woff2" crossorigin>
-<link rel="preload" as="image" type="image/svg+xml" href="/src/assets/logo_mascot.svg">
+<!-- Only a phone needs these, so the browser is not told to fetch them. The script below asks for them itself, before the loader has even arrived. -->
+<link rel="later" href="/src/assets/wall.avif">
+<link rel="later" href="/src/assets/products.glb">
+<link rel="later" href="/src/assets/cotton.avif">
 <link rel="icon" type="image/png" href="/src/assets/pip.png">
 <style>
-@font-face{font-family:'Helvetica Roman';src:url('/src/assets/helvetica-roman.woff2') format('woff2');font-weight:400;font-style:normal;font-display:swap}
-/* Metric-matched stand-in: same advance widths and vertical metrics, so a late font can never move anything. */
+/* The brand face travels inside this file (6 KB), so it cannot arrive late or fail on its own. */
+@font-face{font-family:'Helvetica Roman';src:url('/src/assets/helvetica-roman.woff2?inline') format('woff2');font-weight:400;font-style:normal;font-display:block}
+/* Only for a phone that refuses every web font, such as one in Lockdown Mode. Same widths, same metrics. */
 @font-face{font-family:'Helvetica Roman Fallback';src:local('Helvetica'),local('Arial');font-weight:400;ascent-override:71.8%;descent-override:20.7%;line-gap-override:0%;size-adjust:100%}
-:root{--lime:#C0FF71;--lime-hover:#A6E950;--house:#170709;--canvas:#150609;--card:#221019;--popover:#1C0D14;--cocoa:#381405;--red:#ED3F21;--ink:#FFFFFF;--body:rgba(255,255,255,.82);--muted:rgba(255,255,255,.55);--hair:rgba(255,255,255,.12);
---st:env(safe-area-inset-top,0px);--sr:env(safe-area-inset-right,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px)}
-*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+:root{--native:300px;--pip:min(100px,var(--native));--lime:#C0FF71;--lime-hover:#A6E950;--house:#170709;--canvas:#150609;--card:#221019;--popover:#1C0D14;--cocoa:#381405;--red:#ED3F21;--ink:#FFFFFF;--body:rgba(255,255,255,.82);--muted:rgba(255,255,255,.55);--hair:rgba(255,255,255,.12);
+--st:env(safe-area-inset-top,0px);--sr:env(safe-area-inset-right,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--vh:1vh}
+/* A hundredth of the height she can see. Safari's own vh also counts the strip behind its toolbar: 589 on an iPhone SE that shows 549. */
+@supports(height:1dvh){:root{--vh:1dvh}}
+/* Pip's file is 300 pixels across and she is never drawn past it. --native is 300 over the most pixels per px in each band. Rules, not a
+   script, because the pixels can change under her: a zoom, or a window dragged to a sharper monitor. */
+@media(min-resolution:1.01dppx){:root{--native:240px}}
+@media(min-resolution:1.26dppx){:root{--native:200px}}
+@media(min-resolution:1.51dppx){:root{--native:150px}}
+@media(min-resolution:2.01dppx){:root{--native:100px}}
+@media(min-resolution:3.01dppx){:root{--native:75px}}
+@media(min-resolution:4.01dppx){:root{--native:50px}}
+@media(min-resolution:6.01dppx){:root{--native:30px}}
+*{box-sizing:border-box;margin:0;padding:0;font-weight:400;font-style:normal;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 html,body{height:100%;overflow:hidden;overscroll-behavior:none;background:var(--canvas);color:var(--body);-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body{position:fixed;inset:0;touch-action:none;font:400 16px/1.3 'Helvetica Roman','Helvetica Roman Fallback';font-synthesis:none;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
 button{font:inherit;color:inherit;background:none;border:0;touch-action:manipulation}
-.wall{position:absolute;inset:0;background:var(--canvas) url('/src/assets/wall.webp') 34% 50%/cover no-repeat;background-image:image-set(url('/src/assets/wall.avif') type('image/avif'),url('/src/assets/wall.webp') type('image/webp'))}
+/* The same photo twice: 4 KB of it inside this file, there from the first frame, and the real one over it as soon as it has landed. */
+.wall{position:absolute;inset:0;background:var(--canvas) url('/src/assets/wall-first.avif?inline') 34% 50%/cover no-repeat}
+.wall::before{content:'';position:absolute;inset:0;background:var(--wall) 34% 50%/cover no-repeat;opacity:0;transition:opacity .5s}
+html[data-wall] .wall::before{opacity:1}
+html[data-mode=gate]{--wall:image-set(url('/src/assets/wall.avif') type('image/avif'),url('/src/assets/wall.webp') type('image/webp'))}
+html[data-mode=gate] .wall::before{opacity:1}
 /* The lockup is solid black by law, so it always sits on a lime plate with clear space. */
 .plate{display:block;background:var(--lime);border-radius:4px;padding:22px 24px;width:232px}
 .plate img{display:block;width:100%;height:auto;aspect-ratio:264/115}
-.pip{display:block;width:var(--pip,100px);height:var(--pip,100px);transform-origin:50% 85%}
-.pill{background:var(--lime);color:var(--cocoa);padding:.04em .32em;border-radius:.08em;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.pip{display:block;width:var(--pip);height:var(--pip);transform-origin:50% 85%}
+.pill{background:var(--lime);color:var(--cocoa);padding:.2em .3em 0;border-radius:.08em;-webkit-box-decoration-break:clone;box-decoration-break:clone}
 .head{color:var(--ink);text-transform:uppercase;letter-spacing:-.025em;line-height:.95}
+.hang{display:block}
 .screen{position:absolute;inset:0;display:none;flex-direction:column}
-#boot{justify-content:flex-end;padding:calc(var(--st) + 28px) 28px calc(var(--sb) + 40px)}
-#boot .plate{margin:auto 0 auto -2px}
-#boot .who{display:flex;align-items:flex-end;gap:4px;margin:0 0 14px -18px}
-#boot .line{color:var(--ink);font-size:19px;line-height:1.2;letter-spacing:-.01em;padding-bottom:26px;max-width:210px}
-#boot .track{height:6px;background:var(--hair);border-radius:3px;overflow:hidden}
+#boot{z-index:6;justify-content:space-between;padding:calc(var(--st) + 24px) 24px calc(var(--sb) + 34px)}
+#boot>*{position:relative}
+#boot>.wall,#turn>.wall{position:absolute}
+#boot .plate{width:100%;max-width:min(400px,58*var(--vh));padding:26px 28px}
+#boot .line{font-size:min(11vw,6.6*var(--vh))}
+/* The count is the bar's own value, read straight off it, so it is as honest as the bar. */
+#boot .track{position:relative;height:5px;margin-top:min(48vw,27*var(--vh));background:var(--hair)}
+#boot .track::before{content:attr(aria-valuenow);position:absolute;left:0;bottom:calc(100% + 18px);margin-left:-.036em;color:var(--lime);font-size:min(40vw,22*var(--vh));line-height:.72;letter-spacing:-.038em;font-variant-numeric:tabular-nums}
+#boot .track[aria-valuenow^="1"]::before{margin-left:-.101em}
 #boot .fill{height:100%;background:var(--lime);transform:scaleX(0);transform-origin:0 50%}
-#boot .pip{animation:wait 1.5s steps(1) infinite}
-@keyframes wait{0%{transform:rotate(-4deg)}50%{transform:rotate(4deg) translateY(-3px)}}
-/* No text paints until the brand face is in, so a fallback glyph is never on screen. */
-html:not([data-type]) .line,html:not([data-type]) #gate-body,html:not([data-type]) #turn-body{visibility:hidden}
+#boot .pip{position:absolute;right:-14px;bottom:calc(5px - var(--pip)*.15);transform-origin:54% 85%;animation:wait 2.6s infinite}
+@keyframes wait{0%,34%{transform:rotate(-4deg) scale(.86)}17%{transform:rotate(-4.6deg) scale(.885,.83)}39%{transform:rotate(-5deg) scale(.93,.77);animation-timing-function:ease-out}45%{transform:translateY(-7%) rotate(1deg) scale(.81,.92);animation-timing-function:ease-in}51%{transform:rotate(6deg) scale(.93,.79)}58%,86%{transform:rotate(4deg) scale(.86)}72%{transform:rotate(4.6deg) scale(.885,.83)}90%{transform:rotate(5deg) scale(.93,.77);animation-timing-function:ease-out}95%{transform:translateY(-7%) rotate(0) scale(.81,.92);animation-timing-function:ease-in}100%{transform:rotate(-4deg) scale(.86)}}
+/* It did not load: a button where the bar was, and she sits down on it. */
+#boot .lost,html[data-lost] #boot .track,html[data-lost] #boot-line{display:none}
+html[data-lost] #boot .lost{display:block}
+#boot .go{width:100%;height:76px;margin-top:min(40vw,19*var(--vh));padding-top:6px;border-radius:6px;background:var(--lime);color:var(--cocoa);font-size:30px;line-height:1;letter-spacing:-.025em}
+#boot .go:active{background:var(--lime-hover);transform:translateY(3px) scale(.985)}
+@media(max-height:700px){#boot .go{height:66px;font-size:27px}}
+html[data-lost] #boot .pip{bottom:calc(76px - var(--pip)*.15);animation:sulk 3.4s infinite}
+@media(max-height:700px){html[data-lost] #boot .pip{bottom:calc(66px - var(--pip)*.15)}}
+@keyframes sulk{0%,34%,100%{transform:rotate(21deg) scale(.94,.74)}52%{transform:rotate(18deg) scale(.88,.81)}72%{transform:rotate(23deg) scale(.98,.69)}}
+/* She kicks off, and the whole wall flies up like a roller door with everything on it still in place. The room is simply there behind it. One solid thing
+   moves, so nothing is see-through and two tiled walls never show through each other. It leaves as fast as she does, so she never catches up with the words. */
+#boot{will-change:transform}
+#boot>.wall{top:-40px}
+#boot.gone{pointer-events:none;transform:translateY(-101%);transition:transform .38s cubic-bezier(.22,.22,.7,.85) .12s}
+/* She is standing up perfectly well, on what will be the floor. It is the phone that is lying down. The floor is the phone's own bottom end, on the right or the
+   left by which way it was turned, so the camera is always at the other end, behind the words. It takes all the room the words leave, so she is always beside them. */
+#turn{--pip:min(var(--native),40*var(--vh));--out:max(32px,calc(var(--sl) + 16px));background:var(--canvas)}
+#turn-body{position:absolute;inset:0;display:flex;padding-left:var(--out)}
+#turn-words{margin:auto 0}
+#turn .head{font-size:min(25.5*var(--vh),12.6vw)}
+#turn p{margin-top:16px;font-size:19px;color:var(--body)}
+#turn .floor{position:relative;flex:1;margin-left:calc(var(--pip)*.72 + 20px);background:var(--card);box-shadow:0 0 0 1px var(--hair)}
+#turn .stand{position:absolute;top:50%;left:0;transform:rotate(-90deg)}
+#turn .pip{position:absolute;left:calc(var(--pip)*-.54);top:calc(var(--pip)*-.85);transform-origin:54% 85%;animation:wait 2.6s infinite}
+html[data-floor=left] #turn{--out:max(32px,calc(var(--sr) + 16px))}
+html[data-floor=left] #turn-body{flex-direction:row-reverse;padding:0 var(--out) 0 0}
+html[data-floor=left] #turn .floor{margin:0 calc(var(--pip)*.72 + 20px) 0 0}
+html[data-floor=left] #turn .stand{left:100%;transform:rotate(90deg)}
+html:not([data-run]) #turn .mid{display:none}
+/* Canvas until the face, the lockup and Pip are all unpacked, and then the whole screen in one frame. No fallback glyph, no empty plate. */
+html:not([data-type]) #boot,html:not([data-type]) #gate-body,html:not([data-type]) #turn-body{visibility:hidden}
 html[data-mode=phone] #boot{display:flex}
 html[data-mode=gate] #gate{display:flex}
 html[data-mode=phone][data-turned] #turn{display:flex;z-index:90}
 #app{position:absolute;inset:0;display:none}
 html[data-mode=phone] #app{display:block}
-@media (prefers-reduced-motion:reduce){#boot .pip{animation:none}}
+@media (prefers-reduced-motion:reduce){#boot .pip{animation:none;transform:scale(.86)}html[data-lost] #boot .pip{animation:none;transform:rotate(21deg) scale(.94,.74)}#turn .pip{animation:none;transform:scale(.86)}}
 </style>
 <script>
 /* Phone or not, decided before anything heavy is requested. Capability only, never the user agent string:
-   a coarse primary pointer, real touch points, and a physically phone-sized screen. */
+   a coarse primary pointer, real touch points, and a phone-sized screen. The biggest Androids are 448 px across and
+   527 with everything set to its smallest. Tablets start at 600. */
 (function(d,w){
   function phone(){
-    return w.matchMedia('(pointer:coarse)').matches&&navigator.maxTouchPoints>0&&Math.min(screen.width,screen.height)<=500;
+    return w.matchMedia('(pointer:coarse)').matches&&navigator.maxTouchPoints>0&&Math.min(screen.width,screen.height)<600;
   }
+  function flag(name,on){if(on)d.dataset[name]='';else delete d.dataset[name]}
+  /* Says so only when something has changed. A browser's bar sliding away under a thumb resizes the page as well, and is nobody's business. */
   function read(){
-    d.dataset.mode=phone()?'phone':'gate';
-    if(w.innerWidth>w.innerHeight)d.dataset.turned='';else delete d.dataset.turned;
+    var mode=phone()?'phone':'gate',side=w.innerWidth>w.innerHeight,angle=screen.orientation?screen.orientation.angle:w.orientation;
+    if(angle%180)d.dataset.floor=angle==90?'right':'left';
+    if(mode==d.dataset.mode&&side=='turned' in d.dataset)return;
+    d.dataset.mode=mode;
+    flag('turned',side); flag('run',document.querySelector('.hud:not(.off)'));
     w.dispatchEvent(new Event('stacked:mode'));
   }
-  d.style.setProperty('--pip',Math.min(100,300/(w.devicePixelRatio||1))+'px');
-  document.fonts.load("16px 'Helvetica Roman'").then(function(){d.dataset.type=''});
   read();
+  /* On a phone the first downloads start here, a round trip ahead of the loader. It takes them over: see get() in src/boot/loader.ts. */
+  w.early={};
+  if(d.dataset.mode=='phone')document.querySelectorAll('link[rel=later]').forEach(function(l){
+    var stop=new AbortController,res=fetch(l.href,{signal:stop.signal});
+    res.catch(function(){}); w.early[l.href]={stop:stop,res:res};
+  });
+  /* If the loader itself is lost it is asked for once more, with a fresh page. If that fails too, or it has said nothing for twelve seconds, this screen
+     says so on its own. The page is only ever replaced once the site has answered: with no signal that would swap it for the browser's own. main.ts puts
+     something better in w.again. */
+  function lost(){if(w.again===fresh)d.dataset.lost=''}
+  function fresh(){
+    delete d.dataset.lost;
+    fetch(location.href,{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;location.reload()}).catch(function(){setTimeout(lost,500)});
+  }
+  function again(){if('lost' in d.dataset)w.again()}
+  w.again=fresh;
+  w.addEventListener('error',function(e){if(e.target.nodeName=='SCRIPT')performance.getEntriesByType('navigation')[0].type=='reload'?lost():fresh()},true);
+  setTimeout(lost,12000);
+  w.addEventListener('pointerup',again);
+  w.addEventListener('online',again);
   w.addEventListener('resize',read);
+  w.addEventListener('orientationchange',read);      // from one side straight to the other the page keeps its size
   w.matchMedia('(pointer:coarse)').addEventListener('change',read);
 })(document.documentElement,window);
 </script>
@@ -75,14 +152,23 @@ html[data-mode=phone] #app{display:block}
 <div id="app"></div>
 <section id="boot" class="screen" aria-label="Loading">
   <div class="wall"></div>
-  <span class="plate" style="position:relative"><img src="/src/assets/logo_mascot.svg" alt="On The House" width="264" height="115"></span>
-  <div style="position:relative">
-    <div class="who"><img class="pip" src="/src/assets/pip.png" alt="" width="300" height="300"><p class="line" id="boot-line">Hold on, diva.</p></div>
-    <div class="track" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100"><div class="fill" id="boot-fill"></div></div>
+  <span class="plate"><img src="/src/assets/logo_mascot.svg?inline" alt="On The House" width="264" height="115" decoding="sync"></span>
+  <div class="low">
+    <p class="head line" id="boot-line"><span class="hang" style="margin-left:-.077em">Hold on,</span> <span class="hang" style="margin-left:-.081em">diva.</span></p>
+    <div class="track" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="fill" id="boot-fill"></div></div>
+    <p class="head line lost"><span class="hang" style="margin-left:-.014em">That did</span> <span class="hang" style="margin-left:-.076em">not load.</span></p>
+    <button class="go lost">Go again</button>
+    <img class="pip" src="/src/assets/pip.png?inline" alt="" width="300" height="300" decoding="sync">
   </div>
 </section>
+<script>
+(function(d){
+  function show(){d.dataset.type=''}
+  Promise.all([document.fonts.load("16px 'Helvetica Roman'")].concat([].map.call(document.querySelectorAll('#boot img'),function(i){return i.decode()}))).then(show,show);
+})(document.documentElement);
+</script>
 <section id="gate" class="screen" aria-label="Phone only"><div class="wall"></div><div id="gate-body"></div></section>
-<section id="turn" class="screen" aria-label="Turn your phone"><div class="wall"></div><div id="turn-body"></div></section>
+<section id="turn" class="screen" aria-label="Turn your phone"><div id="turn-body"><div id="turn-words"><h1 class="head"><span class="hang" style="margin-left:-.061em">Stand up</span> <span class="hang" style="margin-left:-.061em">straight,</span> <span class="hang" style="margin-left:-.081em">diva.</span></h1><p>Turn your phone.<span class="mid"> I’ve got your stack.</span></p></div><div class="floor"><div class="stand"><img class="pip" src="/src/assets/pip.png?inline" alt="" width="300" height="300"></div></div></div></section>
 <noscript>Stacked needs JavaScript. Take what you need.</noscript>
 <script type="module" src="/src/boot/main.ts"></script>
 </body>

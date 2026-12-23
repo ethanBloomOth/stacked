@@ -1,5 +1,5 @@
-// Stand-in for @dimforge/rapier3d/rapier_wasm3d.js (see vite.config.ts): same exports, but the wasm bytes are
-// handed in by the loader so their download can be measured.
+// Stand-in for Rapier's rapier_wasm3d.js (see vite.config.ts): same exports, but the wasm bytes are handed in by
+// the loader so their download can be measured.
 // @ts-expect-error the package ships no types for its internal bindings file
 import * as bindings from '@dimforge/rapier3d/rapier_wasm3d_bg.js';
 // @ts-expect-error as above

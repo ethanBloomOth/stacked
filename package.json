@@ -7,11 +7,12 @@
     "dev": "vite --host",
     "build": "tsc --noEmit && vite build && node scripts/postbuild.mjs",
     "preview": "vite preview --host --port 4173",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "check:physics": "tsx scripts/lab/friction.ts && tsx scripts/lab/check.ts"
   },
   "dependencies": {
-    "@dimforge/rapier3d": "^0.21.0",
-    "@dimforge/rapier3d-compat": "^0.21.0",
+    "@dimforge/rapier3d": "0.21.0",
+    "@dimforge/rapier3d-simd": "0.21.0",
     "qrcode-generator": "^2.0.4",
     "three": "^0.188.0"
   },

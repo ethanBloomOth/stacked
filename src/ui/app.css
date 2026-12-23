@@ -1,7 +1,187 @@
 .gl{position:absolute;inset:0;width:100%;height:100%;display:block}
-.hud{position:absolute;inset:0;pointer-events:none}
-.height{position:absolute;left:20px;top:calc(var(--st) + 14px);color:var(--lime);display:flex;align-items:baseline}
-.height b{font-weight:400;font-size:116px;line-height:.8;letter-spacing:-.055em;font-variant-numeric:tabular-nums}
-.height i{font-style:normal;font-size:22px;margin-left:10px;color:var(--muted)}
-.lean{position:absolute;right:10px;bottom:22%;width:6px;height:36%;background:var(--lime);transform-origin:50% 100%}
-.go{position:absolute;left:50%;bottom:calc(var(--sb) + 56px);transform:translateX(-50%);background:var(--lime);color:var(--cocoa);font-size:22px;padding:18px 34px;border-radius:6px;letter-spacing:-.01em}
+button{position:relative;pointer-events:auto;touch-action:manipulation}
+:root{--weight:cubic-bezier(.2,.9,.25,1);--spring:cubic-bezier(.3,1.7,.45,1)}
+
+/* ---- numerals ---- */
+.digits{position:relative;display:block;height:.76em;transform-origin:0 .721em;line-height:0;color:var(--lime);font-variant-numeric:tabular-nums}
+/* The reels are all out of flow. This gives the box a real baseline, so anything set beside a number can stand on it. */
+.digits::before{content:'';display:inline-block;height:.721em}
+.digits>span{position:absolute;left:0;top:0;width:.556em;height:.76em;overflow:hidden;will-change:transform}
+.digits>span>span{position:absolute;inset:0;will-change:transform}
+.digits i{position:absolute;left:0;top:.0855em;line-height:.76em;letter-spacing:0}
+.digits i:first-child{transform:translateY(-.92em)}
+
+/* ---- during a run ---- */
+.hud{position:absolute;inset:0;pointer-events:none;overflow:hidden;padding:var(--st) var(--sr) var(--sb) var(--sl)}
+.read{position:absolute;z-index:1;left:20px;top:calc(var(--st) + 13px);transition:transform .34s var(--weight),opacity .2s}
+.num{transform-origin:0 0;will-change:transform}
+/* The unit sits under the number, not after it: nothing that counts can push it about, and the figures get the whole row. */
+.under{position:absolute;left:0;top:0;display:flex;align-items:flex-end;will-change:transform}
+.cm{font-size:24px;line-height:1;letter-spacing:-.02em;color:var(--muted)}
+.under .cm{margin:0 18px 0 -1px}
+.plus{position:absolute;left:0;top:-23px;transform-origin:0 100%;font-size:28px;line-height:1;letter-spacing:-.03em;color:var(--lime);opacity:0}
+.marks{display:flex;gap:9px}
+.mark{display:block;width:27px;height:27px;overflow:visible}
+@media (max-width:359px){.under .cm{margin-right:10px}.marks{gap:4px}}
+.mark path{transform-origin:12px 12px}
+.mark .x{fill:none;stroke:rgba(255,255,255,.3);stroke-width:1.15;stroke-linejoin:round}
+.mark .shock{fill:none;stroke:var(--ink);stroke-width:3;opacity:0}
+.mark.used .x{fill:var(--ink);stroke:var(--ink)}
+.mark.used:last-child .x{fill:var(--red);stroke:var(--red)}
+.mark.used:last-child .shock{stroke:var(--red)}
+
+.next{position:absolute;right:16px;top:calc(var(--st) + 16px);width:82px;height:var(--next);border-radius:6px;background:var(--card);box-shadow:inset 0 0 0 1px var(--hair);transition:transform .34s var(--weight),opacity .2s}
+.next span{position:absolute;left:10px;top:8px;font-size:12px;line-height:1;color:var(--muted)}
+.slot{position:absolute;inset:21px 6px 4px;overflow:hidden}
+.slot img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;transform-origin:50% 90%}
+.slot img.on{opacity:1}
+
+/* Quiet when calm, but always there: she has to know where to look before she needs to. Three states above rest, each a hard step up, and a fourth that is the end. */
+.ledge{position:absolute;right:calc(var(--sr) + 9px);top:var(--ledge);width:68px;height:6px;border-radius:2px;background:linear-gradient(var(--hair),var(--hair)),linear-gradient(var(--hair),var(--hair)),var(--card);transition:transform .3s var(--weight),opacity .2s}
+/* She is drawn bigger where the pixels are coarser, and it has to hide all of her. */
+@media (min-width:400px) and (max-resolution:2.7dppx){.ledge{width:76px}}
+.lean{position:absolute;right:calc(var(--sr) + 9px);top:calc(var(--ledge) + 12px);height:32%;width:6px}
+.lean .col{position:absolute;inset:0;display:flex;flex-direction:column;gap:3px;transform-origin:100% 0;transition:transform .22s var(--spring)}
+.lean .col i{flex:1;background:rgba(255,255,255,.26);border-radius:1px}
+.lean .col i.on{background:var(--lime)}
+.lean .col i.red.on,:is([data-lean="3"],[data-lean="4"]) .col i.on{background:var(--red)}
+.lean .col i:nth-child(8){margin-bottom:5px}
+.dir{position:absolute;right:calc(100% + 6px);bottom:-8px;opacity:0;transition:opacity .25s;will-change:transform}
+.dir b{display:block;width:12px;height:16px;background:var(--ink);clip-path:polygon(0 50%,100% 0,100% 100%);transform:scale(.6);transition:transform .16s}
+.dir[data-way=right] b{transform:scale(-.6,.6)}
+.hud[data-lean="1"] .dir{opacity:.55}
+:is([data-lean="2"],[data-lean="3"],[data-lean="4"]) .col{transform:scale(2.2,1.06)}
+:is([data-lean="2"],[data-lean="3"],[data-lean="4"]) .dir{opacity:1}
+:is([data-lean="2"],[data-lean="3"],[data-lean="4"]) .dir b{transform:translateX(-8px)}
+:is([data-lean="2"],[data-lean="3"],[data-lean="4"]) .dir[data-way=right] b{transform:translateX(-8px) scaleX(-1)}
+.hud[data-lean="3"] .lean{animation:shiver .11s steps(2,jump-none) infinite}
+@keyframes shiver{from{transform:translateX(-1.2px)}to{transform:translateX(1.2px)}}
+/* The radius follows the phone: a notched screen has round corners, a home-button one does not. */
+.edge{position:absolute;inset:0;border:2px solid var(--red);border-radius:min(52px,var(--st));opacity:0;transition:opacity .18s}
+.hud[data-lean="3"] .edge{opacity:1;animation:edge .46s ease-in-out infinite alternate}
+/* The last warning has been given. Nothing blinks any more: it stands, until the end screen has come down over it. */
+.hud[data-lean="4"] .edge{opacity:1}
+@keyframes edge{from{opacity:1}to{opacity:.22}}
+
+.inset{position:absolute;left:14px;bottom:calc(var(--sb) + 96px);width:88px;height:112px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--hair);opacity:0}
+
+/* High up the lime haze is behind these. The shadow is the room's own dark, so it only shows where the room is not dark. */
+.tick{position:absolute;left:0;top:0;height:0;opacity:0;will-change:transform}
+.tick i{position:absolute;left:0;top:-.5px;width:9px;height:1px;background:rgba(255,255,255,.3)}
+.tick span{position:absolute;left:14px;top:-7px;font-size:13px;line-height:14px;color:var(--body);text-shadow:0 0 3px var(--canvas)}
+.tick.major i{width:14px;background:var(--muted)}
+.tick.major span{left:19px;color:var(--ink)}
+
+.best{position:absolute;left:0;right:0;top:0;height:0;opacity:0;transition:opacity .15s;will-change:transform}
+.best.none{display:none}
+/* Two halves that part at the middle, or round whatever is in the hand. Both are as wide as the screen, so the dashes never shift. */
+.best i{position:absolute;left:0;top:-1px;height:2px;width:100%;background:repeating-linear-gradient(90deg,var(--lime) 0 7px,transparent 7px 13px)}
+.best .l{clip-path:inset(0 49.5% 0 0);transform-origin:25% 50%}.best .r{clip-path:inset(0 0 0 49.5%);transform-origin:75% 50%}
+/* Clear of the lean meter's arrow at its furthest out, and it swells away from it. */
+.best .pill{position:absolute;right:46px;top:-13px;transform-origin:85% 50%;font-size:18px;line-height:1.25}
+.best.snapped .l{animation:snapl .42s cubic-bezier(.5,0,1,.6) forwards}
+.best.snapped .r{animation:snapr .42s cubic-bezier(.5,0,1,.6) forwards}
+/* Knocked off its line, it hangs under it: above is the outline of the next piece, which may come 9 px below the line on the narrowest phone. */
+.best.snapped .pill{top:3.8vw;transform-origin:85% 0;animation:beaten 1.5s forwards}
+@keyframes snapl{30%{transform:translateX(6px)}to{transform:translateX(-55%) rotate(-5deg)}}
+@keyframes snapr{30%{transform:translateX(-6px)}to{transform:translateX(55%) rotate(5deg)}}
+@keyframes beaten{0%{transform:scale(.6);opacity:0}5%{opacity:1}14%{transform:scale(1.24)}26%{transform:scale(1.1)}82%{transform:scale(1.1);opacity:1}to{transform:scale(1.1) translateY(22px);opacity:0}}
+
+.off .read{transform:translateY(-60%);opacity:0}
+.off .next{transform:translateY(-130%);opacity:0}
+/* Not from under her: it goes once the end screen has come down over it. */
+.off .ledge{transform:translateX(120%);opacity:0;transition-delay:.3s}
+.off .ruler,.off .best,.off .inset{opacity:0!important}
+.off .lean,.off .edge{opacity:0!important;transition:opacity 0s .3s}
+
+/* ---- Pip ---- */
+/* In front of the loading screen as well, so she is solid from the frame she takes over from the one on the bar. */
+.stagepip{position:absolute;inset:0;overflow:hidden;overflow:clip;pointer-events:none;z-index:7}
+/* The end screen's wall comes down in front of her. */
+.stagepip.behind{z-index:3}
+.cast{position:absolute;inset:0}
+.stagepip.off{opacity:0}
+.stagepip img{position:absolute;left:0;top:0;transform-origin:54% 85%;will-change:transform}
+.stagepip canvas{position:absolute;left:0;top:0;will-change:transform}
+.shadow{position:absolute;left:0;top:0;width:60px;height:12px;margin:-6px 0 0 -30px;background:radial-gradient(closest-side,rgba(0,0,0,.62),transparent)}
+.sayer{position:absolute;left:0;top:0;width:100%;height:0;will-change:transform}
+.say{position:absolute;top:0;background:var(--card);box-shadow:inset 0 0 0 1px var(--hair);color:var(--ink);font-size:16px;line-height:1.18;letter-spacing:-.005em;padding:9px 13px 10px;border-radius:6px;opacity:0;white-space:pre;transform-origin:var(--tail) -8px}
+.say.on{opacity:1}
+/* The point is half a square stood on its corner, so the card's hairline runs on round it. It covers the card's own where they meet. */
+.say::before{content:'';position:absolute;left:0;top:0;width:9px;height:9px;margin:-4px 0 0 -4.5px;background:var(--card);box-shadow:inset -1px 1px var(--hair);clip-path:polygon(0 0,100% 0,100% 100%,75% 100%,0 25%);transform:translateX(var(--tail)) scaleY(1.3) rotate(-45deg)}
+/* Two rows at most, as wide as the gap between the strikes and her. `node scripts/lab/lines.mjs` checks every line against it. */
+.say.over{font-size:min(15px,3.85vw);line-height:1.1;padding:.34em .55em .28em;transform-origin:100% .86em}
+/* Level with the first row, which is level with her whether she is up or down. */
+.say.over::before{left:100%;top:.86em;width:.566em;height:.566em;margin:-.283em 0 0 calc(-.283em - .5px);transform:scaleX(1.3) rotate(45deg)}
+
+/* ---- the three screens ---- */
+/* The padding is what the capitals need to stand in the middle: the face hangs them that much high. */
+.go{background:var(--lime);color:var(--cocoa);border-radius:6px;font-size:30px;line-height:1;letter-spacing:-.025em;height:76px;padding-top:6px;width:100%;transition:transform .12s var(--weight)}
+.go:active,.go.hit{background:var(--lime-hover);transform:translateY(3px) scale(.985)}
+.quiet{height:48px;font-size:16px;color:var(--muted);padding:0 4px;text-align:left;transition:opacity .1s}
+.quiet:active{opacity:.6}
+/* On its way out it is a picture. A thumb that lands on it is already playing. */
+.cover.gone,.cover.gone button{pointer-events:none}
+.cover{position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;padding:calc(var(--st) + 20px) calc(var(--sr) + 24px) calc(var(--sb) + 18px) calc(var(--sl) + 24px)}
+@media (max-height:700px){.go{height:66px;font-size:27px}}
+
+.title{justify-content:space-between;pointer-events:none}
+.title::before,.title::after{content:'';position:absolute;inset:0;transition:opacity .3s}
+.title::before{background:linear-gradient(to bottom,rgba(21,6,9,.78),rgba(21,6,9,0) 38%)}
+.title::after{background:linear-gradient(to top,rgba(21,6,9,.8) calc(var(--sb) + 60px),rgba(21,6,9,.5) calc(var(--sb) + 112px),rgba(21,6,9,.34) calc(var(--sb) + 165px),rgba(21,6,9,0) calc(var(--sb) + 200px))}
+/* On a squarer screen the machine stands to the right of the controls, and nothing may dim its foot. */
+@media (min-aspect-ratio:16/25){.title::after{-webkit-mask:linear-gradient(to right,#000 38%,transparent 56%);mask:linear-gradient(to right,#000 38%,transparent 56%)}}
+.title>*{position:relative;z-index:1}
+/* As wide as the phone allows, unless that would run into the machine, whose top stands 29.6% down a short screen. Three rows of ink are 2.65em; the 38px is the 20 above them and 18 of air below. */
+.title .head{font-size:min(17vw,(max(29.6*var(--vh),50*var(--vh) - 37vw) - var(--st) - 38px)/2.65)}
+.title .pill{display:inline-block;font-size:24px;line-height:1;margin-top:18px}
+.title .row{display:flex;justify-content:space-between;align-items:last baseline;margin-bottom:16px}
+.how{font-size:17px;line-height:1.42;color:var(--muted)}
+.how b{color:var(--ink)}
+.title .quiet{margin:-14px 0}
+.sound{padding-right:0;text-align:right}
+/* The loading screen goes up in front of these. The button comes up under its bottom edge, and the headline has settled by the time that edge gets to it. */
+.title .top{animation:sink .5s var(--weight) backwards .24s}
+.title .low{animation:rise .5s var(--weight) backwards .18s}
+@keyframes sink{from{transform:translateY(-46px);opacity:0}}
+@keyframes rise{from{transform:translateY(60px);opacity:0}}
+.title.gone::before,.title.gone::after{opacity:0}
+.title .top,.title .low{transition:transform .24s cubic-bezier(.6,0,1,.6),opacity .2s .04s}
+.title.gone .top{transform:translateY(-70px);opacity:0}
+.title.gone .low{transform:translateY(120px);opacity:0}
+
+.end{transition:transform .3s cubic-bezier(.6,0,.9,.5);animation:shutter .44s backwards}
+/* The bathroom wall comes down like a roller door: it lands, gives, and settles. */
+@keyframes shutter{0%{transform:translateY(-101%);animation-timing-function:cubic-bezier(.5,0,.9,.6)}62%{transform:none;animation-timing-function:ease-out}78%{transform:translateY(-1.6%);animation-timing-function:ease-in}100%{transform:none}}
+.end.gone{transform:translateY(-102%)}
+.end>.wall{inset:-40px 0 0}
+.end>.wall::after{content:'';position:absolute;inset:0;background:linear-gradient(to bottom,rgba(21,6,9,.1),rgba(21,6,9,.62))}
+.end>*{position:relative}
+.end>.wall{position:absolute}
+.end .plate{width:min(148px,20*var(--vh));padding:14px 16px}
+.score{display:flex;align-items:baseline;margin-top:auto;transform-origin:0 100%}
+.score .cm{font-size:26px;margin-left:10px}
+.end .rank{margin-top:14px;height:30px;font-size:24px;line-height:1;color:var(--muted)}
+.end .rank:empty{display:none}
+.end .rank .pill{display:inline-block;transform-origin:0 50%}
+.end.record .rank{height:46px;font-size:37px}
+/* Nothing that depends on the number is seen before it has stopped, and no button hears a tap until it has been read. */
+.end.counting .rank,.end.counting .verdict p{opacity:0}
+.end.deaf button{pointer-events:none}
+.end>.spray{position:absolute;width:0;height:0}
+.spray i{position:absolute;left:0;top:-4px;width:46px;height:8px;opacity:0;background:var(--lime);clip-path:polygon(0 50%,62% 0,100% 50%,62% 100%);transform-origin:0 50%}
+/* Both blocks take their size from the longest row in copy.ts, in em, so on a narrow phone the words get smaller and never wrap. `node scripts/lab/lines.mjs` checks. */
+.verdict{--fit:calc((100vw - 116px)/10);display:flex;align-items:center;height:74px;margin-top:auto;color:var(--ink);font-size:min(25px,var(--fit));line-height:1.08;letter-spacing:-.02em;white-space:pre}
+.verdict .spot{flex:none;width:76px;height:70px;margin-left:-8px}
+.stat{margin-top:auto;font-size:min(calc((100vw - 49px)/12.3),3.9*var(--vh))}
+/* All capitals, so it is centred on the capitals. */
+.stat .pill{display:inline-block;line-height:.88;padding:.207em .16em 0;margin-bottom:.16em}
+.end .go{margin-top:auto}
+.end .pair{display:flex;justify-content:space-between;align-items:baseline;height:52px;margin-top:12px}
+.end .share{color:var(--ink);font-size:20px;height:52px;padding-top:4px;width:calc(50% - 6px);text-align:center;border-radius:6px;box-shadow:inset 0 0 0 1px var(--hair)}
+.end .stat{animation:rise .4s var(--weight) backwards .38s}
+@media (max-height:600px){.go{height:60px}}
+@media (max-height:635px){.end .go{height:60px}.end .plate{padding:10px 12px}.end .rank{margin-top:10px;height:26px;font-size:21px}.end.record .rank{height:35px;font-size:28px}.end .verdict{height:66px;font-size:min(22px,var(--fit))}}
+/* The smallest phones there are, with Safari's bars showing: 454 px. Everything gives a little, so nothing touches. */
+@media (max-height:500px){.end{padding-top:calc(var(--st) + 14px)}.end .plate{margin-bottom:5px}.end .go{height:54px}.end.record .rank{height:32px;font-size:26px}.end .verdict,.end .verdict .spot{height:58px}}
+@media (prefers-reduced-motion:reduce){.hud *,.cover,.cover *{animation:none!important;transition:none!important}}
