@@ -124,7 +124,7 @@ export class Hud {
     if (n > this.taken) {
       const m = this.mark[n - 1]!, last = n === 3;
       // The last one comes down, stands at twice the size a step clear of the second and well under the number, long enough to be read, and only then takes its place.
-      const big = this.W < 360 ? 1.7 : 2.1, held = `translateX(3px) scale(${big})`;
+      const big = this.W < 375 ? 1.7 : 2.1, held = `translateX(3px) scale(${big})`;
       play(m.lastElementChild!, last ? [{ opacity: 0, transform: 'scale(8) rotate(-26deg)' }, { opacity: 1, transform: 'scale(7) rotate(-22deg)', offset: 0.05 }, { opacity: 1, transform: `translateX(3px) scale(${big * 0.87}) rotate(5deg)`, offset: 0.17 }, { opacity: 1, transform: `translateX(3px) scale(${big * 1.09}) rotate(-3deg)`, offset: 0.26 }, { opacity: 1, transform: held, offset: 0.34 }, { opacity: 1, transform: held, offset: 0.74 }, { opacity: 1, transform: 'scale(.8)', offset: 0.9 }, { opacity: 1, transform: 'none' }]
         : [{ opacity: 0, transform: 'scale(4.6) rotate(-26deg)' }, { opacity: 1, transform: 'scale(4) rotate(-22deg)', offset: 0.08 }, { opacity: 1, transform: 'scale(.72) rotate(6deg)', offset: 0.34 }, { opacity: 1, transform: 'scale(1.26) rotate(-4deg)', offset: 0.55 }, { opacity: 1, transform: 'none' }], last ? 1000 : 460, 'cubic-bezier(.5,0,.6,1)');
       play(m.firstElementChild!, [{ opacity: 0, transform: 'scale(.5)' }, { opacity: 1, transform: 'scale(.7)', offset: 0.05 }, { opacity: 0, transform: 'scale(1.5)' }], 420, 'cubic-bezier(.1,.7,.3,1)', 150);
@@ -198,7 +198,7 @@ export class Hud {
     } else if (over) {
       const up = apart(y, over) - TAG, right = over[5]!, tall = over[2]! - over[1]! > right - over[0]!, slack = this.open ? 1 : 0;
       this.brief = Math.max(up, this.tagLeft - right) < (this.brief ? 13 : 8);
-      this.shy = Math.max(up, this.tagLeft + this.trim - right) < (this.shy ? 13 : 8);
+      this.shy = up < (this.shy ? 13 : 8) && this.tagLeft + this.trim - right < (this.shy ? 5 : 4);      // `right` is a few pixels past anything drawn, and on a small screen every one of them counts
       // `over` is a box round what is drawn. All but a standing tampon keep well inside theirs, and a turned pad's outline hangs a little out of the bottom of its own.
       this.open = (y > over[1]! + (tall ? -2 : 3) - slack && y < over[2]! + (tall ? 6 : 1) + slack) || (y > over[3]! - 4 - slack && y < over[4]! + 8 + slack);
       this.mid = (over[0]! + right) / 2; this.half = (right - over[0]!) / 2 + 8; this.rest = 0.45;

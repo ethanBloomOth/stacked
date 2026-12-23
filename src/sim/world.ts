@@ -11,7 +11,7 @@ export interface Piece {
   pos: Vec; rot: Quat; prevPos: Vec; prevRot: Quat;
   landed: boolean; lost: boolean; loose: boolean; supported: boolean; droppedAt: number; landedAt: number; order: number;
   top: number; hero: boolean; interlocked: boolean; stood: number; spent: boolean;      // how high it came to rest, and that it came down in a fall that has been paid for
-  restX: number; restY: number; restTurn: number; spin: number;
+  restX: number; restY: number; restTurn: number; spin: number; turned: number;                        // how fast it is turning in the plane of play, and how far it has turned in one go, radians
 }
 export interface Held extends Deal { x: number; y: number; rot: Quat; ghostY: number; ghostOn: boolean }
 export type SimEvent =
@@ -119,7 +119,7 @@ export class StackSim {
   private tips = 0; private heft = 0; private past = 0; private off = 0;                       // how much of the pile is past its edge now, 0.7 for one piece to 1 for half of it, and when any last was. For how many seconds, and for how many a piece has had nothing under it
   private fold: { spare: number; dir: number } | null = null;            // the storey on columns that is nearest to folding, in real degrees, and the way it would go
   private slack = 90;                                                   // the spare tilt of the part the danger goes by, on the scale of a wide footing. balance.spare is in real degrees
-  private lately = 12; private used = 12; private sagging = 0;           // the spare tilt of the last tenth of a second, the one she is used to, and for how many seconds the reading has wanted to fall
+  private lately = 12; private used = 12; private sagging = 0;           // the spare tilt of the last half second, which a landing's shake is too short to move, the one she is used to, and for how many seconds the reading has wanted to fall
   private ref = 0;                   // height that a collapse is measured from
   private high = 0;                  // and what it was when the fall now going on began
   private passedWall = false;
@@ -267,7 +267,7 @@ export class StackSim {
     this.asleep = false;
     for (const p of this.pieces) p.body.wakeUp();
     const pos = { x: h.x, y: h.y, z: 0 };
-    const piece: Piece = { id, kind: h.kind, spec, pose: h.pose, body, colliders, pos, rot: h.rot, prevPos: pos, prevRot: h.rot, landed: false, lost: false, loose: false, supported: false, droppedAt: this.tick, landedAt: 0, order: ++this.order, top: h.y, hero: false, interlocked: false, stood: 0, spent: false, restX: 0, restY: 0, restTurn: 0, spin: 0 };
+    const piece: Piece = { id, kind: h.kind, spec, pose: h.pose, body, colliders, pos, rot: h.rot, prevPos: pos, prevRot: h.rot, landed: false, lost: false, loose: false, supported: false, droppedAt: this.tick, landedAt: 0, order: ++this.order, top: h.y, hero: false, interlocked: false, stood: 0, spent: false, restX: 0, restY: 0, restTurn: 0, spin: 0, turned: 0 };
     this.pieces.push(piece);
     this.held = null;
     return piece;
@@ -311,7 +311,7 @@ export class StackSim {
         continue;
       }
       if (this.flown) { this.fly(p, v); continue; }
-      p.spin = toGame(w).z;
+      p.spin = toGame(w).z; p.turned = Math.abs(p.spin) > 0.15 ? p.turned + p.spin / P.hz : 0;
       fastest = Math.max(fastest, go); spin = Math.max(spin, turn);
       if (p.lost) continue;
       stir = Math.max(stir, go, turn / 2); sinks ||= (p.prevPos.y - p.pos.y) * P.hz > 0.6;
@@ -605,16 +605,19 @@ export class StackSim {
   /**
    * From how near its edge the pile stands to how worried anyone should be. A pile that stands still, however near, is at most `still` of the way up and in lime: nothing but the next
    * piece can take it. The rest of the scale has to be earned. Either the lean is worse than the one she is used to, or some of it has been past its edge, and moving
-   * so that it can be seen, for longer than a landing shakes it, or something already has nothing under it, or most of the tower has just gone and is about to be charged for. Until the warning is given the reading holds, because the pile left behind is steadier than ever.
+   * so that it can be seen, for longer than a landing shakes it, or something already has nothing under it, or most of the tower has just gone and is about to be charged for. One piece going over is worth the first alarm by itself, however long the pile below it has been leaning. Until the warning is given the reading holds, because the pile left behind is steadier than ever.
    */
   private signal(): void {
     const b = this.balance, dt = 4 / this.P.hz, over = this.tips > 0 && this.stir > RULES.sways, clamp = (v: number): number => Math.max(0, Math.min(1, v)), spare = Math.max(-6, Math.min(12, this.slack));
     if (over) this.heft = this.tips;
     this.past = over ? Math.min(RULES.shock + RULES.sure, this.past + dt) : Math.max(0, this.past - 2 * dt);
-    this.off = this.pieces.some((p) => p.landed && !p.lost && !p.supported && !p.spent) ? this.off + dt : 0;
-    this.lately += (spare - this.lately) * 0.25;
+    let loose = false, topple = 0;
+    for (const p of this.pieces) if (p.landed && !p.lost && !p.spent) { loose ||= !p.supported; if (Math.abs(p.spin) > RULES.tipping && (p.kind !== 'tampon' || p.pose)) topple = Math.max(topple, Math.abs(p.turned)); }      // a roller only rolls
+    this.off = loose ? this.off + dt : 0;
+    this.lately += (spare - this.lately) * 0.06;
     const worse = clamp((this.used - this.lately - 2.5) / 2.5), gone = this.heft * clamp((this.past - RULES.shock) / RULES.sure);
     let raw = RULES.still * b.lean + (1 - RULES.still) * Math.max(gone, 0.6 * worse);
+    if (topple > RULES.topple) raw = Math.max(raw, Math.min(0.8, 0.6 + topple / 4));
     if (this.off > 0.08 || (this.deep > 0 && !this.warned)) raw = Math.max(raw, b.danger, 0.88);
     // She gets used to a worse lean in a second or two, sooner if nothing stirs, and to a better one at once.
     this.used += ((spare - this.used) * dt) / (spare > this.used ? 0.3 : this.stir > 0.05 ? 2 : 0.8);
