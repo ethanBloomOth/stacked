@@ -112,6 +112,7 @@ export class StackSim {
   private heldAt = 0;
   private quick = 0;                 // the fastest any corner of a turning pad or liner can be moving, in units a second
   private lookAgain = -1;            // the tick at which leftovers of the last look ahead are cleared
+  private looked: Quat[] = [];       // how each piece was turned when the engine last looked at its contacts, see watchTurn
   private pile = 0;                  // highest point of anything landed and not lost, touching or not
   private coms = new Map<Kind, [number, number, number]>();
   private shapes = new Map<Part[], RAPIER.Shape[]>();
@@ -274,7 +275,7 @@ export class StackSim {
     this.tick++;
     const { P } = this, a = this.active, fall = a ? Math.abs(toGame(a.body.linvel()).y) : 0;
     if (this.asleep && !a) { this.doze(); return; }
-    this.watchAhead();
+    this.watchAhead(); this.watchTurn();
     this.world.step();
     let fastest = 0, spin = 0, quick = 0, stir = 0, sinks = false;
     for (const p of this.pieces) {
@@ -342,6 +343,22 @@ export class StackSim {
         this.world.contactPairsWith(c, (o) => this.world.contactPair(c, o, (m) => { for (let q = 0; q < m.numContacts(); q++) { load += m.contactImpulse(q); stale ||= m.contactDist(q) > this.P.prediction; } }));
         if (stale && !load) c.setTranslationWrtParent(c.translationWrtParent()!);
       }
+    }
+  }
+
+  /**
+   * Has the engine look again at every contact of a piece that has turned. It goes on using a contact until the two pieces have moved a millimetre against each other, and with it the
+   * direction and the lever arms it had when it was last looked at. Pieces that lean over together never move against each other, so a pile that leaned was held up as if it were
+   * still level: a loaded pair of columns stood for ever at 9 degrees and should fold past 3.3, and a natural pile could stand with its weight over nothing at all.
+   * No force comes of this. It only takes away one that was never there.
+   */
+  private watchTurn(): void {
+    for (const p of this.pieces) {
+      if (!p.landed || p.lost) continue;
+      const q = p.rot, w = this.looked[p.id];
+      if (w) { const x = w.w * q.x - w.x * q.w + w.z * q.y - w.y * q.z, y = w.w * q.y - w.y * q.w + w.x * q.z - w.z * q.x, z = w.w * q.z - w.z * q.w + w.y * q.x - w.x * q.y; if (2 * Math.sqrt(x * x + y * y + z * z) < this.P.lookTurn) continue; }
+      this.looked[p.id] = q;
+      for (const c of p.colliders) c.setTranslationWrtParent(c.translationWrtParent()!);
     }
   }
 
@@ -424,9 +441,9 @@ export class StackSim {
    * For every piece, take everything that depends on it and ask: where does the load of that whole group press on whatever holds it up, how far is that from the
    * edge of it, and how many degrees of tilt are left before it gets there? On top of that goes how fast the group is moving, and so how far it will still travel.
    *
-   * It is the load that is asked, not the centre of mass. On a slope the engine's friction does not take hold of both pieces at quite the same height, which props a
-   * leaning pile up a little at every level. A tall one can stand for ever with its mass a centimetre past the last contact, and going by mass one in twenty
-   * of the piles that stood still read as already falling. The load feels every force there is: it reaches the edge when the pile starts to turn over and not before.
+   * It is the load that is asked, not the centre of mass. The load feels every force there is: it reaches the edge when the pile starts to turn over and not before. On a pile at
+   * rest the two agree to a twentieth of a degree. They were up to 3 apart, and 5 of 37 beginners' piles stood with their mass past the edge, while the engine still held
+   * leaning piles up as if they were level: see watchTurn.
    * This reads the real contacts and the real velocities. It adds no force and hides nothing. Returns the top of what is held up.
    */
   private weigh(): number {

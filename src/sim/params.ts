@@ -20,6 +20,7 @@ export const PHYS = {
   // a roller stuck a wing in the pad below 1 time in 18 and was often thrown off. A lookMost of 0.045 still let a pad through that fell and spun at once.
   lookAhead: 1, lookFrom: 0.02, lookMost: 0.2,
   lookAgain: 0.1,                    // seconds after the last quick moment, or a landing, that contacts seen from afar and never used are dropped
+  lookTurn: 0.002,                   // radians, a ninth of a degree. A piece that has turned this far since the engine looked at its contacts has them looked at again, see watchTurn in world.ts
   ccdSubsteps: 2,
   // The engine's own look-ahead, at most this far a tick, and only the way the middle of a piece is going. A pair with one of these in it is examined only when the
   // boxes round its parts overlap or are about to, whatever the prediction. A tampon has none: a touch seen coming is solved as perfectly rigid, 16 passes cannot
