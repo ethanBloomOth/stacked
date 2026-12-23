@@ -179,14 +179,15 @@ export class Hud {
     let gap = 0;
     if (this.beaten) this.shy = false;
     else if (over) {
-      const off = apart(y, over), right = over[5] ?? this.W;                // not told how far right, it is taken to reach the edge
-      this.shy = Math.max(off - TAG, this.tagLeft - right) < (this.shy ? 22 : 14); gap = share((16 - off) / 12);
+      const off = apart(y, over), right = over[5]!;                         // the corner of a box, which no rounded piece quite fills: sideways 6 px less will do
+      this.shy = Math.max(off - TAG, this.tagLeft - right + 6) < (this.shy ? 22 : 14); gap = share((16 - off) / 12);
       this.mid = (over[0]! + right) / 2; this.half = (right - over[0]!) / 2 + 8; this.rest = 0.45;
     } else if ((this.rest -= this.dt) > 0) gap = this.gap; else this.shy = false;
     const tag = share(this.tag + (this.shy ? -this.dt / 0.07 : this.dt / 0.15));
     if (tag !== this.tag) { this.tag = tag; this.best.style.opacity = tag.toFixed(2); }
     this.gap = Math.max(this.gap - this.dt / 0.15, Math.min(this.gap + this.dt / 0.07, gap));
-    const l = Math.round(this.mid - this.half * this.gap), r = Math.round(this.mid + this.half * this.gap), cut = this.gap ? l * 1e4 + r : 0;
+    const l = Math.round(this.mid - this.half * this.gap), to = Math.round(this.mid + this.half * this.gap), stub = this.tagLeft - to;
+    const r = tag && stub > 0 && stub < 13 ? this.tagLeft : to, cut = this.gap ? l * 1e4 + r : 0;      // less than a dash and its gap is a crumb beside the tag, not a line
     if (cut === this.cut) return;
     this.cut = cut;
     this.dash[0]!.style.clipPath = cut ? `inset(0 ${this.W - l}px 0 0)` : ''; this.dash[1]!.style.clipPath = cut ? `inset(0 0 0 ${r}px)` : '';
