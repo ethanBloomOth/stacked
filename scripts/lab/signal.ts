@@ -10,15 +10,17 @@ const { airOf, choose, handOf, letGo, rngOf } = await import(`${SIM}/scripts/lab
 type Skill = import('./bots').Skill;
 const skill = (process.argv[2] ?? 'first') as Skill, from = Number(files.length ? 1 : process.argv[3] ?? 1), n = Number(process.argv[4] ?? 10), think = Number(process.argv[5] ?? 1.2);
 interface Spell { sec: number; loss: boolean; seen: boolean; drops: number }
-const out = { skill, runs: 0, sec: 0, hot: 0, red: 0, spells: [] as Spell[], alarms: [0, 0, 0], cm: [] as number[], stack: [] as number[], bonus: 0, pieces: [] as number[], ends: { collapse: 0, strikes: 0, cap: 0 } as Record<string, number>, strikes: [] as Array<{ k: number; gap: number; early: boolean; ever: boolean; rise: number; first: number; alone: boolean }>, unwarned: 0, clean: 0, landings: 0, wait: [] as number[], swells: [] as number[] };
+const out = { skill, runs: 0, sec: 0, hot: 0, red: 0, spells: [] as Spell[], alarms: [0, 0, 0], cm: [] as number[], stack: [] as number[], bonus: 0, pieces: [] as number[], ends: { collapse: 0, strikes: 0, cap: 0 } as Record<string, number>, strikes: [] as Array<{ k: number; gap: number; early: boolean; ever: boolean; rise: number; first: number; alone: boolean; at: number }>, unwarned: 0, clean: 0, landings: 0, wait: [] as number[], swells: [] as number[], twice: [] as number[] };
 for (let s = from; s < (files.length ? from : from + n); s++) {
   const sim = new StackSim(R, s * 7717), rnd = rngOf(s), hand = handOf(s), hz = sim.P.hz, said: Array<{ t: number; type: string; k: number }> = [], trace: Array<[number, number]> = [];
-  let wait = think * hz, mood = false, big = -1, spell: (Spell & { at: number; was: Map<number, [number, number, number]> }) | null = null, empty = 0, fell = 0; const open: Array<Spell & { end: number }> = [];
+  let wait = think * hz, mood = false, big = -1, spell: (Spell & { at: number; was: Map<number, [number, number, number]> }) | null = null, empty = 0, fell = 0, still = 0, rested = -1; const open: Array<Spell & { end: number }> = [];
   while (!sim.over && sim.pieces.length < 110 && sim.time < 260) {
     if (sim.canDrop && --wait <= 0) { const c = choose(sim, skill, rnd); for (let g = 0; sim.held!.pose !== c.pose && g < 4; g++) sim.rotateHeld(); sim.moveTo(c.x); letGo(sim, airOf(hand)); wait = think * hz * (0.7 + 0.6 * rnd.u()); if (spell) spell.drops++; }
     sim.step();
     if (!sim.held && sim.settled && !sim.over) empty++; else if (empty) { out.wait.push(empty / hz); empty = 0; }
     const d = sim.balance.danger, now = sim.time;
+    // When the pile last lay still for 0.3 s, by a watch of our own. Whatever is charged twice without that in between was one fall.
+    still = sim.pieces.some((p) => p.supported && Math.hypot(p.pos.x - p.prevPos.x, p.pos.y - p.prevPos.y) * hz > 0.15) ? 0 : still + 1; if (still >= 0.3 * hz) rested = now;
     if (sim.tick % 4 === 0) { trace.push([now, d]); out.sec += 4 / hz; if (d > 0.62) out.hot += 4 / hz; if (d > 0.84) out.red += 4 / hz; }
     // How long the meter stands swollen, with its slack. A blink of it is a twitch, and tells nobody anything.
     if (big < 0 && d > 0.62) big = now; else if (big >= 0 && d <= 0.59) { out.swells.push(now - big); big = -1; }
@@ -33,9 +35,10 @@ for (let s = from; s < (files.length ? from : from + n); s++) {
       if (e.type === 'land') { out.landings++; fell++; } if (e.type === 'settle' && e.clean) out.clean++;
       if (e.type === 'alarm') { out.alarms[e.level]!++; said.push({ t: now, type: 'alarm', k: e.level }); }
       if (e.type === 'strike' || e.type === 'over') { if (spell) spell.loss = true; for (const r of out.spells.slice(-3)) if ((r as Spell & { end: number }).end > now - 2 && open.includes(r as never)) r.loss = true; }
+      const last = said.filter((x) => x.type === 'strike').at(-1); if (last && rested < last.t && (e.type === 'strike' || (e.type === 'over' && e.reason === 'collapse'))) out.twice.push(now - last.t);
       if (e.type === 'strike') {
         const win = (a: number, b: number): number => trace.filter(([t]) => t > now - a && t <= now - b).reduce((m, [, v]) => Math.max(m, v), 0), before = said.filter((x) => x.type === 'strike').at(-1), base = trace.filter(([t]) => t > now - 7 && t <= now - 3).map(([, v]) => v).sort((a, b) => a - b);
-        out.strikes.push({ k: e.strikes, gap: before ? now - before.t : -1, early: win(3, 0.8) > 0.62, ever: win(3, 0) > 0.62, rise: win(3, 0) - (base[base.length >> 1] ?? 0), first: now - (trace.find(([t, v]) => t > now - 3 && v > 0.62)?.[0] ?? now), alone: !fell });
+        out.strikes.push({ k: e.strikes, gap: before ? now - before.t : -1, early: win(3, 0.8) > 0.62, ever: win(3, 0) > 0.62, rise: win(3, 0) - (base[base.length >> 1] ?? 0), first: now - (trace.find(([t, v]) => t > now - 3 && v > 0.62)?.[0] ?? now), alone: !fell, at: win(0.1, 0) });
         fell = 0;
         said.push({ t: now, type: 'strike', k: e.strikes });
       }
@@ -54,7 +57,7 @@ function report(parts: Array<typeof out>): void {
   console.log(`${parts[0]!.skill}: ${runs} runs, ${sec.toFixed(0)} s. Over 0.62 ${((100 * sum((o) => o.hot)) / sec).toFixed(1)}% of play, over 0.84 ${((100 * sum((o) => o.red)) / sec).toFixed(1)}%. Alarms ${(sum((o) => o.alarms[1]!) / runs).toFixed(1)} and ${(sum((o) => o.alarms[2]!) / runs).toFixed(1)} a run`);
   console.log(`  red frame ${(sp.length / runs).toFixed(1)} a run, median ${q(sp.map((x) => x.sec), 0.5).toFixed(2)} s, longest ${Math.max(0, ...sp.map((x) => x.sec)).toFixed(1)} s, over 5 s ${sp.filter((x) => x.sec > 5).length}, most pieces let go inside one ${Math.max(0, ...sp.map((x) => x.drops))}. Followed by a loss ${pc(sp.filter((x) => x.loss).length, sp.length)}, by a loss or something that visibly moved ${pc(sp.filter((x) => x.loss || x.seen).length, sp.length)}`);
   const sw = all((o) => o.swells); console.log(`  meter swells ${(sw.length / runs).toFixed(1)} a run, ${(sw.length / (sec / 60)).toFixed(1)} a minute, median ${q(sw, 0.5).toFixed(2)} s, under 0.3 s ${pc(sw.filter((x) => x < 0.3).length, sw.length)}`);
-  console.log(`  ${st.length} strikes: reading over 0.62 some time 3 to 0.8 s before ${st.filter((x) => x.early).length}, at any time before ${st.filter((x) => x.ever).length}, median notice ${q(st.map((x) => x.first), 0.5).toFixed(1)} s, rose by at least 0.2 ${st.filter((x) => x.rise > 0.2).length}`);
-  console.log(`  warning 1 to 2: median ${q(g2, 0.5).toFixed(1)} s, under 4 s ${pc(g2.filter((x) => x < 4).length, g2.length)} | 2 to 3: ${g.length}, median ${q(g, 0.5).toFixed(1)} s, under 4 s ${pc(g.filter((x) => x < 4).length, g.length)} | with nothing landed in between ${st.filter((x) => x.k > 1 && x.alone).length} | ends: collapse ${sum((o) => o.ends.collapse!)}, warnings ${sum((o) => o.ends.strikes!)}, still up ${sum((o) => o.ends.cap!)}, not told twice ${sum((o) => o.unwarned)}`);
+  console.log(`  ${st.length} strikes: reading over 0.62 some time 3 to 0.8 s before ${st.filter((x) => x.early).length}, at any time before ${st.filter((x) => x.ever).length}, median notice ${q(st.map((x) => x.first), 0.5).toFixed(1)} s, rose by at least 0.2 ${st.filter((x) => x.rise > 0.2).length}, still over 0.62 as it was given ${st.filter((x) => x.at > 0.62).length}`);
+  console.log(`  warning 1 to 2: median ${q(g2, 0.5).toFixed(1)} s, under 4 s ${pc(g2.filter((x) => x < 4).length, g2.length)} | 2 to 3: ${g.length}, median ${q(g, 0.5).toFixed(1)} s, under 4 s ${pc(g.filter((x) => x < 4).length, g.length)} | with nothing landed in between ${st.filter((x) => x.k > 1 && x.alone).length} | charged again, or ended, in the same fall ${all((o) => o.twice ?? []).length}${all((o) => o.twice ?? []).map((x) => ` ${x.toFixed(1)} s`).join('')} | ends: collapse ${sum((o) => o.ends.collapse!)}, warnings ${sum((o) => o.ends.strikes!)}, still up ${sum((o) => o.ends.cap!)}, not told twice ${sum((o) => o.unwarned)}`);
   console.log(`  score p10 ${q(cm, 0.1)} median ${q(cm, 0.5)} p90 ${q(cm, 0.9)} max ${Math.max(...cm)}, bonus ${(sum((o) => o.bonus) / runs).toFixed(1)} cm a run, clean ${pc(sum((o) => o.clean), sum((o) => o.landings))} of landings, pieces median ${q(all((o) => o.pieces), 0.5)}. Hand empty over a wreck ${all((o) => o.wait).filter((x) => x > 0.05).length} times, longest ${Math.max(0, ...all((o) => o.wait)).toFixed(1)} s`);
 }

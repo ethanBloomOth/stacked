@@ -512,7 +512,7 @@ export class StackSim {
   /**
    * From how near its edge the pile stands to how worried anyone should be. A pile that stands still, however near, is at most `still` of the way up and in lime: nothing but the next
    * piece can take it. The rest of the scale has to be earned. Either the lean is worse than the one she is used to, or some of it has been past its edge, and moving
-   * so that it can be seen, for longer than a landing shakes it, or something already has nothing under it. While that falls the reading holds, because the pile it has left behind is steadier than ever.
+   * so that it can be seen, for longer than a landing shakes it, or something already has nothing under it, or a storey has just gone and is about to be charged for. Until the warning is given the reading holds, because the pile left behind is steadier than ever.
    */
   private signal(): void {
     const b = this.balance, dt = 4 / this.P.hz, over = this.tips > 0 && this.stir > RULES.sways, clamp = (v: number): number => Math.max(0, Math.min(1, v)), spare = Math.max(-6, Math.min(12, b.spare));
@@ -522,7 +522,7 @@ export class StackSim {
     this.lately += (spare - this.lately) * 0.25;
     const worse = clamp((this.used - this.lately - 2.5) / 2.5), gone = this.heft * clamp((this.past - RULES.shock) / RULES.sure);
     let raw = RULES.still * b.lean + (1 - RULES.still) * Math.max(gone, 0.6 * worse);
-    if (this.off > 0.08) raw = Math.max(raw, b.danger, 0.88);
+    if (this.off > 0.08 || (this.below > 0 && !this.warned)) raw = Math.max(raw, b.danger, 0.88);
     // She gets used to a worse lean in a second or two, sooner if nothing stirs, and to a better one at once.
     this.used += ((spare - this.used) * dt) / (spare > this.used ? 0.3 : this.stir > 0.05 ? 2 : 0.8);
     // Up at once, and down only after a moment at the top: a meter that twitches says nothing.
@@ -556,7 +556,7 @@ export class StackSim {
       const told = this.strikes - (early(this.lastStrike) ? 0 : 1) + this.lastWarn.filter((t) => early(t) && from - t < RULES.warnMemory).length;
       this.events.push({ type: 'collapse' });
       this.ref = top; this.below = this.deep = 0;
-      if (told >= 2) this.finish('collapse'); else this.strike(null);      // otherwise it costs a warning, not the run
+      if (told >= 2 && !this.warned) this.finish('collapse'); else this.strike(null);      // otherwise it costs a warning, not the run, and nothing more if it has already cost one
     } else if (this.below > 0.5) { this.ref = top; this.below = this.deep = 0; this.strike(null); }
   }
   /**
