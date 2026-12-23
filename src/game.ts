@@ -40,6 +40,7 @@ const WAIT = 0.2, STAMP = 1.2, OPEN = 3.5;        // seconds before a warning is
 const LANDS = 0.5;                    // seconds its cross takes to come down. The meter stays red under it, however calm the pile already is
 const UNEASY = 0.45;                  // from here up the tower has to be at rest as well, and not past its edge, before anyone is glad of anything
 const ALONE = 1;                      // and before anything but bad news follows it: the cross has landed and been read
+const REBUILD = 12;                   // cm. A fall that takes this much is one to come back from
 const CLEAR = 0.35;                   // seconds a warning has to itself. If a good part of the tower lands in them, that is heard as soon as they are over
 const FOLDS = 0.3, HALF = 0.5, LONG = 1.6;       // this much of the stack dropping at once is a tower folding, and it is shown at half speed, for so many seconds at most: the same ticks, slower
 /** The fall, seconds after everything has been thrown. Time all but stops while it hangs, the crash waits for the first real weight to come down, and the wall for the last of it. */
@@ -102,6 +103,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
 
   // A warning that is still being held back and since when, how many crosses are lit, when the run ended and the tower went, when it crashed, when anything heavy last hit, how much is hitting now, and what is left of the show.
   let owed: { strikes: number; x: number; open: boolean; at: number } | null = null, owedAt = 0, lit = 0, ended = 0, fell = 0, crashed = 0, knocked = 0, downAt = 0, din = 0, foldAt = -9, folds = -9, stamped = -9, peeks = false, sorry = false, skip = false;
+  let lost = 0;                      // how high the tower was before the last big fall, until she is back up there
   let slammed = 0, slamAt = -9;      // how much of the pile came down in the last slam, and when
   let treat: SimEvent & { type: 'bonus' } | null = null, spoilt = false;      // a bonus she has not been shown yet, and whether a warning has come first: then it is only counted
   let pressed = -9, beat = -9;      // when the glass was last touched, and when that run of touches began
@@ -203,7 +205,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
     hud.next((dealt = sim.next).kind, dealt.pose); hud.strikes(0);
     light(strip); weight.clear(); forget(); hand = grip = landed = null; hush = shown = 0; wait = 0.2; slid = false; coming = true;
     if (mode === 'title') pip.move();
-    mode = 'play'; stage.retry(); rig.cut('play'); acc = 0; pace = 1; x = still = 0; owed = treat = null; spoilt = false; lit = ended = fell = crashed = knocked = downAt = din = slammed = 0; folds = foldAt = stamped = slamAt = -9; peeks = sorry = skip = false; told = false; bonus = gauge = 0; input.start(); pip.show(true); pip.mood('idle', 0);
+    mode = 'play'; stage.retry(); rig.cut('play'); acc = 0; pace = 1; x = still = 0; owed = treat = null; spoilt = false; lit = ended = fell = crashed = knocked = downAt = din = slammed = lost = 0; folds = foldAt = stamped = slamAt = -9; peeks = sorry = skip = false; told = false; bonus = gauge = 0; input.start(); pip.show(true); pip.mood('idle', 0);
     clearTimeout(hello); hello = window.setTimeout(() => { if (mode === 'play') hud.say(pick(copy.OPEN)); }, 900);
   }
   screens.onStart = begin; screens.onAgain = begin; screens.onMute = (m) => audio.setMuted(m);
@@ -251,7 +253,11 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
       const { piece, cm, reason } = treat, quiet = spoilt || sim.over || piece.lost; treat = null; spoilt = false; hud.height(sim.scoreCm);
       if (!quiet) { if (reason === 'hero') audio.hero(); else audio.five(); fx.bonus(piece); hud.bonus(cm); pip.mood('delighted', 1800); if (clock > big) hud.say(pick(reason === 'hero' ? copy.HERO : copy.STREAK)); }
     }
-    if (!told && best > 0 && sim.scoreCm > best && !sim.over) { told = true; audio.record(false); hud.say(pick(copy.RECORD)); pip.mood('delighted', 1800); }
+    const high = sim.heightCm;
+    if (!told && best > 0 && sim.scoreCm > best && !sim.over) { told = true; lost = 0; audio.record(false); hud.say(pick(copy.RECORD)); pip.mood('delighted', 1800); }
+    // A good part of the tower went and she carried on. The number has stood still ever since, so the moment it moves again is worth something.
+    else if (lost && high > lost && !sim.over) { lost = 0; audio.five(); pip.mood('delighted', 1800); hud.say(pick(copy.BACK)); }
+    if (high - sim.balance.supportedTop / CM > REBUILD) lost = high;
   }
   /** A warning, once it is plain that it is only a warning. */
   function stamp(): void {

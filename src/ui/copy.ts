@@ -83,6 +83,8 @@ export const STRIKE = [
 ];
 /** The heap is down and one last tampon is still on its way. */
 export const AFTER = ['Nobody saw\nthat.', 'Well.\nIt was tall.', 'Not it.', 'I’m telling\nthe cleaner.', 'Clean-up,\ncubicle two.', 'Every\nlast one.'];
+/** Half the tower went, she built it up again, and the number is moving once more. */
+export const BACK = ['And we’re\nback.', 'Where\nwere we?', 'That never\nhappened.', 'Rebuilt.\nLike a diva.'];
 export const MILESTONE = ['Bye,\nbathroom.', 'No more tiles.', 'No walls.\nNo rules.'];
 
 export const STAT = { count: '3 in 5', rest: 'Australian women use\nmakeshift solutions.' };
