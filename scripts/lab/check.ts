@@ -2,9 +2,12 @@
 // repeat exactly, and a stack set down with ordinary aim stands whether or not it had dozed off between drops.
 // Holds run with sleep off (sleepAfter 999), so creep has nowhere to hide.
 import type { PHYS } from '../../src/sim/params';
+import { MIX } from '../../src/sim/director';
 import { aimed, build, gate, lockShare, onSlope, plans, rolls, stood, strike, turned, wild } from './stack';
 // Every piece is let go the way the game does it, at its own moment of the fall. A bare drop makes every landing the same landing, and hid a real fault.
 // PHYS='{"prediction":0.005}' runs it on other settings. That one is the fault: it must fail.
+// The played stacks below were picked, by seed, because they used to go wrong. They are only those stacks with the pieces dealt as they were then, so the mix is held here and may change in the game.
+Object.assign(MIX, { tamponBase: 0.17, tamponMax: 0.42, tamponFullAt: 110, liner: 0.04, linerRelief: 0.25 });
 let ok = true;
 const say = (name: string, pass: boolean, detail: string): void => { ok &&= pass; console.log(`${pass ? 'ok   ' : 'FAIL '} ${name.padEnd(16)} ${detail}`); };
 const set = JSON.parse(process.env.PHYS ?? '{}') as Partial<typeof PHYS>, awake = { sleepAfter: 999, ...set };

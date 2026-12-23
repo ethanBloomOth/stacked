@@ -51,6 +51,8 @@ const tilt = (x: number, l: number, r: number, h: number): number => (Math.atan2
 const risk = (weight: number, theta: number): number => weight * Math.max(0, Math.min(1, 1 - theta / RULES.thetaRef));
 /** A floor and the columns it stands on: the degrees until they fold, what it weighs, the way it would go, and where its load is between the outer edges of their feet. */
 interface Storey { spare: number; m: number; dir: number; x: number; l: number; r: number }
+/** One scare: when it began, the last word of it, when it became so plain that nobody could have missed it, and whether it cost a cross. */
+interface Telling { t: number; last: number; plain: number; cross: boolean }
 /** Rows of numbers filed under a piece and read back in the order they went in, so that a sum over them comes out the same to the last digit. It is emptied, never thrown away. */
 class Rows {
   first = new Int32Array(0); next = new Int32Array(256); at: Float64Array;
@@ -109,7 +111,7 @@ export class StackSim {
   private quiet = 0;
   private settleQuiet = 0;
   private level = 0; private calm = 0; private rang = [0, -99, -99];
-  private lastWarn: number[] = [];
+  private tellings: Telling[] = []; private hot = 0;                    // every scare so far, and for how many seconds the meter has been swollen
   private lastStrike = -99;
   private below = 0; private deep = 0;
   /** How fast the quickest part of what is still in the pile is going, units a second. */
@@ -123,6 +125,7 @@ export class StackSim {
   private slack = 90;                                                   // the spare tilt of the part the danger goes by, on the scale of a wide footing. balance.spare is in real degrees
   private leaning = 0; private crossing = 0; private drift = 0;          // the side the worst of it leans to, for how many seconds that has not been the side she is told, and how fast what is moving goes, right or left
   private lately = 12; private used = 12; private sagging = 0;           // the spare tilt of the last half second, which a landing's shake is too short to move, the one she is used to, and for how many seconds the reading has wanted to fall
+  private near = 0; private swell = -99;                                 // for how many seconds the pile has stood on the brink, -1 once that has been said, and when it was
   private ref = 0;                   // height that a collapse is measured from
   private high = 0;                  // and what it was when the fall now going on began
   private passedWall = false;
@@ -629,6 +632,10 @@ export class StackSim {
     if (this.folds > RULES.shock) raw = Math.max(raw, 0.66 + 0.24 * clamp(folded / 4));
     if (this.warned && this.stir > RULES.sways) raw = Math.max(raw, 0.66);      // the fall is not over while what it left behind is still swaying
     if (this.off > 0.08 || (this.deep > 0 && !this.warned)) raw = Math.max(raw, b.danger, 0.88);
+    // A pile at rest on the brink says so once and then settles back into lime. Any later and it is on its way, and nothing she can put on it brings it back.
+    if (b.lean < RULES.brinkOff) this.near = 0;
+    else if (this.near >= 0 && b.lean > RULES.brink && this.stir < RULES.sways && (this.near += dt) > RULES.brinkAfter) { this.near = -1; this.swell = this.time; }
+    if (this.time - this.swell < RULES.brinkFor) raw = Math.max(raw, RULES.brinkTo);
     // She gets used to a worse lean in a second or two, sooner if nothing stirs, and to a better one at once.
     this.used += ((spare - this.used) * dt) / (spare > this.used ? 0.3 : this.stir > 0.05 ? 2 : 0.8);
     // Up at once, and down only after a moment at the top: a meter that twitches says nothing.
@@ -647,20 +654,31 @@ export class StackSim {
     const d = this.balance.danger, dt = 4 / this.P.hz;
     if (this.level < 1 && d > RULES.alarmOn) this.raise(1);
     if (this.level < 2 && d > RULES.criticalOn) this.raise(2);
+    this.hot = d > RULES.alarmOn ? this.hot + dt : 0;
+    const w = this.tellings.at(-1);
+    if (w && this.time - w.last < RULES.scare && (d > RULES.criticalOn || this.hot > RULES.plain)) w.plain = Math.min(w.plain, this.time);
     this.calm = d < (this.level === 2 ? RULES.criticalOff : RULES.alarmOff) ? this.calm + dt : 0;
     if (this.level && this.calm > RULES.alarmHold) { this.level--; this.calm = 0; }
   }
+  /** She has been told something. What comes on the heels of the last word belongs to the same scare: two alarms and a cross inside three seconds are one thing going wrong, not three warnings. */
+  private tell(cross: boolean): void {
+    let w = this.tellings.at(-1);
+    if (!w || this.time - w.last >= RULES.scare) this.tellings.push((w = { t: this.time, last: 0, plain: Infinity, cross: false }));
+    w.last = this.time; if (cross) { w.cross = true; w.plain = Math.min(w.plain, this.time); }
+  }
+  /** Did she know of this scare in time to do something before a fall that began then? One that cost nothing is forgotten after a while. */
+  private counts(w: Telling, from: number): boolean { return w.plain <= from && from - w.t > RULES.noticeSec && (w.cross || from - w.t < RULES.warnMemory); }
   private raise(level: 1 | 2): void {
     this.level = level;
     if (this.time - this.rang[level]! < RULES.alarmGap) return;    // still the same scare
-    this.rang[level] = this.time; this.lastWarn.push(this.time);
+    this.rang[level] = this.time; this.tell(false);
     this.events.push({ type: 'alarm', level });
   }
 
   private watchCollapse(top: number): void {
     const from = this.fallAt < 0 ? this.time : this.fallAt, gone = this.high - top;
-    // Never lose without being told twice, in time to do something about it: a warning for an earlier fall, or an alarm, that was over a second old when this one began.
-    const early = (t: number): boolean => from - t > RULES.noticeSec, told = (): boolean => this.strikes - (early(this.lastStrike) ? 0 : 1) + this.lastWarn.filter((t) => early(t) && from - t < RULES.warnMemory).length >= 2;
+    // Never lose without being told twice, in time to do something about it. The second time may be the trouble that led to this fall.
+    const told = (): boolean => this.tellings.filter((w) => this.counts(w, from)).length >= 2;
     // Most of the tower went in this one fall. That is the end of it, whether or not the first piece over the side has already cost a warning: nobody wants to build on a stump.
     if (this.warned && this.fallAt >= 0 && gone > Math.max(RULES.ruinCm * CM, this.high * RULES.ruinFraction) && told()) { this.events.push({ type: 'collapse' }); this.finish('collapse'); return; }
     const fell = this.ref - top, slump = Math.max(RULES.slumpCm * CM, this.ref * RULES.slumpFraction), total = Math.max(RULES.collapseCm * CM, this.ref * RULES.collapseFraction);
@@ -708,8 +726,10 @@ export class StackSim {
   private strike(p: Piece | null): void {
     if (this.warned) return;           // everything that goes over in one fall is one mistake
     this.warned = true; this.crash(this.moving()); this.lastStrike = this.time;
-    this.strikes++; this.streak = 0; this.director.relief = true;
-    this.events.push({ type: 'strike', strikes: this.strikes, piece: p, open: (this.fallAt < 0 ? this.ref : this.high) > RULES.openCm * CM });
+    // Only a tall tower that she has been told about before can end the run in this same fall. Any other gets its cross at once.
+    const from = this.fallAt < 0 ? this.time : this.fallAt, open = (this.fallAt < 0 ? this.ref : this.high) > RULES.openCm * CM && this.tellings.some((w) => this.time - w.last >= RULES.scare && this.counts(w, from));
+    this.tell(true); this.strikes++; this.streak = 0; this.director.relief = true;
+    this.events.push({ type: 'strike', strikes: this.strikes, piece: p, open });
     if (this.strikes >= RULES.strikes) this.finish('strikes');
   }
   private finish(reason: 'collapse' | 'strikes'): void {
