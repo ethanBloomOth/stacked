@@ -10,6 +10,7 @@ const HIGHEST = TOP - 4, UNDER = [2, 4, 3];
 const FIVES = [[4, 6, 7], [5, 4, 7], [3, 5, 7], [6, 5, 7]], HEROES = [[3, 5, 6, 8], [5, 3, 6, 8], [2, 4, 7, 8], [4, 6, 5, 8]];
 const RECORD = [0, 2, 4, 3, 5, 7, 8], BEATEN = [2, 4, 6];
 const STEP = 4;                        // creaks in each of three strengths
+const WORSE = 0.62;                    // the lean at which the first alarm goes, and so does a creak
 const PUSH = 0.34;                     // a sound played at this or louder pushes the creak down while it lasts
 
 export class Sound {
@@ -21,11 +22,13 @@ export class Sound {
   private rollSrc!: AudioBufferSourceNode;
   private slideGain!: GainNode;
   private strain!: GainNode;           // the creak's own way out, so that anything that matters can push it down
+  private spill!: GainNode;            // and that of a landslide, for a warning
   private below!: BiquadFilterNode;    // and what lands on the floor beside the machine: duller, and half as loud
   private bank = new Map<string, AudioBuffer[]>();
   private raw = new Map<string, Float32Array[]>();
   private last = new Map<string, number>();
-  private creakAt = 0; private phraseAt = 0;
+  private phraseAt = 0;
+  private creaked = 0; private breath = 1; private worry = 0; private due = false;      // when the last creak is over, how long the breath after it is beside a usual one, the lean it was last asked about, and whether one is owed
   private air: GainNode | null = null; private slip: GainNode | null = null;
   private knockAt = 0; private knockWas = 0; private heaped = false;
   muted = false;
@@ -69,13 +72,14 @@ export class Sound {
     this.room = new GainNode(ctx, { gain: 0.32 });
     this.dry.connect(verb).connect(this.room).connect(this.master);
     this.strain = new GainNode(ctx, { gain: 1 }); this.strain.connect(this.dry);
+    this.spill = new GainNode(ctx, { gain: 1 }); this.spill.connect(this.dry);
     this.below = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 1100, Q: 0.5 }); this.below.connect(new GainNode(ctx, { gain: 0.5 })).connect(this.dry);
     for (const [name, list] of this.raw) {
       this.bank.set(name, list.map((x) => { const b = ctx.createBuffer(1, x.length, dsp.RATE); b.copyToChannel(x as Float32Array<ArrayBuffer>, 0); return b; }));
     }
     this.raw.clear();
-    const loop = (name: string): [AudioBufferSourceNode, GainNode] => { const g = new GainNode(ctx, { gain: 0 }), src = new AudioBufferSourceNode(ctx, { buffer: this.bank.get(name)![0]!, loop: true }); src.connect(g).connect(this.dry); src.start(); return [src, g]; };
-    [this.rollSrc, this.rollGain] = loop('roll'); [, this.slideGain] = loop('slide');
+    const loop = (name: string, to: AudioNode): [AudioBufferSourceNode, GainNode] => { const g = new GainNode(ctx, { gain: 0 }), src = new AudioBufferSourceNode(ctx, { buffer: this.bank.get(name)![0]!, loop: true }); src.connect(g).connect(to); src.start(); return [src, g]; };
+    [this.rollSrc, this.rollGain] = loop('roll', this.dry); [, this.slideGain] = loop('slide', this.spill);
     this.ctx = ctx;
     void ctx.resume();
   }
@@ -91,9 +95,11 @@ export class Sound {
     src.connect(g).connect(to);
     if (into > 0.02) { g.gain.value = 0; g.gain.setTargetAtTime(gain, now, 0.012); }
     src.start(now + delay, into * rate);
-    if (gain >= PUSH && to === this.dry) { const s = this.strain.gain; s.cancelScheduledValues(now); s.setTargetAtTime(0.3, now + delay, 0.006); s.setTargetAtTime(1, now + delay + 0.22, 0.09); }
+    if (gain >= PUSH && to === this.dry) this.duck(this.strain, 0.3, now + delay, 0.22);
     return g;
   }
+  /** Pushes one way out down to `level`, from `at`, and `long` seconds later lets it come back. */
+  private duck(way: GainNode, level: number, at: number, long: number): void { const g = way.gain; g.cancelScheduledValues(this.ctx!.currentTime); g.setTargetAtTime(level, at, 0.006); g.setTargetAtTime(1, at + long, 0.09); }
   /** Notes of the scale, one after another. Two rewards for the same piece are one reward: the first phrase wins. */
   private phrase(steps: readonly number[], gain: number, beat: number): void {
     const now = this.ctx?.currentTime ?? 0;
@@ -124,17 +130,25 @@ export class Sound {
   five(): void { this.phrase(pick(FIVES), 0.15, 0.085); }
   hero(): void { this.phrase(pick(HEROES), 0.16, 0.075); }
   /** Each louder than the last, and the third is the loudest thing before the crash. The limiter leans on a long note, so the steps are bigger here than they come out. */
-  strike(n: number): void { const last = n > 2; this.play('warn', last ? 1 : 0.72, 1, last ? 2 : n - 1); }
-  alarm(): void { this.creakAt = Math.max(this.creakAt, (this.ctx?.currentTime ?? 0) + 0.8); this.play('crack', 0.6, 0.96 + Math.random() * 0.08); }
+  strike(n: number): void { const last = n > 2; this.play('warn', last ? 1 : 0.72, 1, last ? 2 : n - 1); if (this.ctx) this.duck(this.spill, 0.35, this.ctx.currentTime, last ? 1 : 0.3); }
+  /** Nothing cheers on the heels of this one. */
+  alarm(): void { const now = this.ctx?.currentTime ?? 0; this.creaked = Math.max(this.creaked, now + 0.3); this.breath = 0; this.phraseAt = Math.max(this.phraseAt, now + 0.6); this.play('crack', 0.6, 0.96 + Math.random() * 0.08); }
   milestone(): void { this.play('sting', 0.7); }
   /** The tower goes. A crack, and a whistle that falls until something stops it. */
-  fall(): void { this.roll(0); this.slide(0); this.play('crack', 0.85, 0.8); this.slip = this.play('whistle', 0.36); }
+  fall(): void { this.roll(0); this.slide(0); if (this.ctx) this.duck(this.spill, 0, this.ctx.currentTime, 2); this.play('crack', 0.85, 0.8); this.slip = this.play('whistle', 0.36); }
   /** The first real weight to come down is the loudest thing in the game. If as much again comes after it, that is the heap: another sound, darker and longer. There is one of each in a fall, and whatever is heavy after that is a deep thump. */
   crash(first: boolean): void {
     if (!this.ctx) return;
     this.slip?.gain.setTargetAtTime(0, this.ctx.currentTime, 0.008); this.slip = null;
     if (first) this.play('crash', 1.2); else if (!this.heaped) this.play('heap', 0.85); else this.play('thud', 0.9, 0.66);
     this.heaped = !first;
+    this.knockAt = this.ctx.currentTime + 0.12;
+  }
+  /** A good part of the tower comes down and the run goes on. `much`, 0 to 1, is how much: about ten pieces spill, sixty slam, and it is never the crash that ends a run. */
+  slam(much: number): void {
+    if (!this.ctx) return;
+    const r = (1.15 - 0.1 * much) * (0.96 + Math.random() * 0.08);
+    this.play('heap', 0.3, r, undefined, 0, 0, this.spill); this.play('crash', 0.55 * much, r, undefined, 0, 0, this.spill);
     this.knockAt = this.ctx.currentTime + 0.12;
   }
   /** One piece hitting something, `force` 0 to 1, on the pile or, `far`, on the floor beside the machine. Twelve a second at most, unless one is plainly harder than the last. The `last` one down always gets a hearing. */
@@ -169,13 +183,20 @@ export class Sound {
   }
 
   /** How much of the pile is on its way down, 0 to 1: the rush of cotton under the knocks. Call it every frame. */
-  slide(much: number): void { if (this.ctx) this.slideGain.gain.setTargetAtTime(0.34 * much, this.ctx.currentTime, much ? 0.05 : 0.12); }
-  /** Call every frame with the live lean, 0..1. Quiet until there is something to worry about. One creak at a time, then a breath, and no two breaths are as long: at the worst they are short, never gone. */
+  slide(much: number): void { if (this.ctx) this.slideGain.gain.setTargetAtTime(0.6 * much, this.ctx.currentTime, much ? 0.05 : 0.12); }
+  /**
+   * Call every frame with the live lean, 0..1. Quiet until there is something to worry about. One creak at a time, then a breath, and no two breaths are as long.
+   * How long one may be goes by the lean as it is now, not as it was at the last creak: two seconds when it only leans, next to nothing when it is going. And the moment a lean gets worse it says so.
+   */
   creak(lean: number): void {
-    if (!this.ctx || lean < 0.42 || this.ctx.currentTime < this.creakAt) return;
-    const k = Math.min(1, (lean - 0.42) / 0.58), tier = Math.min(2, Math.floor(k * 3)), was = this.last.get('creak') ?? 0, i = tier * STEP + ((was + 1 + Math.floor(Math.random() * (STEP - 1))) % STEP), r = 0.92 + 0.14 * k + Math.random() * 0.07;
-    this.play('creak', 0.15 + 0.2 * k, r, i, 0, 0, this.strain);
-    this.creakAt = this.ctx.currentTime + this.bank.get('creak')![i]!.duration / r + (1.5 - 1.3 * k) * (0.4 + Math.random() * 1.2);
+    if (lean > WORSE && this.worry <= WORSE) this.due = true; else if (lean < 0.42) this.due = false;
+    this.worry = lean;
+    if (!this.ctx || lean < 0.42) return;
+    const k = Math.min(1, (lean - 0.42) / 0.58), now = this.ctx.currentTime;
+    if (now < this.creaked + (this.due ? 0 : (0.12 + 2.9 * (1 - k) ** 2) * this.breath)) return;
+    const tier = Math.min(2, Math.floor(k * 3)), was = this.last.get('creak') ?? 0, i = tier * STEP + ((was + 1 + Math.floor(Math.random() * (STEP - 1))) % STEP), r = 0.92 + 0.14 * k + Math.random() * 0.07;
+    this.play('creak', 0.14 + 0.3 * k, r, i, 0, 0, this.strain);
+    this.creaked = now + this.bank.get('creak')![i]!.duration / r; this.breath = 0.5 + Math.random(); this.due = false;
   }
 
   /** 0 inside the bathroom, 1 out in the open. */

@@ -37,6 +37,7 @@ const DIP = 0.09;                     // seconds a tapped piece only sinks in th
 const HUSH = 0.1;                     // and then it falls this long in silence, so a tap that turns out to be a turn never says it dropped
 const STALE = 0.8;                    // a piece let go of this long before it arrived waited for a fall to end. It stays where it was aimed, but nothing lets go by itself
 const WAIT = 0.2, STAMP = 1.2;                    // seconds before a warning is given, in case the tower is about to fold as well, and the most it is held back while it does
+const CLEAR = 0.35;                   // seconds a warning has to itself. If a good part of the tower lands in them, that is heard as soon as they are over
 const FOLDS = 0.3, HALF = 0.5, LONG = 1.6;       // this much of the stack dropping at once is a tower folding, and it is shown at half speed, for so many seconds at most: the same ticks, slower
 /** The fall, seconds after everything has been thrown. Time all but stops while it hangs, the crash waits for the first real weight to come down, and the wall for the last of it. */
 const FALL = { pop: 0.07, slow: 0.22, hang: 0.42, crash: 0.5, late: 1.6, least: 2.2, after: 0.55, tail: 0.8, few: 5, fast: 3, most: 3.9, peek: 0.75, cross: 0.09 };
@@ -216,7 +217,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
         if (landed === e.piece) { if (e.clean) cheer(e.piece, e.streak); landed = null; }
         if (e.clean && e.streak === 5) pip.mood('delighted', 1400); break;
       case 'bonus':
-        if (e.reason === 'hero') audio.hero(); else audio.five();
+        if (sim.balance.danger < RULES.criticalOn) { if (e.reason === 'hero') audio.hero(); else audio.five(); }      // the points count, but nobody cheers at a tower that is going
         fx.bonus(e.piece); hud.height(sim.scoreCm); hud.bonus(e.cm); pip.mood('delighted', 1800);
         if (clock > big) hud.say(pick(e.reason === 'hero' ? copy.HERO : copy.STREAK));
         break;
@@ -224,7 +225,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
       case 'alarm': before = -1; if (e.level === 2) { audio.alarm(); buzz([20, 40, 20]); pip.mood('braced', 1600); hud.say(pick(copy.CRITICAL)); } else { buzz(12); pip.mood('nervous', 1600); pip.mutter(pick(copy.NERVOUS)); } break;
       case 'strike': owed = { strikes: e.strikes, x: e.piece?.pos.x ?? sim.balance.dir }; owedAt = clock; break;
       case 'milestone': big = clock + 2.6; audio.milestone(); audio.altitude(1); fx.milestone(sim.best); rig.lift(); pip.mood('milestone', 2600); hud.say(pick(copy.MILESTONE), 2600); break;
-      case 'collapse': rig.rattle(1); break;
+      case 'collapse': break;            // it is felt when the weight of it lands
       case 'over': mode = 'fall'; ended = clock; endIn = 1.9; input.enabled = false; forget(); fx.unaim(); rig.cut('fall'); pip.mood('unimpressed', 4000); break;
       // The tower goes. Whatever warning led up to it is swallowed: every cross that is left comes down at once instead, and says why it is over.
       // Too late for a show if the wall is already on its way down in front of it: the run has been called, and she is by the verdict.
@@ -286,7 +287,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
       acc += st;
       const h = 1 / sim.P.hz;
       let guard = 0;
-      while (acc >= h && guard++ < 8) { sim.step(); if (!sim.flown) ear.listen(sim, heard); acc -= h; }
+      while (acc >= h && guard++ < 8) { sim.step(); if (!sim.flown) { ear.listen(sim, heard); const much = ear.slam(sim.P.hz, mode !== 'play' || clock - stamped < CLEAR); if (much) { audio.slam(much); rig.rattle(0.5 + 0.5 * much); } } acc -= h; }
       if (guard >= 8) acc = 0;                                               // never spiral on a slow frame
       if (hand && air) hand.y = from = sim.canDrop ? from : Math.max(from, hand.y);      // the hand follows the top of the pile. A fall that has begun does not, once that top has been measured
       for (const e of sim.drain()) on(e);
