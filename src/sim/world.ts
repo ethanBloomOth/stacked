@@ -728,8 +728,10 @@ export class StackSim {
   private strike(p: Piece | null): void {
     if (this.warned) return;           // everything that goes over in one fall is one mistake
     this.warned = true; this.crash(this.moving()); this.lastStrike = this.time;
-    // Only a tall tower that she has been told about before can end the run in this same fall. Any other gets its cross at once.
-    const from = this.fallAt < 0 ? this.time : this.fallAt, open = (this.fallAt < 0 ? this.ref : this.high) > RULES.openCm * CM && this.tellings.some((w) => this.time - w.last >= RULES.scare && this.counts(w, from));
+    // Only a tall tower can still end the run in this same fall, and only if she had been told twice before it began: nothing said since counts for it. If nothing is falling yet, this may be the
+    // second time, for a fall to come. Any other gets its cross at once.
+    const tall = (this.fallAt < 0 ? this.ref : this.high) > RULES.openCm * CM, from = this.fallAt < 0 ? this.time : this.fallAt, known = this.tellings.filter((w) => this.counts(w, from));
+    const open = tall && (this.fallAt < 0 ? known.some((w) => this.time - w.last >= RULES.scare) : known.length >= 2);
     this.tell(true); this.strikes++; this.streak = 0; this.director.relief = true;
     this.events.push({ type: 'strike', strikes: this.strikes, piece: p, open });
     if (this.strikes >= RULES.strikes) this.finish('strikes');
