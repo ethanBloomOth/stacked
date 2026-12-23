@@ -23,7 +23,8 @@ async function run(device, cm, best, taps = []) {
     }; f(0);
   });
   await plan(page, tables(cm > 30 ? 12 : 3)); await page.waitForTimeout(400);
-  for (let k = 0; k < 14 && (await page.evaluate((cm) => { const s = window.__stacked, sim = s.sim; if (s.mode !== 'play') return false; Object.defineProperty(sim, 'scoreCm', { get: () => cm, configurable: true }); for (const p of sim.pieces) if (!p.lost) { p.body.wakeUp(); p.body.setLinvel({ x: 9, y: 0, z: 3 }, true); } if (sim.held && sim.canDrop) { sim.moveTo(1.9); sim.drop(); } return true; }, cm)); k++) await page.waitForTimeout(900);
+  // Shoved off again and again. Each time counts as new trouble: left alone, all of it would be one mistake and cost one cross.
+  for (let k = 0; k < 14 && (await page.evaluate((cm) => { const s = window.__stacked, sim = s.sim; if (s.mode !== 'play') return false; Object.defineProperty(sim, 'scoreCm', { get: () => cm, configurable: true }); for (const w of sim.tellings) w.t = w.plain = w.done = sim.time - 5; for (const p of sim.pieces) if (!p.lost) { p.body.wakeUp(); p.body.setLinvel({ x: 9, y: 0, z: 3 }, true); } if (sim.held && sim.canDrop) { sim.moveTo(1.9); sim.drop(); } return true; }, cm)); k++) await page.waitForTimeout(900);
   for (const [wait, y] of taps) { await page.waitForTimeout(wait); await page.touchscreen.tap(w / 2, h * y); }
   await page.waitForFunction(() => window.__stacked.mode === 'end' || window.__log.length, null, { polling: 16, timeout: 25000 });
   return { browser, ctx, page, errors, saved };

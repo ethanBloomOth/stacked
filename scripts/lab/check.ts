@@ -3,6 +3,8 @@
 // Holds run with sleep off (sleepAfter 999), so creep has nowhere to hide.
 import type { PHYS } from '../../src/sim/params';
 import { MIX } from '../../src/sim/director';
+import { StackSim } from '../../src/sim/world';
+import { R } from './rapier';
 import { aimed, build, gate, lockShare, onSlope, plans, rolls, stood, strike, turned, wild } from './stack';
 // Every piece is let go the way the game does it, at its own moment of the fall. A bare drop makes every landing the same landing, and hid a real fault.
 // PHYS='{"prediction":0.005}' runs it on other settings. That one is the fault: it must fail.
@@ -78,4 +80,7 @@ const rough = [5005, 5082, 5152, 5418, 5537, 5839].map((seed) => ({ seed, ...wil
 say('flat out', !bad.length, `${rough.length} random runs of 45: ${bad.length} with a piece let go inside another or left crossed${bad.length ? `, seeds ${bad.map((r) => `${r.seed} (${r.buried} let go inside, ${r.crossed} crossed)`).join(', ')}` : ''}`);
 const again = (): string => build(plans.tables!(20), set, 6, 'settled', 1).hash, once = again();
 say('repeatable', [1, 2, 3].every(() => again() === once), 'same drops, same result, bit for bit');
+// One fall is one mistake, but a piece put down after a warning and lost is another. Thrown over the edge one by one, a run is soon over.
+const tossed = [1, -1].map((side) => { const sim = new StackSim(R, 7); let n = 0, wait = 0; while (!sim.over && n < 30 && sim.time < 90) { if (sim.canDrop && (wait += 1 / sim.P.hz) > 0.8) { sim.moveTo(n < 6 ? 0 : side * 9); sim.drop(); n++; wait = 0; } sim.step(); } const r = sim.over ? n - 6 : 99; sim.free(); return r; });
+say('thrown away', tossed.every((n) => n <= 8), `a run ends after ${tossed.join(' and ')} pieces let go at the edge, right and left`);
 process.exit(ok ? 0 : 1);

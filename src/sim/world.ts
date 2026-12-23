@@ -112,7 +112,7 @@ export class StackSim {
   private settleQuiet = 0;
   private level = 0; private calm = 0; private rang = [0, -99, -99];    // the alarm that is on, for how many seconds the meter has been under it, and when each last rang. The first is the careful now
   private tellings: Telling[] = []; private hot = 0;                    // every scare so far, and for how many seconds the meter has been swollen
-  private lastStrike = -99; private wentAt = -99; private gaveAt = -99;  // when the last cross was given, when the last fall was charged for or let off, and when a whole storey was last on its way down
+  private lastStrike = -99; private put = 0; private wentAt = -99; private gaveAt = -99;  // when the last cross was given and how many pieces she had let go by then, when the last fall was charged for or let off, and when a whole storey was last on its way down
   private below = 0; private deep = 0;
   /** How fast the quickest part of what is still in the pile is going, units a second. */
   stir = 0;
@@ -742,11 +742,11 @@ export class StackSim {
   private strike(p: Piece | null): void {
     if (this.warned) return;           // everything that goes over in one fall is one mistake
     this.warned = true; this.crash(this.moving()); this.wentAt = this.time;
-    // And so is everything that goes before the trouble that cost the last cross is over: it was past saving when she was told. A tower or a storey always. One piece at a time only if it began to go within `fallMost` of
-    // that cross, or a pile that never comes to rest could be thrown away for nothing. So a tower can cost her the second cross but never the third: with two that count she has been told twice, and it ends the run as what it is.
+    // And so is everything that goes before the trouble that cost the last cross is over: it was past saving when she was told. A tower or a storey always. One piece at a time only if she had let it go before that
+    // cross, for one put down since is a new mistake, and only if it began to go within `fallMost` of it, or a pile that never comes to rest could be thrown away for nothing. So a tower can cost her the second cross but never the third: with two that count she has been told twice, and it ends the run as what it is.
     const from = this.fallAt < 0 ? this.time : this.fallAt;
-    if ((!p || this.gaveAt >= from || from - this.lastStrike < RULES.fallMost) && this.tellings.some((w) => w.cross && !this.counts(w, from))) return;
-    this.lastStrike = this.time;
+    if ((!p || this.gaveAt >= from || (p.order <= this.put && from - this.lastStrike < RULES.fallMost)) && this.tellings.some((w) => w.cross && !this.counts(w, from))) return;
+    this.lastStrike = this.time; this.put = this.order;
     // Only a tall tower can still end the run before it comes to rest from this, and only if she had been told twice before it began: this cross does not count for it. Any other gets its cross at once.
     const tall = (this.fallAt < 0 ? this.ref : this.high) > RULES.openCm * CM, open = tall && this.tellings.filter((w) => this.counts(w, from)).length >= 2;
     this.tell(true); this.strikes++; this.streak = 0; this.director.relief = true;
