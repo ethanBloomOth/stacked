@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { copy, start } from './copy';
 import { play, type Skill, type Style } from './bots';
+import { Told } from './told';
 import { RULES } from '../../src/sim/params';
 import { MIX } from '../../src/sim/director';
 import type { StackSim } from '../../src/sim/world';
@@ -20,11 +21,12 @@ function on(from: StackSim, hand: number, style: Style, sec = 60): { lost: numbe
   const r = { lost: end < 1 ? 0 : sim.flown || lost() - was > 2 ? 2 : 1, cm: (sim.best - from.best) * 10 }; sim.free(); return r;
 }
 for (let seed = from; seed < from + n; seed++) {
-  const sim = start(seed * 7717);
+  const sim = start(seed * 7717), told = new Told(sim, RULES.brinkTo);
   play(sim, skill, seed, () => {
-    for (const e of sim.drain()) {
+    const now = sim.drain(); told.see(now);
+    for (const e of now) {
       if (e.type !== 'alarm' || e.level !== 1 || sim.over) continue;
-      const brink = sim.balance.lean > RULES.brinkOff && sim.stir < RULES.sways; if (process.env.ONLY && !brink) continue;
+      const brink = told.careful; if (process.env.ONLY && !brink) continue;
       const hands = (style: Style): Array<{ lost: number; cm: number }> => Array.from({ length: HANDS }, (_, k) => on(sim, seed * 50 + k, style)), a = hands({}), b = hands({ heed: 0, wait: Number(process.env.WAIT ?? 3) }), cm = (l: typeof a): number => l.reduce((s, x) => s + x.cm, 0) / HANDS;
       rows.push({ skill, seed, t: +sim.time.toFixed(1), h: Math.round(sim.balance.supportedTop * 10), brink, gone: on(sim, 1, { hold: 0 }, 6).lost > 0, on: a.map((x) => x.lost), heeds: b.map((x) => x.lost), cmOn: cm(a), cmHeeds: cm(b) });
     }

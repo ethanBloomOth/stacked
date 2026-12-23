@@ -1,17 +1,23 @@
 // Where does every run end? Plays bots over many seeds and prints one line for each: the tick, the score, the warnings, why, and a sum over where every piece was at that instant.
-// Whatever is done to a pile after the verdict, two builds must print the same lines. usage: tsx scripts/lab/ends.ts <skill> <first seed> <count>
+// Whatever is done to a pile after the verdict, two builds must print the same lines. An alarm is an `a`, and a `b` if it was only the careful now of a pile on the brink. A tower that ends a run says how many
+// scares she had been told of before it began to fall, see told.ts: never fewer than two. usage: tsx scripts/lab/ends.ts <skill> <first seed> <count>
 import { R } from './rapier';
 import { StackSim } from '../../src/sim/world';
+import { RULES } from '../../src/sim/params';
 import { airOf, choose, handOf, letGo, rngOf, type Skill } from './bots';
+import { Told } from './told';
 const [skill, from, n] = [process.argv[2] as Skill, Number(process.argv[3]), Number(process.argv[4])], THINK = { first: 0.9, learning: 0.7, expert: 0.6 }[skill];
 for (let seed = from; seed < from + n; seed++) {
-  const sim = new StackSim(R, seed), rnd = rngOf(seed), hand = handOf(seed), hz = sim.P.hz, said: string[] = [];
+  const sim = new StackSim(R, seed), rnd = rngOf(seed), hand = handOf(seed), hz = sim.P.hz, said: string[] = [], told = new Told(sim, RULES.brinkTo);
   let wait = THINK * hz, why = 'cap';
   while (!sim.over && sim.pieces.length < 90 && sim.time < 500) {
     if (sim.canDrop && --wait <= 0) { const c = choose(sim, skill, rnd); for (let g = 0; sim.held!.pose !== c.pose && g < 4; g++) sim.rotateHeld(); sim.moveTo(c.x); letGo(sim, airOf(hand)); wait = THINK * hz * (0.7 + 0.6 * rnd.u()); }
     sim.step();
-    for (const e of sim.drain()) { if (e.type === 'over') why = e.reason; if (e.type === 'strike' || e.type === 'collapse' || e.type === 'alarm') said.push(`${e.type[0]}${sim.tick}`); }
+    const now = sim.drain(); told.see(now);
+    for (const e of now) { if (e.type === 'over') why = e.reason; if (e.type === 'strike' || e.type === 'collapse' || e.type === 'alarm') said.push(`${e.type === 'alarm' && told.careful ? 'b' : e.type[0]}${sim.tick}`); }
   }
+  const fall = (sim as unknown as { fallAt: number }).fallAt, known = why === 'collapse' ? told.before(fall < 0 ? sim.time : fall).length : -1; if (known >= 0) why += `, told ${known} times,`;
+  if (known >= 0 && known < 2) { process.exitCode = 1; console.log(`  BROKEN: ${skill} ${seed} ended with the tower and she had been told ${known} times`); }
   let sum = 0; for (const p of sim.pieces) sum += p.pos.x * 31 + p.pos.y * 17 + p.rot.w * 7 + p.rot.z * 3;
   console.log(`${skill} ${seed}: ${why} at tick ${sim.tick}, ${sim.scoreCm} cm, ${sim.strikes} strikes, ${sim.pieces.length} pieces, ${sum.toFixed(9)}, ${said.join(' ')}`);
   // And four seconds of the fall later, nothing that counts may have moved.
