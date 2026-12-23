@@ -225,7 +225,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
       case 'alarm': before = -1; if (e.level === 2) { audio.alarm(); buzz([20, 40, 20]); pip.mood('braced', 1600); hud.say(pick(copy.CRITICAL)); } else { buzz(12); pip.mood('nervous', 1600); pip.mutter(pick(copy.NERVOUS)); } break;
       case 'strike': owed = { strikes: e.strikes, x: e.piece?.pos.x ?? sim.balance.dir }; owedAt = clock; break;
       case 'milestone': big = clock + 2.6; audio.milestone(); audio.altitude(1); fx.milestone(sim.best); rig.lift(); pip.mood('milestone', 2600); hud.say(pick(copy.MILESTONE), 2600); break;
-      case 'collapse': rig.rattle(1); break;
+      case 'collapse': break;            // it is felt when the weight of it lands
       case 'over': mode = 'fall'; ended = clock; endIn = 1.9; input.enabled = false; forget(); fx.unaim(); rig.cut('fall'); pip.mood('unimpressed', 4000); break;
       // The tower goes. Whatever warning led up to it is swallowed: every cross that is left comes down at once instead, and says why it is over.
       // Too late for a show if the wall is already on its way down in front of it: the run has been called, and she is by the verdict.
@@ -287,7 +287,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
       acc += st;
       const h = 1 / sim.P.hz;
       let guard = 0;
-      while (acc >= h && guard++ < 8) { sim.step(); if (!sim.flown) { ear.listen(sim, heard); const much = ear.slam(sim.P.hz, mode !== 'play' || clock - stamped < CLEAR); if (much) audio.slam(much); } acc -= h; }
+      while (acc >= h && guard++ < 8) { sim.step(); if (!sim.flown) { ear.listen(sim, heard); const much = ear.slam(sim.P.hz, mode !== 'play' || clock - stamped < CLEAR); if (much) { audio.slam(much); rig.rattle(0.5 + 0.5 * much); } } acc -= h; }
       if (guard >= 8) acc = 0;                                               // never spiral on a slow frame
       if (hand && air) hand.y = from = sim.canDrop ? from : Math.max(from, hand.y);      // the hand follows the top of the pile. A fall that has begun does not, once that top has been measured
       for (const e of sim.drain()) on(e);
