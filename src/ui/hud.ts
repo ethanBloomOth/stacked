@@ -123,6 +123,7 @@ export class Hud {
     this.mark.forEach((m, i) => m.classList.toggle('used', i < n));
     if (n > this.taken) {
       const m = this.mark[n - 1]!, last = n === 3;
+      for (const a of this.plus.getAnimations()) a.cancel();                  // nothing extra hangs about under a warning
       // The last one comes down, stands at twice the size a step clear of the second and well under the number, long enough to be read, and only then takes its place.
       const big = this.W < 375 ? 1.7 : 2.1, held = `translateX(3px) scale(${big})`;
       play(m.lastElementChild!, last ? [{ opacity: 0, transform: 'scale(8) rotate(-26deg)' }, { opacity: 1, transform: 'scale(7) rotate(-22deg)', offset: 0.05 }, { opacity: 1, transform: `translateX(3px) scale(${big * 0.87}) rotate(5deg)`, offset: 0.17 }, { opacity: 1, transform: `translateX(3px) scale(${big * 1.09}) rotate(-3deg)`, offset: 0.26 }, { opacity: 1, transform: held, offset: 0.34 }, { opacity: 1, transform: held, offset: 0.74 }, { opacity: 1, transform: 'scale(.8)', offset: 0.9 }, { opacity: 1, transform: 'none' }]

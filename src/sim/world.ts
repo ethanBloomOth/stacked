@@ -22,7 +22,7 @@ export type SimEvent =
   | { type: 'bonus'; reason: 'streak' | 'hero'; cm: number; piece: Piece }
   | { type: 'height'; cm: number; top: number }
   | { type: 'alarm'; level: 1 | 2 }
-  | { type: 'strike'; strikes: number; piece: Piece | null }
+  | { type: 'strike'; strikes: number; piece: Piece | null; open: boolean }      // `open`: there is enough tower that the same fall may yet be the end of the run
   | { type: 'milestone' }
   | { type: 'collapse' }
   | { type: 'over'; reason: 'collapse' | 'strikes' }
@@ -112,13 +112,16 @@ export class StackSim {
   private lastWarn: number[] = [];
   private lastStrike = -99;
   private below = 0; private deep = 0;
-  // Of what is still in the pile: how fast the quickest part of it is going, for how many ticks nothing has stirred, for how many something has been dropping, when that began, and the last tick of it.
-  private stir = 0; private rest = 0; private sinking = 0; private fallAt = -1; private sank = -99;
+  /** How fast the quickest part of what is still in the pile is going, units a second. */
+  stir = 0;
+  // For how many ticks nothing in it has stirred, for how many something has been dropping, when that began, and the last tick of it.
+  private rest = 0; private sinking = 0; private fallAt = -1; private sank = -99;
   private warned = false; private wreck = false; private since = 0; private owes = false;  // this fall has cost its warning, the pile is coming down or still on the move after it, since when, and a piece is owed
   private firm = 90; private strain = 0;                               // the spare tilt by weight alone, and what the danger would be if it went by that, moving or not. Only sleep asks for the one, and only the dealing of an easy piece for the other
-  private tips = 0; private heft = 0; private past = 0; private off = 0;                       // how much of the pile is past its edge now, 0.7 for one piece to 1 for half of it, and when any last was. For how many seconds, and for how many a piece has had nothing under it
+  private tips = 0; private heft = 0; private past = 0; private off = 0; private folds = 0;    // how much of the pile is past its edge now, 0.7 for one piece to 1 for half of it, and when any last was. For how many seconds, for how many a piece has had nothing under it, and for how many a storey has been past its folding point
   private fold: { spare: number; dir: number } | null = null;            // the storey on columns that is nearest to folding, in real degrees, and the way it would go
   private slack = 90;                                                   // the spare tilt of the part the danger goes by, on the scale of a wide footing. balance.spare is in real degrees
+  private leaning = 0; private crossing = 0; private drift = 0;          // the side the worst of it leans to, for how many seconds that has not been the side she is told, and how fast what is moving goes, right or left
   private lately = 12; private used = 12; private sagging = 0;           // the spare tilt of the last half second, which a landing's shake is too short to move, the one she is used to, and for how many seconds the reading has wanted to fall
   private ref = 0;                   // height that a collapse is measured from
   private high = 0;                  // and what it was when the fall now going on began
@@ -560,7 +563,7 @@ export class StackSim {
       if (lean > worst) { worst = lean; spare = theta; dir = s.dir; cx = s.x; cl = s.l; cr = s.r; }
     }
     const b = this.balance; this.firm = firm; this.tips = tips; this.slack = spare; this.strain += (light - this.strain) * (light > this.strain ? 0.4 : 0.07);
-    this.balance = { ...b, lean: worst, dir: dir || b.dir, comX: cx, left: cl, right: cr, spare: Math.min(spare, this.fold?.spare ?? 90), supportedTop: top };
+    this.leaning = dir || this.leaning; this.balance = { ...b, lean: worst, comX: cx, left: cl, right: cr, spare: Math.min(spare, this.fold?.spare ?? 90), supportedTop: top };
     return top;
   }
   /**
@@ -582,6 +585,7 @@ export class StackSim {
         floor.add(k); over(k);
         for (let e = loads.first[k]!; e >= 0; e = loads.next[e]!) { const low = L[e * 3]!; if (L[e * 3 + 1]! > 0 && !floor.has(low)) { if (low < 0) held = true; else if (!column(low)) todo.push(low); else if (!legs.has(low)) { legs.add(low); over(low); } } }
       }
+      for (const c of legs) if (c !== i && floor.has(c)) legs.delete(c);      // a column higher up travels with the floor. Its own storey is asked in its turn
       let push = 0, right = 0, left = 0, m = 0, mv = 0, mx = 0, l = Infinity, r = -Infinity;
       for (const k of floor) { m += P[k]!.spec.mass; mv += P[k]!.spec.mass * com[k * 3 + 2]!; }
       for (const c of legs) {
@@ -606,24 +610,36 @@ export class StackSim {
    * From how near its edge the pile stands to how worried anyone should be. A pile that stands still, however near, is at most `still` of the way up and in lime: nothing but the next
    * piece can take it. The rest of the scale has to be earned. Either the lean is worse than the one she is used to, or some of it has been past its edge, and moving
    * so that it can be seen, for longer than a landing shakes it, or something already has nothing under it, or most of the tower has just gone and is about to be charged for. One piece going over is worth the first alarm by itself, however long the pile below it has been leaning. Until the warning is given the reading holds, because the pile left behind is steadier than ever.
+   * A storey on columns goes another way: past its folding point it leans on by itself, at first so slowly that nobody sees it move, and then all at once. Three in four that are still past it after a landing's shake come down, so that alone is
+   * the first alarm, and four degrees further it is red. Nothing else that creeps past an edge is a sign of much: one in eight.
    */
   private signal(): void {
     const b = this.balance, dt = 4 / this.P.hz, over = this.tips > 0 && this.stir > RULES.sways, clamp = (v: number): number => Math.max(0, Math.min(1, v)), spare = Math.max(-6, Math.min(12, this.slack));
     if (over) this.heft = this.tips;
     this.past = over ? Math.min(RULES.shock + RULES.sure, this.past + dt) : Math.max(0, this.past - 2 * dt);
-    let loose = false, topple = 0;
-    for (const p of this.pieces) if (p.landed && !p.lost && !p.spent) { loose ||= !p.supported; if (Math.abs(p.spin) > RULES.tipping && (p.kind !== 'tampon' || p.pose)) topple = Math.max(topple, Math.abs(p.turned)); }      // a roller only rolls
+    let loose = false, topple = 0, weight = 0, along = 0;
+    for (const p of this.pieces) if (p.landed && !p.lost && !p.spent) { loose ||= !p.supported; const vx = (p.pos.x - p.prevPos.x) * this.P.hz; if (Math.hypot(vx, (p.pos.y - p.prevPos.y) * this.P.hz) > 0.6) { weight += p.spec.mass; along += p.spec.mass * vx; } if (Math.abs(p.spin) > RULES.tipping && (p.kind !== 'tampon' || p.pose)) topple = Math.max(topple, Math.abs(p.turned)); }      // a roller only rolls
     this.off = loose ? this.off + dt : 0;
     this.lately += (spare - this.lately) * 0.06;
     const worse = clamp((this.used - this.lately - 2.5) / 2.5), gone = this.heft * clamp((this.past - RULES.shock) / RULES.sure);
     let raw = RULES.still * b.lean + (1 - RULES.still) * Math.max(gone, 0.6 * worse);
     if (topple > RULES.topple) raw = Math.max(raw, Math.min(0.8, 0.6 + topple / 4));
+    const folded = this.fold ? -this.fold.spare : -1;
+    this.folds = folded > 0 ? this.folds + dt : Math.max(0, this.folds - 2 * dt);
+    if (this.folds > RULES.shock) raw = Math.max(raw, 0.66 + 0.24 * clamp(folded / 4));
+    if (this.warned && this.stir > RULES.sways) raw = Math.max(raw, 0.66);      // the fall is not over while what it left behind is still swaying
     if (this.off > 0.08 || (this.deep > 0 && !this.warned)) raw = Math.max(raw, b.danger, 0.88);
     // She gets used to a worse lean in a second or two, sooner if nothing stirs, and to a better one at once.
     this.used += ((spare - this.used) * dt) / (spare > this.used ? 0.3 : this.stir > 0.05 ? 2 : 0.8);
     // Up at once, and down only after a moment at the top: a meter that twitches says nothing.
-    this.sagging = raw < b.danger - 0.01 ? this.sagging + dt : 0;
+    this.sagging = raw < b.danger - 0.01 && !this.sinking ? this.sagging + dt : 0;      // nor while anything is on its way down
     b.raw = raw; b.danger += (raw - b.danger) * (raw > b.danger ? 0.4 : this.sagging > 0.2 || b.danger < RULES.still ? 0.13 : 0);
+    // Which way. Once anything moves it is the way that goes, and until then the way the worst of it leans. The pointer, the camera and Pip all turn by this one, so it changes only when the other side has been
+    // it for a moment, and in red only for something that really goes the other way: nobody can read an arrow that flickers.
+    this.drift += ((weight ? along / weight : 0) - this.drift) * 0.3;
+    const side = Math.abs(this.drift) > 0.15 ? Math.sign(this.drift) : b.danger < RULES.criticalOn ? this.leaning : b.dir;
+    this.crossing = side && side !== b.dir ? this.crossing + dt : 0;
+    if (!b.dir || this.crossing > RULES.turns) { b.dir = side; this.crossing = 0; }
   }
   private isWing(p: Piece, handle: number): boolean { const i = p.colliders.findIndex((c) => c.handle === handle); return i >= 0 && !!p.spec.parts[i]!.wing; }
 
@@ -693,7 +709,7 @@ export class StackSim {
     if (this.warned) return;           // everything that goes over in one fall is one mistake
     this.warned = true; this.crash(this.moving()); this.lastStrike = this.time;
     this.strikes++; this.streak = 0; this.director.relief = true;
-    this.events.push({ type: 'strike', strikes: this.strikes, piece: p });
+    this.events.push({ type: 'strike', strikes: this.strikes, piece: p, open: (this.fallAt < 0 ? this.ref : this.high) > RULES.openCm * CM });
     if (this.strikes >= RULES.strikes) this.finish('strikes');
   }
   private finish(reason: 'collapse' | 'strikes'): void {

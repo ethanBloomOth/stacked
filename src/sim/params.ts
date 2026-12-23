@@ -52,12 +52,14 @@ export const RULES = {
   slumpCm: 7, slumpFraction: 0.12,   // the top falls this far below its best and stays there: a storey lay down. What is left is measured afresh
   collapseCm: 16, collapseFraction: 0.38, // this far is a collapse, and ends the run
   ruinCm: 30, ruinFraction: 0.5,     // and this far in one fall ends it even if that fall has already cost a warning
+  openCm: 40,                        // a tower this tall can still end the run in the fall that has just cost a warning, so the warning waits to see: 5 of 83 did, and none of 41 from lower, where she is told at once
   noticeSec: 1.2,                    // to count, a warning must be at least this old when the fall starts
   quiet: 0.3, fallMost: 6, wreckMost: 2.5, // a fall is over once the pile has been still this long, seconds, or this long after its warning at the very most, and the next piece never waits longer than that
   thetaRef: 9,                       // degrees of spare tilt that count as completely safe
   foldRef: 2.3,                      // the same for a storey on upright tampons. Standing straight it has 3.3, so it has to lean a degree before it counts at all
   still: 0.56,                       // the most a pile that stands still can read. It is under the line where the first alarm, the meter and Pip let go, so everything above that means something is happening
   sways: 0.12, shock: 0.25, sure: 0.45,            // the speed, 12 mm a second, at which she can see it move. Seconds past its edge that are only the shake of a landing, and how many more until it is as good as gone
+  turns: 0.35,                       // seconds the lean has to be to the other side before anything says so
   topple: 0.24, tipping: 0.8,        // a piece that has turned this far in one go, 14 degrees, and is still turning at least this fast, radians a second, is going over
   alarmOn: 0.62, alarmOff: 0.57,     // first warning: this lean is worse than it was
   lying: 0.55, rolling: 1.5,         // the most a tampon lying still on top can read, and the spin, in radians a second (a centimetre a second), at which it is no longer still
