@@ -160,11 +160,11 @@ export class Sound {
   /** Her best, beaten. A word of it as she passes it, and all of it at the end, when the stamp comes down. */
   record(whole: boolean): void { if (whole) { this.play('thud', 0.7, 0.9, 4); this.phrase(RECORD, 0.27, 0.095); } else this.phrase(BEATEN, 0.16, 0.11); }
 
-  /** speed 0..1. The loop's rib ticks speed up with the tube, which is what makes it frightening. */
+  /** speed 0..1. The loop's rib ticks speed up with the tube, which is what makes it frightening. It comes up out of nothing, from half a centimetre a second to two and a half, so there is no edge for a slow one to flicker on. */
   roll(speed: number): void {
     if (!this.ctx) return;
     const t = this.ctx.currentTime, s = Math.min(1, speed);
-    this.rollGain.gain.setTargetAtTime(s < 0.02 ? 0 : 0.18 + 0.62 * s, t, 0.04);
+    this.rollGain.gain.setTargetAtTime(Math.min(1, Math.max(0, (s - 0.03) / 0.12)) * (0.18 + 0.62 * s), t, 0.04);
     this.rollSrc.playbackRate.setTargetAtTime(0.55 + 1.15 * s, t, 0.05);
   }
 

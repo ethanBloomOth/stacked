@@ -76,14 +76,16 @@ button{position:relative;pointer-events:auto;touch-action:manipulation}
 
 .best{position:absolute;left:0;right:0;top:0;height:0;opacity:0;transition:opacity .15s;will-change:transform}
 .best.none{display:none}
-.best i{position:absolute;top:-1px;height:2px;width:50%;background:repeating-linear-gradient(90deg,var(--lime) 0 7px,transparent 7px 13px)}
-.best .l{left:0}.best .r{right:0}
-.best .pill{position:absolute;right:30px;top:-13px;font-size:18px;line-height:1.25}
+/* Two halves that part at the middle, or round whatever is in the hand. Both are as wide as the screen, so the dashes never shift. */
+.best i{position:absolute;left:0;top:-1px;height:2px;width:100%;background:repeating-linear-gradient(90deg,var(--lime) 0 7px,transparent 7px 13px)}
+.best .l{clip-path:inset(0 49.5% 0 0);transform-origin:25% 50%}.best .r{clip-path:inset(0 0 0 49.5%);transform-origin:75% 50%}
+/* Clear of the lean meter's arrow at its furthest out, and it swells away from it. */
+.best .pill{position:absolute;right:46px;top:-13px;transform-origin:85% 50%;font-size:18px;line-height:1.25}
 .best.snapped .l{animation:snapl .42s cubic-bezier(.5,0,1,.6) forwards}
 .best.snapped .r{animation:snapr .42s cubic-bezier(.5,0,1,.6) forwards}
 .best.snapped .pill{animation:beaten 1.5s forwards}
-@keyframes snapl{30%{transform:translateX(6px)}to{transform:translateX(-110%) rotate(-5deg)}}
-@keyframes snapr{30%{transform:translateX(-6px)}to{transform:translateX(110%) rotate(5deg)}}
+@keyframes snapl{30%{transform:translateX(6px)}to{transform:translateX(-55%) rotate(-5deg)}}
+@keyframes snapr{30%{transform:translateX(-6px)}to{transform:translateX(55%) rotate(5deg)}}
 @keyframes beaten{0%{transform:scale(1)}8%{transform:scale(.8)}20%{transform:scale(1.34)}32%{transform:scale(1.16)}80%{transform:scale(1.16);opacity:1}to{transform:scale(1.16) translateY(-26px);opacity:0}}
 
 .off .read{transform:translateY(-60%);opacity:0}
@@ -116,7 +118,7 @@ button{position:relative;pointer-events:auto;touch-action:manipulation}
 /* ---- the three screens ---- */
 /* The padding is what the capitals need to stand in the middle: the face hangs them that much high. */
 .go{background:var(--lime);color:var(--cocoa);border-radius:6px;font-size:30px;line-height:1;letter-spacing:-.025em;height:76px;padding-top:6px;width:100%;transition:transform .12s var(--weight)}
-.go:active{background:var(--lime-hover);transform:translateY(3px) scale(.985)}
+.go:active,.go.hit{background:var(--lime-hover);transform:translateY(3px) scale(.985)}
 .quiet{height:48px;font-size:16px;color:var(--muted);padding:0 4px;text-align:left;transition:opacity .1s}
 .quiet:active{opacity:.6}
 /* On its way out it is a picture. A thumb that lands on it is already playing. */
@@ -182,5 +184,5 @@ button{position:relative;pointer-events:auto;touch-action:manipulation}
 @media (max-height:600px){.go{height:60px}}
 @media (max-height:635px){.end .go{height:60px}.end .plate{padding:10px 12px}.end .rank{margin-top:10px;height:26px;font-size:21px}.end.record .rank{height:35px;font-size:28px}.end .verdict{height:66px;font-size:min(22px,var(--fit))}}
 /* The smallest phones there are, with Safari's bars showing: 454 px. Everything gives a little, so nothing touches. */
-@media (max-height:500px){.end{padding-top:calc(var(--st) + 14px)}.end .go{height:54px}.end .verdict,.end .verdict .spot{height:58px}}
+@media (max-height:500px){.end{padding-top:calc(var(--st) + 14px)}.end .plate{margin-bottom:5px}.end .go{height:54px}.end.record .rank{height:32px;font-size:26px}.end .verdict,.end .verdict .spot{height:58px}}
 @media (prefers-reduced-motion:reduce){.hud *,.cover,.cover *{animation:none!important;transition:none!important}}

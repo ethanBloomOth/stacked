@@ -5,13 +5,13 @@ import { instantiateRapier } from './sim/rapier-glue';
 import type { Deal } from './sim/director';
 import { StackSim, folding, type Held, type Piece, type Rapier, type SimEvent } from './sim/world';
 import { CM, RULES } from './sim/params';
-import { SPECS, type Kind } from './sim/pieces';
+import { DIM, SPECS, type Kind } from './sim/pieces';
 import type { Loader, Task } from './boot/loader';
 import { Stage } from './render/stage';
 import { PERCH, Rig } from './render/camera';
 import { Products } from './render/products';
 import { Room, type Photo } from './render/room';
-import { Fx, HOP, Weight, falling, hoist, sure, tidy } from './render/fx';
+import { Fx, HOP, Weight, falling, foot, hoist, sure, tidy } from './render/fx';
 import { Inset } from './render/inset';
 import { Sound } from './audio/engine';
 import { Ear, met } from './audio/ear';
@@ -29,6 +29,7 @@ const PUSH = 0.8;                     // the speed the simulation lets go with
 const BEAT = 0.07;                    // seconds after a contact that belong to the contact alone
 const SEEN = 0.2;                     // and by now the next piece has been on screen a tenth of a second, so a tap can be meant for it, and a nod to the last one comes too late
 const AFTER = 0.13;                   // seconds a clean landing's ring has to itself before the next outline sets off towards it
+const ROUND = DIM.tampon.radius * CM;  // a tampon's rolling is heard by how fast it turns, so one that is only carried along by the pile makes no sound
 const STIR = 0.08;                    // world units a second. A pile creaks while something in it moves faster than this. One that leans and holds does so in silence
 /** How far above its own middle each piece in the hand is drawn, pose by pose. A pad leans back to show its face, so its far edge is the highest thing about it. */
 const CREST: Record<Held['kind'], number[]> = { pad: [0.42, 0.55], liner: [0.24, 0.45], tampon: [0.16, 0.54, 0.13] };
@@ -78,10 +79,17 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
   const v = rig.look.clone(), onScreen = (x: number, y: number, z: number): void => { v.set(x, y, z).project(stage.camera); v.x = ((v.x + 1) / 2) * stage.width; v.y = ((1 - v.y) / 2) * stage.height; };
   // Bonus centimetres slide the ruler down the stack, so its top always reads as the score.
   const yOf = (cm: number): number => { onScreen(0, (cm - bonus) * CM, 0); return v.y; };
-  /** For the ruler: how far left the piece in the hand reaches, and the top and bottom of it and of its outline. */
+  /** What the piece in the hand and its outline cover of the screen, for the ruler and the record: the left edge, the top and bottom of each, the right edge. The camera looks from one side, so every corner counts. */
+  const cover = [0, 0, 0, 0, 0, 0];
   const span = (h: Held): number[] => {
-    const e = sim.size, y = h.y + hoist(h) - drawn - tuck, at = [y + e.hi, y + e.lo, h.ghostY + e.hi, h.ghostY + e.lo].map((y) => { onScreen(x + e.left, y, 0); return v.y; });
-    return [v.x, ...at];
+    const e = sim.size, { hz } = foot(h), c = CREST[h.kind][h.pose]!, y = h.y + hoist(h) - drawn - tuck;
+    cover[0] = cover[1] = cover[3] = 1e4; cover[2] = cover[4] = cover[5] = -1e4;
+    for (let i = 0; i < 16; i++) {
+      const at = i & 8 ? 3 : 1, up = i & 4;
+      onScreen(x + (i & 1 ? e.right : e.left), at > 1 ? h.ghostY + (up ? e.hi : e.lo) : y + (up ? c : -c), i & 2 ? hz : -hz);
+      cover[0] = Math.min(cover[0]!, v.x); cover[5] = Math.max(cover[5]!, v.x); cover[at] = Math.min(cover[at]!, v.y); cover[at + 1] = Math.max(cover[at + 1]!, v.y);
+    }
+    return cover;
   };
 
   let sim = fresh();
@@ -220,7 +228,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
       case 'over': mode = 'fall'; ended = clock; endIn = 1.9; input.enabled = false; forget(); fx.unaim(); rig.cut('fall'); pip.mood('unimpressed', 4000); break;
       // The tower goes. Whatever warning led up to it is swallowed: every cross that is left comes down at once instead, and says why it is over.
       // Too late for a show if the wall is already on its way down in front of it: the run has been called, and she is by the verdict.
-      case 'fall': products.loosen(); if (mode === 'end') break; fell = clock; owed = null; rig.cut('fall', true); rig.rattle(1); light(sim.room + 0.9); audio.fall(); fx.collapse(sim.pieces); buzz([60, 40, 120]); pip.mood('collapse', FALL.peek * 900); break;
+      case 'fall': products.loosen(); if (mode === 'end') break; fell = clock; owed = null; rig.cut('fall', true); rig.rattle(1); light(sim.room + 0.9); audio.fall(); fx.collapse(sim.pieces); buzz([60, 40, 120]); pip.say(''); pip.mood('collapse', FALL.peek * 900); break;      // saying nothing also drops a cry still waiting its turn: it was for a tower that stood
       case 'hit': {
         const f = e.force; din += f; if (e.piece === sim.last) downAt ||= clock; else if (f > 0.3) knocked = clock;
         audio.knock(e.piece.kind, f, e.piece === sim.last); fx.knock(e.piece, f); if (f > 0.3) rig.thump(f * 0.5); break;
@@ -292,7 +300,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
       if (!sim.asleep && mode !== 'end') for (const p of sim.pieces) {
         if (!p.supported) continue;
         const go = Math.abs(p.pos.x - p.prevPos.x) / h; shift = Math.max(shift, go, Math.abs(p.pos.y - p.prevPos.y) / h);
-        if (p.kind === 'tampon' && p.pose === 0) roll = Math.max(roll, go);
+        if (p.kind === 'tampon' && p.pose === 0) roll = Math.max(roll, Math.abs(p.spin) * ROUND);
       }
       if (mode === 'play' && landed && sim.tick - landed.landedAt > BEAT * sim.P.hz) {
         const lean = Math.max(sim.balance.raw, sim.balance.danger);

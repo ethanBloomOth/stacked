@@ -1,5 +1,5 @@
 import src from '../assets/pip.png';
-import { CRITICAL, HIDING, NERVOUS, deal } from './copy';
+import { CRITICAL, HERO, HIDING, NERVOUS, STREAK, deal } from './copy';
 import { play, reduced } from './motion';
 import type { Beat } from './screens';
 
@@ -69,6 +69,9 @@ const LOOK: Move = { keys: [
 
 /** Seconds a line is up at least. Any less and nobody has read it. */
 const READ = 0.9;
+/** Milliseconds her card takes to go. */
+export const SHUT = 110;
+const praise = (line: string): boolean => HERO.includes(line) || STREAK.includes(line);
 /** Seconds each mood is hers before anything smaller may take it off her. A fright cuts a reaction off on its landing, and once she is pacing she gets to the end of the ledge. */
 const HOLD: Record<Mood, number> = { idle: 0, watching: 0, nervous: 0.9, braced: 0.8, delighted: 0.64, unimpressed: 0.75, milestone: 1.32, collapse: 9, record: 1.5 };
 const DOOR = 0.3;                                                            // seconds until the end screen's wall is down. `shutter` in app.css
@@ -93,6 +96,7 @@ export class Pip {
   private strokes: Stroke[] = Array.from({ length: STROKES }, () => ({ x: 0, y: 0, vx: 0, vy: 0, angle: 0, length: 0, width: 0, life: 0, ttl: 0, red: false }));
   private cursor = 0; private beat = 0;
   private sayer = document.createElement('div'); private card = document.createElement('p'); private hush = 0; private quiet = 9; private cry = false;
+  private busy = -9; private rush = false;                                    // seconds something else still hangs where her words go, and whether such things come faster than she can talk
   private cardX = 0; private cardW = 0; private tail = 0;                       // the card: where its left edge is, how wide it is and its pointer
   private next: { line: string; ms: number; wait: number } | null = null;
 
@@ -148,7 +152,7 @@ export class Pip {
       else if (this.left && this.t < HOLD[this.now]) { this.left = HOLD[this.now] - this.t; return; }
     }
     this.left = ms / 1000;
-    if (m === 'collapse' && this.hush > 0) this.shush();                      // she is about to be somewhere else
+    if (m === 'collapse') { this.quiet = 0; if (this.hush > 0) this.shush(); }      // she is about to be somewhere else, and what she says to pass the time there is for a tower that still stands
     if (m === this.now && (this.t < 0.3 || this.scared)) return;             // she does not get up to duck again
     this.start(m);
   }
@@ -161,11 +165,26 @@ export class Pip {
   /** A piece has come down on the pile. */
   thud(): void { this.act(LOOK); }
 
+  /**
+   * A bonus is about to hang where her words go, for `s` seconds. She takes hers down for it, and news that nobody can have read yet she
+   * says again afterwards. When they come so fast that the next would cut her off as well, she has nothing to say about any of them.
+   * True if there was anything to take down.
+   */
+  clear(s: number): boolean {
+    const up = this.hush > 0, line = this.card.textContent!;
+    this.rush = this.busy > -READ; this.busy = up ? s + SHUT / 1000 : s;
+    if (this.next && praise(this.next.line)) this.next = null;
+    if (!up) return false;
+    if (!this.next && !this.cry && !praise(line) && this.quiet < READ) this.next = { line, ms: (this.hush + this.quiet) * 1000, wait: this.busy };
+    this.shush();
+    return true;
+  }
   /** Nothing to say is said with nothing. `wait` holds it back that many seconds, and it always waits for the line before it to have been read. */
   say(line: string, ms = Math.max(1500, 700 + line.length * 42), wait = 0): void {
+    if (this.rush && praise(line)) return;
     this.next = null;
     if (!line) return;
-    if (this.hush > 0) wait = Math.max(wait, READ - this.quiet);
+    wait = Math.max(wait, this.busy, this.hush > 0 ? READ - this.quiet : 0);
     if (wait > 0) { this.next = { line, ms, wait }; return; }
     const c = this.card, w = this.W;
     for (const a of c.getAnimations()) a.cancel();
@@ -181,7 +200,7 @@ export class Pip {
   private shush(): void {
     this.hush = 0; this.card.classList.remove('on');
     for (const a of this.card.getAnimations()) a.cancel();                   // or an entrance still under way would bring it back
-    play(this.card, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.86)' }], 110, 'ease-in');
+    play(this.card, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.86)' }], SHUT, 'ease-in');
   }
 
   /**
@@ -190,7 +209,7 @@ export class Pip {
    * and she stays put while the end screen's wall comes down in front of her.
    */
   seat(on: boolean): void {
-    if (!on) { this.next = null; if (this.hush > 0) this.shush(); }
+    this.busy = -9; this.rush = false; if (!on) { this.next = null; if (this.hush > 0) this.shush(); }
     this.behind = !on && this.seated && !reduced() ? DOOR : 0; this.el.classList.toggle('behind', this.behind > 0);
     if ((this.counting = !on && this.seated)) { this.start('watching'); this.left = 9; }      // what she thinks of it she thinks once she has seen the number
     this.seated = on; this.eye = 0;
@@ -225,7 +244,7 @@ export class Pip {
     else if (Math.hypot(x - this.ax, y - this.ay) > 60) this.leap(this.x, this.y, x, y);
     this.ax = x; this.ay = y;
 
-    this.quiet += dt;
+    this.quiet += dt; this.busy -= dt;
     if (this.next && (this.next.wait -= dt) <= 0) this.say(this.next.line, this.next.ms);
     // A fright lasts as long as the danger does. The slack is what stops her flickering on the line.
     const now = this.now, scared = this.scared, calm = lean > (now === 'braced' ? 0.75 : 0.84) ? 'braced' : lean > (scared ? 0.57 : 0.62) ? 'nervous' : high ? 'watching' : 'idle';

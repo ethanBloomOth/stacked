@@ -1,14 +1,20 @@
 import type { Kind } from '../sim/pieces';
 import { BASELINE, Digits, widest } from './digits';
 import { play, reduced } from './motion';
+import { SHUT } from './pip';
 
 const SEGMENTS = 21, DANGER = 13, HOT = 0.62, CRITICAL = 0.84;               // 13 / 21 is the 0.62 line
 const TICKS = 16;
 const MARGIN = 20, TOP = 13, CARD = 98, HANG = 16;                           // where the number starts, and the room the next card takes, CSS px
 const UNDER = 20, ROW = 27;                                                  // the air under the number, and the row that hangs there
+const TAG = 13;                                                              // half the height of the record's tag, which stands on its line
 const BESIDE = 155;                                                          // clear of the third strike, from the margin
 const CROSS = 'M12 8.6 17.9 2.7 21.3 6.1 15.4 12 21.3 17.9 17.9 21.3 12 15.4 6.1 21.3 2.7 17.9 8.6 12 2.7 6.1 6.1 2.7Z';
 const SHOCK = Array.from({ length: 8 }, (_, i) => { const a = ((i + 0.5) * Math.PI) / 4, c = Math.cos(a), s = Math.sin(a); return `M${12 + c * 15} ${12 + s * 15}L${12 + c * 24} ${12 + s * 24}`; }).join('');
+
+const share = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
+/** How far a line at `y` is above or below the nearer of the piece in the hand and its outline, CSS px. Under 0 it crosses one. */
+const apart = (y: number, over: readonly number[]): number => Math.min(Math.max(over[1]! - y, y - over[2]!), Math.max(over[3]! - y, y - over[4]!));
 
 interface Tick { el: HTMLElement; num: Text; n: number; seen: number; y: number }
 
@@ -18,7 +24,7 @@ export class Hud {
   /** Pictures of the pieces, supplied by the renderer. Until they exist the card stays empty. */
   thumbs: ((kind: Kind, pose: number) => string) | null = null;
   /** Whoever does the talking. */
-  voice: { say(line: string, ms?: number, wait?: number): void; thud(): void; seat(on: boolean): void; ledge: number; roof: number; bump: ((px: number) => void) | null } | null = null;
+  voice: { say(line: string, ms?: number): void; clear(s: number): boolean; thud(): void; seat(on: boolean): void; ledge: number; roof: number; bump: ((px: number) => void) | null } | null = null;
   /** The lowest line of the readout, CSS px from the top, with the number at its biggest. Whatever is in the hand belongs below it. */
   foot = 0;
 
@@ -26,13 +32,15 @@ export class Hud {
   private num: HTMLElement; private under: HTMLElement; private plus: HTMLElement; private marks: HTMLElement; private mark: SVGElement[];
   private card: HTMLElement; private shown: HTMLImageElement; private spare: HTMLImageElement;
   private meter: HTMLElement; private seg: HTMLElement[]; private dir: HTMLElement;
-  private frame: HTMLElement; private line: HTMLElement; private best: HTMLElement;
+  private frame: HTMLElement; private line: HTMLElement; private best: HTMLElement; private dash: NodeListOf<HTMLElement>;
   private ticks: Tick[] = [];
 
   private W = 0; private H = 0; private top = 0; private bottom = 0; private size = 0; private meterHeight = 0;
   private scale = 1; private scaleTo = 1; private kick = 0; private vkick = 0; private awake = true;
-  private taken = 0; private lit = 0; private mood = 0; private danger = -1; private inOpacity = -1; private floor = 0; private beside = 0; private hung = 0; private ledge = 0; private roof = 0; private clear = 0;
+  private taken = 0; private lit = 0; private mood = 0; private danger = -1; private inOpacity = -1; private floor = 0; private beside = 0; private hung = 0; private ledge = 0; private roof = 0;
   private bestCm = 0; private bestSeen: boolean | null = null; private beaten = false;
+  // The record gives way to the piece in the hand: whether its tag has to go and how much of it still shows, how far the line has parted and where, and the seconds before either may come back.
+  private shy = false; private tag = 1; private tagLeft = 0; private gap = 0; private mid = 0; private half = 0; private cut = 0; private rest = 0; private dt = 0;
 
   constructor(host: HTMLElement) {
     this.el.className = 'hud off';
@@ -50,7 +58,7 @@ export class Hud {
     this.num = $('.num'); this.under = $('.under'); this.plus = $('.plus'); this.marks = $('.marks'); this.mark = [...this.el.querySelectorAll<SVGElement>('.mark')];
     this.card = $('.next'); [this.shown, this.spare] = this.el.querySelectorAll<HTMLImageElement>('.slot img') as unknown as [HTMLImageElement, HTMLImageElement];
     this.meter = $('.lean'); this.seg = [...this.meter.querySelectorAll<HTMLElement>('.col i')].reverse(); this.dir = $('.dir');
-    this.frame = $('.inset'); this.line = $('.best'); this.best = $('.best .pill');
+    this.frame = $('.inset'); this.line = $('.best'); this.best = $('.best .pill'); this.dash = this.line.querySelectorAll('i');
     this.seg.forEach((s, i) => { if (i >= DANGER) s.className = 'red'; });
     for (const el of this.el.querySelectorAll<HTMLElement>('.tick')) { const num = document.createTextNode(''); el.lastElementChild!.append(num); this.ticks.push({ el, num, n: 0, seen: 0, y: -1 }); }
     this.num.append(this.digits.el);
@@ -71,7 +79,7 @@ export class Hud {
     this.roof = this.top + HANG + tall; this.ledge = Math.round(Math.max(this.foot, this.roof + pip));
     this.el.style.setProperty('--next', `${tall.toFixed(1)}px`); this.el.style.setProperty('--ledge', `${this.ledge}px`); this.house();
     this.meterHeight = this.meter.offsetHeight;
-    this.refit(); this.scale = this.scaleTo; this.awake = true;
+    this.refit(); this.scale = this.scaleTo; this.awake = true; this.tagLeft = this.best.offsetLeft;
   }
   /** Tells Pip where she lives. */
   private house(): void { if (this.voice) { this.voice.ledge = this.ledge; this.voice.roof = this.roof; this.voice.bump = (px) => { this.card.style.translate = px ? `0 ${(-px).toFixed(1)}px` : ''; }; } }
@@ -83,15 +91,17 @@ export class Hud {
   height(cm: number): void {
     if (cm < this.digits.value || reduced()) this.digits.jump(cm); else this.digits.set(cm);
     this.refit(); this.awake = true;
-    if (this.bestCm && !this.beaten && cm > this.bestCm) { this.beaten = true; this.best.textContent = 'New best'; this.line.className = 'best snapped'; }
+    if (this.bestCm && !this.beaten && cm > this.bestCm) { this.beaten = true; this.best.textContent = 'New best'; this.line.className = 'best snapped'; this.tag = 1; this.best.style.opacity = ''; }
   }
   /** Something extra, on the house. */
   bonus(cm: number): void {
     this.vkick += 3.4; this.awake = true;
     this.plus.textContent = `+${cm}`;
     this.beside = 0;
-    this.hung = widest(this.digits.value) * this.size * this.scaleTo + 9 + MARGIN + 44 > this.W - CARD ? 1 : 0; this.clear = this.hung ? performance.now() + 1000 : 0;
-    play(this.plus, [{ opacity: 0, transform: 'translateY(14px) scale(.6)' }, { opacity: 1, transform: 'translateY(-1px) scale(1.12)', offset: 0.16 }, { opacity: 1, transform: 'none', offset: 0.26 }, { opacity: 1, transform: 'none', offset: 0.7 }, { opacity: 0, transform: 'translate(-26px,0) scale(.7)' }], 1100, 'linear');
+    this.hung = widest(this.digits.value) * this.size * this.scaleTo + 9 + MARGIN + 44 > this.W - CARD ? 1 : 0;
+    // Beside the strikes is where Pip's words go. They are out of the way first, it does not keep her waiting, and it leaves upwards, because on its left is the third strike.
+    const life = this.hung ? 900 : 1100, wait = this.hung && this.voice?.clear(life / 1000) ? SHUT : 0;
+    play(this.plus, [{ opacity: 0, transform: 'translateY(14px) scale(.6)' }, { opacity: 1, transform: 'translateY(-1px) scale(1.12)', offset: 0.16 }, { opacity: 1, transform: 'none', offset: 0.26 }, { opacity: 1, transform: 'none', offset: 0.7 }, { opacity: 0, transform: `translate(${this.hung ? '0,-14px' : '-26px,0'}) scale(.7)` }], life, 'linear', wait);
   }
   /** The next one comes out as the last one lands, and she is right underneath. */
   next(kind: Kind, pose: number): void {
@@ -133,8 +143,7 @@ export class Hud {
     const way = dir < 0 ? 'left' : 'right';
     if (this.dir.dataset.way !== way) this.dir.dataset.way = way;
   }
-  /** She waits for a bonus that is hanging where her words go. */
-  say(line: string, ms?: number): void { this.voice?.say(line, ms, Math.max(0, this.clear - performance.now()) / 1000); }
+  say(line: string, ms?: number): void { this.voice?.say(line, ms); }
 
   /** The hairline round the little view of the base. 0 when the base is still on screen. */
   inset(opacity: number): void {
@@ -143,18 +152,18 @@ export class Hud {
   }
   /** The height to beat. 0 hides the line. */
   record(cm: number): void {
-    this.bestCm = cm; this.beaten = false; this.bestSeen = null; this.best.textContent = `Best ${cm}`; this.line.className = cm ? 'best' : 'best none';
+    this.bestCm = cm; this.beaten = false; this.bestSeen = null; this.best.textContent = `Best ${cm}`; this.line.className = cm ? 'best' : 'best none'; this.tagLeft = this.best.offsetLeft; this.shy = false; this.tag = 1; this.gap = 0; this.best.style.opacity = '';
   }
   /**
    * Called every frame with a function from centimetres to screen y. Rules the left edge and marks the record.
-   * `over`: how far left the piece in the hand reaches, and the top and bottom of it and of its outline. A figure steps aside for either.
+   * `over`: how far left the piece in the hand reaches, the top and bottom of it and of its outline, and how far right. Whatever is level with either steps aside.
    */
   world(yOf: (cm: number) => number, over?: readonly number[]): void {
     const zero = yOf(0), pitch = zero - yOf(10), first = Math.max(1, Math.ceil((zero - this.H) / pitch)), low = this.H - this.bottom - 106 - (this.H < 700 ? 16 : 110) * Math.min(1, Math.max(0, this.inOpacity) * 5);
     // The record's line is wholly there or wholly not, with a little slack so it cannot flicker, and the figure it would strike out steps aside.
     const record = this.bestCm ? yOf(this.bestCm) : -1e3, slack = this.bestSeen ? 0 : 8, lit = record - this.floor > 14 + slack && this.H - record > 14 + slack;
     for (let k = 0; k < TICKS; k++) {
-      const n = first + k, t = this.ticks[n % TICKS]!, y = yOf(n * 10), seen = Math.max(0, Math.min(1, (y - this.floor - 12) / 40, (low - y) / 40, lit && !this.beaten ? (Math.abs(y - record) - 10) / 4 : 1, over ? Math.max((over[0]! - 60) / 14, Math.min(Math.max(over[1]! - y, y - over[2]!), Math.max(over[3]! - y, y - over[4]!)) / 12 - 1) : 1));
+      const n = first + k, t = this.ticks[n % TICKS]!, y = yOf(n * 10), seen = Math.max(0, Math.min(1, (y - this.floor - 12) / 40, (low - y) / 40, lit && !this.beaten ? (Math.abs(y - record) - 10) / 4 : 1, over ? Math.max((over[0]! - 60) / 14, apart(y, over) / 12 - 1) : 1));
       if (seen !== t.seen) { t.seen = seen; t.el.style.opacity = seen.toFixed(2); }
       if (!seen) continue;
       if (t.n !== n) { t.n = n; t.num.data = String(n * 10); t.el.classList.toggle('major', n % 5 === 0); }
@@ -163,10 +172,32 @@ export class Hud {
     if (!this.bestCm) return;
     if (lit !== this.bestSeen) { this.bestSeen = lit; this.line.style.opacity = lit ? '1' : '0'; }
     this.line.style.transform = `translateY(${record.toFixed(1)}px)`;
+    this.part(record, over);
   }
-  show(on: boolean): void { this.el.classList.toggle('off', !on); this.clear = 0; this.house(); this.voice?.seat(on); }
+  /**
+   * Nothing lies over the piece in the hand. The record's tag goes when that piece or its outline comes near, and the line parts round them.
+   * Both go in a blink, and come back slower, once a piece that has been let go is down and the next one is somewhere else. The tag never stops half way: faint lime is mud.
+   */
+  private part(y: number, over?: readonly number[]): void {
+    let gap = 0;
+    if (this.beaten) this.shy = false;
+    else if (over) {
+      const off = apart(y, over), right = over[5] ?? this.W;                // not told how far right, it is taken to reach the edge
+      this.shy = Math.max(off - TAG, this.tagLeft - right) < (this.shy ? 22 : 14); gap = share((16 - off) / 12);
+      this.mid = (over[0]! + right) / 2; this.half = (right - over[0]!) / 2 + 8; this.rest = 0.45;
+    } else if ((this.rest -= this.dt) > 0) gap = this.gap; else this.shy = false;
+    const tag = share(this.tag + (this.shy ? -this.dt / 0.07 : this.dt / 0.15));
+    if (tag !== this.tag) { this.tag = tag; this.best.style.opacity = tag.toFixed(2); }
+    this.gap = Math.max(this.gap - this.dt / 0.15, Math.min(this.gap + this.dt / 0.07, gap));
+    const l = Math.round(this.mid - this.half * this.gap), r = Math.round(this.mid + this.half * this.gap), cut = this.gap ? l * 1e4 + r : 0;
+    if (cut === this.cut) return;
+    this.cut = cut;
+    this.dash[0]!.style.clipPath = cut ? `inset(0 ${this.W - l}px 0 0)` : ''; this.dash[1]!.style.clipPath = cut ? `inset(0 0 0 ${r}px)` : '';
+  }
+  show(on: boolean): void { this.el.classList.toggle('off', !on); this.house(); this.voice?.seat(on); }
 
   update(dt: number): void {
+    this.dt = dt;
     if (!this.awake) return;
     const rolling = this.digits.step(dt);
     this.vkick += (-this.kick * 340 - this.vkick * 17) * dt; this.kick += this.vkick * dt;
