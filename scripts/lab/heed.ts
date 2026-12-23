@@ -1,6 +1,8 @@
 // Can an alarm be acted on? Plays whole runs by someone who never looks at the meter. Each time the first alarm rings, the game is copied and played on from there, with four different hands, by someone who goes on
 // not looking and by someone who heeds it (see `heed` in bots.ts), and what each of them loses in the next ten pieces is counted. A pile that comes down within 6 s though nothing more is put on it was past
-// saving, and is counted by itself. usage: heed.ts <skill> <first seed> <runs> [json], or heed.ts <file.json> ... to add up runs made side by side. ONLY=brink leaves out every alarm but that of a pile at rest.
+// saving, and is counted by itself. usage: heed.ts <skill> <first seed> <runs> [json], or heed.ts <file.json> ... to add up runs made side by side. ONLY=brink leaves out every alarm but that of a pile at rest,
+// WAIT=0 has her act at once and not let the pile go quiet first. For a pile at rest that is the better of the two: over 121 that were not past saving (first and learning, seeds 5001 to 5120) something was lost
+// 44% of the time by not looking, 38% by waiting for quiet and 29% by acting at once, and a storey or more 35%, 22% and 21%.
 import { readFileSync } from 'node:fs';
 import { copy, start } from './copy';
 import { play, type Skill, type Style } from './bots';
@@ -23,7 +25,7 @@ for (let seed = from; seed < from + n; seed++) {
     for (const e of sim.drain()) {
       if (e.type !== 'alarm' || e.level !== 1 || sim.over) continue;
       const brink = sim.balance.lean > RULES.brinkOff && sim.stir < RULES.sways; if (process.env.ONLY && !brink) continue;
-      const hands = (style: Style): Array<{ lost: number; cm: number }> => Array.from({ length: HANDS }, (_, k) => on(sim, seed * 50 + k, style)), a = hands({}), b = hands({ heed: 0 }), cm = (l: typeof a): number => l.reduce((s, x) => s + x.cm, 0) / HANDS;
+      const hands = (style: Style): Array<{ lost: number; cm: number }> => Array.from({ length: HANDS }, (_, k) => on(sim, seed * 50 + k, style)), a = hands({}), b = hands({ heed: 0, wait: Number(process.env.WAIT ?? 3) }), cm = (l: typeof a): number => l.reduce((s, x) => s + x.cm, 0) / HANDS;
       rows.push({ skill, seed, t: +sim.time.toFixed(1), h: Math.round(sim.balance.supportedTop * 10), brink, gone: on(sim, 1, { hold: 0 }, 6).lost > 0, on: a.map((x) => x.lost), heeds: b.map((x) => x.lost), cmOn: cm(a), cmHeeds: cm(b) });
     }
   });

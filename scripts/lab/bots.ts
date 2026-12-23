@@ -76,12 +76,12 @@ export function counter(sim: StackSim, skill: Skill, rnd: { g(): number }): Choi
 }
 /**
  * `pace`: how many times as long she thinks. A real first-timer is slower than ours. `heed`: from this second of the run on she minds the meter. When it swells she lets the pile go
- * quiet, for 3 s at most, and then sets pieces against the lean until the meter has come well down. `hold`: from this second on she lets go of nothing more.
+ * quiet, for `wait` seconds at most, 3 unless told otherwise, and then sets pieces against the lean until the meter has come well down. `hold`: from this second on she lets go of nothing more.
  */
-export interface Style { pace?: number; heed?: number; hold?: number }
+export interface Style { pace?: number; heed?: number; wait?: number; hold?: number }
 const EASY = 0.39;                    // of the meter, for a pile at rest: about 2.7 degrees to spare
 /** Plays one whole run and returns when it ends (or at the cap). */
-export function play(sim: StackSim, skill: Skill, seed: number, onTick?: () => void, maxPieces = 160, lay: Lay = 'long', { pace = 1, heed = Infinity, hold = Infinity }: Style = {}): void {
+export function play(sim: StackSim, skill: Skill, seed: number, onTick?: () => void, maxPieces = 160, lay: Lay = 'long', { pace = 1, heed = Infinity, wait: most = 3, hold = Infinity }: Style = {}): void {
   const rnd = rngOf(seed), hand = handOf(seed), hz = sim.P.hz, think = THINK[skill] * hz * pace;
   let wait = think, scared = false, still = 0, held = 0;
   while (!sim.over && sim.pieces.length < maxPieces && sim.time < 900 * pace) {
@@ -89,7 +89,7 @@ export function play(sim: StackSim, skill: Skill, seed: number, onTick?: () => v
       still = sim.stir < 0.05 ? still + 1 : 0;
       if (sim.balance.danger > RULES.alarmOn) scared = true; else if (still > 0.1 * hz && sim.balance.danger < EASY) scared = false;
     }
-    if (sim.canDrop && sim.time < hold && --wait <= 0 && !(scared && still < 0.4 * hz && ++held < 3 * hz)) {
+    if (sim.canDrop && sim.time < hold && --wait <= 0 && !(scared && still < 0.4 * hz && ++held < most * hz)) {
       let c = choose(sim, skill, rnd, lay); if (scared) c = counter(sim, skill, rnd) ?? c;
       for (let g = 0; sim.held!.pose !== c.pose && g < 4; g++) sim.rotateHeld();
       sim.moveTo(c.x); letGo(sim, airOf(hand)); wait = think * (0.7 + 0.6 * rnd.u()); held = 0;
