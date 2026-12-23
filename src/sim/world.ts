@@ -51,8 +51,8 @@ const tilt = (x: number, l: number, r: number, h: number): number => (Math.atan2
 const risk = (weight: number, theta: number): number => weight * Math.max(0, Math.min(1, 1 - theta / RULES.thetaRef));
 /** A floor and the columns it stands on: the degrees until they fold, what it weighs, the way it would go, and where its load is between the outer edges of their feet. */
 interface Storey { spare: number; m: number; dir: number; x: number; l: number; r: number }
-/** One scare: when it began, the last word of it, when it became so plain that nobody could have missed it, and whether it cost a cross. */
-interface Telling { t: number; last: number; plain: number; cross: boolean }
+/** One scare: when it began, the last word of it, when it became so plain that nobody could have missed it, whether it cost a cross, and when it was over. */
+interface Telling { t: number; last: number; plain: number; cross: boolean; done: number }
 /** Rows of numbers filed under a piece and read back in the order they went in, so that a sum over them comes out the same to the last digit. It is emptied, never thrown away. */
 class Rows {
   first = new Int32Array(0); next = new Int32Array(256); at: Float64Array;
@@ -665,15 +665,20 @@ export class StackSim {
     if (w && this.time - w.last < RULES.scare && (d > RULES.criticalOn || this.hot > RULES.plain)) w.plain = Math.min(w.plain, this.time);
     this.calm = d < (this.level === 2 ? RULES.criticalOff : RULES.alarmOff) ? this.calm + dt : 0;
     if (this.level && this.calm > RULES.alarmHold) { this.level--; this.calm = 0; }
+    // Every scare so far is over once the meter has come back down and whatever fell has come to rest.
+    if (!this.level && !this.warned) for (let i = this.tellings.length - 1; i >= 0 && this.tellings[i]!.done === Infinity; i--) this.tellings[i]!.done = this.time;
   }
   /** She has been told something. What comes on the heels of the last word belongs to the same scare: two alarms and a cross inside three seconds are one thing going wrong, not three warnings. */
   private tell(cross: boolean): void {
     let w = this.tellings.at(-1);
-    if (!w || this.time - w.last >= RULES.scare) this.tellings.push((w = { t: this.time, last: 0, plain: Infinity, cross: false }));
-    w.last = this.time; if (cross) { w.cross = true; w.plain = Math.min(w.plain, this.time); }
+    if (!w || this.time - w.last >= RULES.scare) this.tellings.push((w = { t: this.time, last: 0, plain: Infinity, cross: false, done: Infinity }));
+    w.last = this.time; w.done = Infinity; if (cross) { w.cross = true; w.plain = Math.min(w.plain, this.time); }
   }
-  /** Did she know of this scare in time to do something before a fall that began then? One that cost nothing is forgotten after a while. */
-  private counts(w: Telling, from: number): boolean { return w.plain <= from && from - w.t > RULES.noticeSec && (w.cross || from - w.t < RULES.warnMemory); }
+  /**
+   * Did she know of this scare in time to do something before a fall that began then? One that was not over by then does not count: an alarm that never cleared, or a cross for the first piece of a pile that
+   * never came to rest, is the start of that same fall, and the tower was past saving. One that cost nothing is forgotten after a while.
+   */
+  private counts(w: Telling, from: number): boolean { return w.done <= from && w.plain <= from && from - w.t > RULES.noticeSec && (w.cross || from - w.t < RULES.warnMemory); }
   private raise(level: 1 | 2): void {
     this.level = level;
     if (this.time - this.rang[level]! < RULES.alarmGap) return;    // still the same scare
@@ -732,10 +737,8 @@ export class StackSim {
   private strike(p: Piece | null): void {
     if (this.warned) return;           // everything that goes over in one fall is one mistake
     this.warned = true; this.crash(this.moving()); this.lastStrike = this.time;
-    // Only a tall tower can still end the run in this same fall, and only if she had been told twice before it began: nothing said since counts for it. If nothing is falling yet, this may be the
-    // second time, for a fall to come. Any other gets its cross at once.
-    const tall = (this.fallAt < 0 ? this.ref : this.high) > RULES.openCm * CM, from = this.fallAt < 0 ? this.time : this.fallAt, known = this.tellings.filter((w) => this.counts(w, from));
-    const open = tall && (this.fallAt < 0 ? known.some((w) => this.time - w.last >= RULES.scare) : known.length >= 2);
+    // Only a tall tower can still end the run before it comes to rest from this, and only if she had been told twice before it began: this cross does not count for it. Any other gets its cross at once.
+    const tall = (this.fallAt < 0 ? this.ref : this.high) > RULES.openCm * CM, from = this.fallAt < 0 ? this.time : this.fallAt, open = tall && this.tellings.filter((w) => this.counts(w, from)).length >= 2;
     this.tell(true); this.strikes++; this.streak = 0; this.director.relief = true;
     this.events.push({ type: 'strike', strikes: this.strikes, piece: p, open });
     if (this.strikes >= RULES.strikes) this.finish('strikes');
