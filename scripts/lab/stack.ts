@@ -183,6 +183,27 @@ export function stood(liner: number, along: number, n: number, high = 0, phys: P
   }
   return out;
 }
+/**
+ * A pair of columns with three pads on them, leaned a degree a second and then left for three seconds. No physics can tell a machine that leans from gravity that does, so both must
+ * stand and fold at the same lean: 3.3 degrees, where a load 105 mm up is past the edge of a foot 6 mm out. The engine went on holding a leaned pile up as if it
+ * were level, to 9 degrees, because its pieces had not moved against each other (see watchTurn in world.ts). Also gives how many degrees the reading said this storey had to go, once it had been leaned.
+ */
+export function gate(deg: number, how: 'machine' | 'gravity', phys: Partial<typeof PHYS> = {}): { stands: boolean; spare: number } {
+  const sim = new StackSim(R, 1, phys), hz = sim.P.hz, base = sim.world.getCollider([...(sim as unknown as { owner: Map<number, number> }).owner].find(([, id]) => id === -1)![0]).parent()!;
+  const legs = ([['pad', 0, 0], ['pad', 0, 0], ['tampon', -0.5, 1], ['tampon', 0.5, 1], ['pad', 0, 0], ['pad', 0, 0], ['pad', 0, 0]] as const).map(([kind, x, pose]) => toss(sim, kind, x, pose, 0, 0.03)).filter((p) => p.kind === 'tampon');
+  for (let i = 0; i < 2 * hz; i++) sim.step();
+  const over = (): number => Math.max(...legs.map((p) => Math.abs(Math.asin(rotate(p.rot, [0, 1, 0])[0]) * 57.3 - (how === 'machine' ? deg : 0)))), ticks = Math.ceil(Math.abs(deg) * hz);
+  if (how === 'machine') base.setBodyType(R.RigidBodyType.KinematicPositionBased, true);
+  for (let i = 1; i <= ticks; i++) {
+    const at = (deg * i) / ticks;
+    if (how === 'machine') base.setNextKinematicRotation(turnToEngine(axisAngle('z', -at))); else sim.world.gravity = toEngine(-sim.P.gravity * Math.sin(at / 57.3), sim.P.gravity * Math.cos(at / 57.3), 0);
+    sim.step();
+  }
+  if (how === 'machine') base.setBodyType(R.RigidBodyType.Fixed, true);
+  for (let i = 0; i < 0.25 * hz; i++) sim.step();
+  const spare = (sim as unknown as { fold: { spare: number } | null }).fold?.spare ?? NaN; for (let i = 0; i < 3 * hz; i++) sim.step();
+  const out = { stands: over() < 1, spare }; sim.free(); return out;
+}
 /** A tampon pointing at the player, let go over a pad held at a lean, at n moments. How many had rolled a centimetre in three seconds, and the most that any crept in the last second and a half of them. */
 export function rolls(deg: number, n: number, phys: Partial<typeof PHYS> = {}): { went: number; crept: number } {
   const out = { went: 0, crept: 0 };
