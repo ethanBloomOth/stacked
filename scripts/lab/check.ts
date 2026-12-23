@@ -29,9 +29,9 @@ for (const [n, runs, pace, rest] of [[20, 40, 'settled', 6], [20, 40, 'doze', 6]
   // Dropping flat out, every third of a second, is allowed to cost the odd tower. It is not allowed to cost many.
   say(`aimed ${n}, ${pace}`, !unheld && deep < (n > 20 ? 1 : 0.5) && drift < 0.2 && slow.length <= 3 && fell.length <= (pace === 'rush' ? 2 : 0), `${runs - fell.length} of ${runs} column tables stand, aim off by up to 5 mm and 3 degrees, overlap ${deep} mm, moved ${drift} mm a second after ${rest} s, touching but not held ${unheld}${slow.length ? `, given 30 s: seeds ${slow.join(' ')}` : ''}${fell.length ? `, fell: seeds ${fell.join(' ')}` : ''}`);
 }
-// Natural stacks, tilted decks and all. On the engine's own axes the lock alone slid these four by 9 to 31 mm.
+// Natural stacks, tilted decks and all. On the engine's own axes the lock alone slid these four by 9 to 45 mm.
 // Change the physics, the moment a piece is dealt, or how the bots play or let go, and these are different stacks: find four that fail on the old axes again (see frame.ts).
-for (const seed of [22, 70, 72, 73]) {
+for (const seed of [1, 22, 70, 73]) {
   const a = lockShare(seed, 'learning', 50, 20, set);
   say(`played, seed ${seed}`, !a.short && a.locked < 1.5 * a.free + 1 && (!a.lost || a.freeLost > 0), `fifty by a bot, then 20 s hands off: moved ${a.locked.toFixed(2)} mm as locked, ${a.free.toFixed(2)} mm with depth let go, lost ${a.lost} and ${a.freeLost}`);
 }
