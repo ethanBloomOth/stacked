@@ -42,6 +42,8 @@ export class Ear {
     const much = held ? 0 : this.due; if (much) this.due = 0;
     return much;
   }
+  /** Something had to be heard over the last slam. It is due again. */
+  again(much: number): void { this.due = Math.max(this.due, much); }
 }
 
 /** What a piece came down on, going by the height at which they touched: null is the machine itself. */

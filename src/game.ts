@@ -100,6 +100,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
 
   // A warning that is still being held back and since when, how many crosses are lit, when the run ended and the tower went, when it crashed, when anything heavy last hit, how much is hitting now, and what is left of the show.
   let owed: { strikes: number; x: number } | null = null, owedAt = 0, lit = 0, ended = 0, fell = 0, crashed = 0, knocked = 0, downAt = 0, din = 0, foldAt = -9, folds = -9, stamped = -9, peeks = false, sorry = false, skip = false;
+  let slammed = 0, slamAt = -9;      // how much of the pile came down in the last slam, and when
   let pressed = -9, beat = -9;      // when the glass was last touched, and when that run of touches began
 
   // The thumb is never told to wait. Whatever it does while the last piece is still falling or settling is kept, and given
@@ -199,7 +200,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
     hud.next((dealt = sim.next).kind, dealt.pose); hud.strikes(0);
     light(strip); weight.clear(); forget(); hand = grip = landed = null; hush = shown = 0; wait = 0.2; slid = false; coming = true;
     if (mode === 'title') pip.move();
-    mode = 'play'; rig.cut('play'); acc = 0; pace = 1; x = still = 0; owed = null; lit = ended = fell = crashed = knocked = downAt = din = 0; folds = foldAt = stamped = -9; peeks = sorry = skip = false; told = false; bonus = gauge = 0; input.start(); pip.show(true); pip.mood('idle', 0);
+    mode = 'play'; rig.cut('play'); acc = 0; pace = 1; x = still = 0; owed = null; lit = ended = fell = crashed = knocked = downAt = din = slammed = 0; folds = foldAt = stamped = slamAt = -9; peeks = sorry = skip = false; told = false; bonus = gauge = 0; input.start(); pip.show(true); pip.mood('idle', 0);
     clearTimeout(hello); hello = window.setTimeout(() => { if (mode === 'play') hud.say(pick(copy.OPEN)); }, 900);
   }
   screens.onStart = begin; screens.onAgain = begin; screens.onMute = (m) => audio.setMuted(m);
@@ -242,6 +243,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
   /** A warning, once it is plain that it is only a warning. */
   function stamp(): void {
     const { strikes, x } = owed!; owed = null; lit = strikes; stamped = clock;
+    if (clock - slamAt < 0.2) ear.again(slammed);      // the warning is about to drown a slam that has hardly begun
     audio.strike(strikes); hud.strikes(strikes); fx.strike(x, strikes); rig.rattle(0.7); buzz([30, 50, 30]); pip.mood('unimpressed', 1800); hud.say(pick(copy.STRIKE[Math.min(2, strikes - 1)]!), 2200);
   }
   /** Is a good part of the pile still on its way down? Then the wall waits: the end of a fall is often the best of it. */
@@ -288,7 +290,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
       acc += st;
       const h = 1 / sim.P.hz;
       let guard = 0;
-      while (acc >= h && guard++ < 8) { sim.step(); if (!sim.flown) { ear.listen(sim, heard); const much = ear.slam(sim.P.hz, mode !== 'play' || clock - stamped < CLEAR); if (much) { audio.slam(much); rig.rattle(0.5 + 0.5 * much); } } acc -= h; }
+      while (acc >= h && guard++ < 8) { sim.step(); if (!sim.flown) { ear.listen(sim, heard); const much = ear.slam(sim.P.hz, mode !== 'play' || clock - stamped < CLEAR); if (much) { audio.slam(much); if (much !== slammed) rig.rattle(0.5 + 0.5 * much); slammed = much; slamAt = clock; } } acc -= h; }
       if (guard >= 8) acc = 0;                                               // never spiral on a slow frame
       if (hand && air) hand.y = from = sim.canDrop ? from : Math.max(from, hand.y);      // the hand follows the top of the pile. A fall that has begun does not, once that top has been measured
       for (const e of sim.drain()) on(e);
