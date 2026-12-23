@@ -24,12 +24,14 @@ export const PHYS = {
   // The engine's own look-ahead, at most this far a tick, and only the way the middle of a piece is going. A pair with one of these in it is examined only when the
   // boxes round its parts overlap or are about to, whatever the prediction. A tampon has none: a touch seen coming is solved as perfectly rigid, 16 passes cannot
   // share such a blow evenly over a foot 12 mm wide, and every column spun as it landed and fell. Met by touch, the same foot lands springy and level.
+  // `prediction` alone would still let it see a pad it stopped just short of, so inStep() in world.ts brings the touch to the middle of a tick.
   softCcd: 0.12,
   // Unless it falls faster than this, when it would go clean through a liner: from about 11.5 it did. Never lower. The second column of a pair is let go
   // over the first and lands at about 8, and with this at 7 every pair of columns fell.
   longFall: 9.5,
   skin: 0,
   linearDamping: 0.06,
+  // Slows a topple by about half again, so there is time to see it coming. It holds nothing up: fifties and columns stand just as well at 0.
   angularDamping: 3,
   sleepAfter: 0.5,                   // seconds. The whole stack may rest only if, over that long,
   sleepMove: 0.0015,                 // nothing in it travelled 0.15 mm

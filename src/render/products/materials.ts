@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { CM } from '../../sim/params';
 import { DIM, type Kind } from '../../sim/pieces';
-import { CORD } from './soft';
+import { KEY, LAMP, LIT_AT, v3 } from '../room/shared';
+import { CORD, FLAT } from './soft';
 
 /** Shared by every product shader, so the picture and its shadow always bend together. */
 export const uTime = { value: 0 };
@@ -11,11 +12,12 @@ const f = (n: number): string => n.toFixed(5);
  * Pads and liners. `kit` is painted by the model builder: x open sky, y thin film, z distance out along a wing (on film) or
  * how hard the cover is pressed in (on cotton), w cushion.
  * aSoft: squash, load from above, sideways bulge, flutter. aLimp: lift of the +z wing tip, of the -z tip, of both ends, phase.
- * aBack: how much cotton lies close behind each wing. aOver, aRoof: from which z to which a sheet lies right on top, at the -x end, the middle and the +x end.
+ * aBack: how much cotton lies close behind each wing. Its z: how tightly a cover shuts the light out.
+ * aOver, aRoof: from which z to which a sheet lies right on top, at the -x end, the middle and the +x end, and w from where to where along the length.
  * Nothing below the resting face ever moves, so a piece never lifts off what it stands on.
  */
 const SHEET = /* glsl */`
-attribute vec4 kit, aSoft, aLimp; attribute vec2 aBack; attribute vec3 aOver, aRoof;
+attribute vec4 kit, aSoft, aLimp; attribute vec3 aBack; attribute vec4 aOver, aRoof;
 uniform float uTime, uThick, uHalf;
 void soften(inout vec3 p, inout vec3 n) {
   float face = instanceMatrix[1].y < 0.0 ? -1.0 : 1.0, rest = face > 0.0 ? 0.0 : uThick, puff = 1.0 - kit.y;
@@ -103,6 +105,46 @@ vec3 shelter(float open) { return mix(NOOK, vec3(1.0), open); }
 vec3 ambient(vec3 n) { return mix(GROUND, SKY, dot(n, normalize(viewMatrix[1].xyz)) * 0.5 + 0.5) * (0.70 + 0.45 * saturate(dot(n, FILL))); }
 `;
 
+/**
+ * The key light's shadow on white. Where two sheets touch, the faint light that leaks in between is cut off, so the edge is one clean line.
+ * From whatever hangs higher the edge is soft, and draws tight as it comes down: see how high that is, then blur by as much. In the clear, or
+ * deep in shade, five looks settle it. The looks keep still from pixel to pixel, for noise shows on white and crawls when the view moves.
+ */
+const SHADE = /* glsl */`${LIT_AT}
+#if NUM_DIR_LIGHT_SHADOWS > 0
+float soft;                        // light left by what hangs higher, and how much of the answer that is
+float overhead(vec4 c, vec3 n) {
+  const vec3 ACROSS = ${v3(LAMP.right)} * ${f(LAMP.halfW * 2)}, UP = ${v3(LAMP.up)} * ${f(LAMP.halfH * 2)}, KEY = ${v3(KEY)};
+  const float UNIT = ${f(1 / (LAMP.far - LAMP.near))};
+  soft = 1.0;
+  vec3 p = c.xyz / c.w;
+  vec2 e = min(p.xy, 1.0 - p.xy), slope = vec2(dot(n, ACROSS), dot(n, UP)) * UNIT / max(dot(n, KEY), 0.35);
+  if (min(e.x, e.y) <= 0.0 || p.z >= 1.0 || dot(n, KEY) < -0.3) return 0.0;
+  float hit = 0.0, high = 0.0, s = 0.0;
+  p.z -= 0.0004;
+  vec3 at[5];
+  for (int i = 0; i < 5; i++) {
+    float k = float(i) + 0.5, a = k * 2.39996;
+    vec2 o = vec2(cos(a), sin(a) * 0.52) * sqrt(k * 0.2) * 0.024;
+    at[i] = p + vec3(o, dot(o, slope) - 0.10 * UNIT);
+    hit += 1.0 - litAt(at[i]);
+  }
+  if (hit <= 0.0) return 0.0;
+  if (hit > 4.99) { soft = 0.0; return 1.0; }
+  for (int i = 0; i < 5; i++) high += 1.0 - litAt(at[i] - vec3(0.0, 0.0, 0.3 * UNIT));
+  float spread = mix(0.008, 0.024, min(high / hit, 1.0));
+  for (int i = 0; i < 9; i++) {
+    float k = float(i) + 0.5, a = k * 2.39996;
+    vec2 o = vec2(cos(a), sin(a) * 0.52) * sqrt(k / 9.0) * spread;
+    s += litAt(p + vec3(o, dot(o, slope)));
+  }
+  soft = mix(1.0, smoothstep(0.08, 0.98, s / 9.0), smoothstep(0.0, 0.06, min(e.x, e.y)));
+  return smoothstep(0.0, 0.6, hit);
+}
+float firm(float s) { return smoothstep(0.55, 1.0, s); }
+#endif
+`;
+
 type Shader = Parameters<THREE.Material['onBeforeCompile']>[0];
 const use = (s: Shader, find: string, text: string): void => { s.vertexShader = s.vertexShader.replace(find, text); };
 /** Bends the drawn mesh. `pars` and `main` carry what the fragment side needs across. */
@@ -120,7 +162,7 @@ function bendShadow(s: Shader, body: string, uniforms: Shader['uniforms']): void
 }
 const sheetUniforms = (kind: 'pad' | 'liner'): Shader['uniforms'] => ({
   uThick: { value: DIM[kind].centre * CM }, uHalf: { value: (DIM[kind].length / 2) * CM },
-  uKeep: { value: kind === 'pad' ? new THREE.Vector2(0.3, 0.45) : new THREE.Vector2(0.8, 1) },
+  uKeep: { value: kind === 'pad' ? new THREE.Vector2(0.3, 0.45) : new THREE.Vector2(0.8, 1) }, uWide: { value: new THREE.Vector2(FLAT[kind].waist, FLAT[kind].lobe) },
 });
 
 /** Off-screen targets stay linear, so a material drawn for a picture file encodes its own colour. */
@@ -130,18 +172,17 @@ const PRINT = 'gl_FragColor = sRGBTransferOETF(gl_FragColor);';
 export function cotton(kind: 'pad' | 'liner', relief: THREE.Texture, print = false): THREE.Material {
   const m = new THREE.MeshLambertMaterial({ color: 0xffffff });
   m.onBeforeCompile = (s) => {
-    bend(s, SHEET, { ...sheetUniforms(kind), uRelief: { value: relief } }, 'centroid varying vec2 vMap; centroid varying float vHigh, vAlong, vAcross; centroid varying vec4 vKit; flat varying vec3 vX, vZ, vOver, vRoof;', `
+    bend(s, SHEET, { ...sheetUniforms(kind), uRelief: { value: relief } }, 'centroid varying vec2 vMap; centroid varying float vHigh, vAlong, vAcross; centroid varying vec4 vKit; flat varying vec3 vX, vZ; flat varying vec4 vOver, vRoof; flat varying float vSeal;', `
       float out_ = kit.z * kit.y;
       vMap = uv; vX = normalMatrix * instanceMatrix[0].xyz; vZ = normalMatrix * instanceMatrix[2].xyz;
-      vOver = aOver; vRoof = aRoof; vHigh = position.y / uThick; vAlong = position.x / uHalf; vAcross = position.z;
+      vOver = aOver; vRoof = aRoof; vSeal = aBack.z; vHigh = position.y / uThick; vAlong = position.x / uHalf; vAcross = position.z;
       vKit = vec4(kit.x, kit.y, kit.z - out_, mix(0.45, position.z > 0.0 ? aBack.x : aBack.y, smoothstep(0.0, 0.2, out_)) + out_ * (0.7 - 1.3 * out_));`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>\n${LIGHT}\n
-        uniform sampler2D uRelief; uniform vec2 uKeep; centroid varying vec2 vMap; centroid varying float vHigh, vAlong, vAcross; centroid varying vec4 vKit; flat varying vec3 vX, vZ, vOver, vRoof; float open, press, near, under;
+        uniform sampler2D uRelief; uniform vec2 uKeep, uWide; uniform float uHalf; centroid varying vec2 vMap; centroid varying float vHigh, vAlong, vAcross; centroid varying vec4 vKit; flat varying vec3 vX, vZ; flat varying vec4 vOver, vRoof; flat varying float vSeal; float open, press, near, under;
         // White layers light each other: in shade a cushion gets this much more than the room alone gives. Film lets it through instead.
         const vec3 BOUNCE = vec3(1.42, 1.45, 1.42);
-        /* A shadow falling on white: the faint light that leaks in where two sheets touch is cut off, so the edge is one clean line. */
-        float firm(float s) { return smoothstep(0.55, 1.0, s); }
+        float across(float from, float to) { return saturate((vAcross - from) * 9.0) * saturate((to - vAcross) * 9.0); }
         const vec3 BARE = vec3(0.595, 0.568, 0.615), BACKED = vec3(0.735, 0.715, 0.750), PRESSED = vec3(0.440, 0.425, 0.437);`)
       .replace('#include <normal_fragment_maps>', `
         vec3 relief = texture2D(uRelief, vMap, 0.35).rgb; vec2 slope = (relief.rg - 0.50196) * 3.2;
@@ -161,10 +202,12 @@ export function cotton(kind: 'pad' | 'liner', relief: THREE.Texture, print = fal
         open = mix(vKit.x, 1.0, 0.8 * flat_) * mix(1.0, relief.b, mix(keep.y, 1.0, level) * (1.0 - 0.8 * press * (1.0 - near)));
         // Shade gathers in the two seams of a cushion: right under whatever lies on top, and along its own foot. Under a cover no direct light
         // gets in at all. The shadow map cannot see a gap that thin, and would let it through as a row of dashes.
-        vec2 cover = mix(vec2(vOver.y, vRoof.y), vAlong > 0.0 ? vec2(vOver.z, vRoof.z) : vec2(vOver.x, vRoof.x), smoothstep(0.40, 0.50, abs(vAlong)));
-        under = (1.0 - vKit.y) * saturate((vAcross - cover.x) * 9.0) * saturate((cover.y - vAcross) * 9.0);
+        // What is blended from the middle to an end is the shade, not where it stops: that may be nowhere, and would sweep over the edge of the pad in a millimetre.
+        under = vSeal * (1.0 - vKit.y) * mix(across(vOver.y, vRoof.y), vAlong > 0.0 ? across(vOver.z, vRoof.z) : across(vOver.x, vRoof.x), smoothstep(0.30, 0.62, abs(vAlong)))
+          * saturate(saturate((vAlong - vOver.w) * 8.0) + saturate((vRoof.w - vAlong) * 8.0) - step(vOver.w, vRoof.w));
         open *= (1.0 - under * (0.12 + 0.78 * smoothstep(0.5, 0.86, vHigh))) * (1.0 - 0.45 * (1.0 - vKit.y) * level * (1.0 - smoothstep(0.15, 0.6, vHigh)));`)
-      .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace(/(getShadow\( directional[^;]+) : 1\.0;/, 'firm($1) : 1.0;'))
+      .replace('#include <shadowmap_pars_fragment>', `#include <shadowmap_pars_fragment>\n${SHADE}`)
+      .replace('#include <lights_fragment_begin>', `float over_;\n${THREE.ShaderChunk.lights_fragment_begin.replace(/(getShadow\( directional[^;]+) : 1\.0;/, '( ( over_ = overhead( vDirectionalShadowCoord[ i ], inverseTransformDirection( normalize( vNormal ), viewMatrix ) ) ) >= 1.0 ? soft : mix( firm( $1 ), soft, over_ ) ) : 1.0;')}`)
       .replace('#include <lights_lambert_pars_fragment>', `
         varying vec3 vViewPosition;
         struct LambertMaterial { vec3 diffuseColor; float specularStrength; };
@@ -178,9 +221,12 @@ export function cotton(kind: 'pad' | 'liner', relief: THREE.Texture, print = fal
       .replace(/vec3 outgoingLight = [^;]+;/, `
         vec3 bounce = mix(BOUNCE, vec3(1.0), max(vKit.y, smoothstep(0.0, 0.5, reflectedLight.directDiffuse.g)));
         vec3 outgoingLight = knee((reflectedLight.directDiffuse * mix(1.0, open, 0.6) * (1.0 - under) + ambient(normal) * bounce) * shelter(open)) * mix(vec3(1.0), mix(BARE, BACKED, vKit.w), vKit.y) * mix(vec3(1.0), PRESSED, press * (1.0 - 0.8 * near));
-        // The back of a sheet is one flat film. What there is to see on it is the strip of peel-off paper down the middle, and the film falling away round the core.
-        float back = vKit.y * step(dot(normal, cross(vZ, vX)), 0.0), strip = max((abs(vAlong) - 0.76) * 1.15, abs(vAcross) - 0.15), edge = fwidth(strip) * 0.7 + 0.003;
-        outgoingLight *= 1.0 - back * (0.30 * (1.0 - smoothstep(edge, edge + 0.010, abs(strip))) + 0.26 * smoothstep(0.0, 0.26, strip));`);
+        // The back of a sheet: a strip of peel-off paper down the middle, then the film going round the cushion's shoulder to a crimped rim that catches the light, so
+        // backs that overlap part from each other. There is a whole cushion behind that film, so nothing dark shows through it as it does through a wing.
+        float back = vKit.y * step(dot(normal, cross(vZ, vX)), 0.0), strip = max((abs(vAlong) - 0.76) * 1.15, abs(vAcross) - 0.15), edge = fwidth(strip) * 0.7 + 0.003, tail = abs(vAlong) * uHalf - uHalf + uWide.y;
+        float in_ = mix(uWide.x, uWide.y, smoothstep(0.07, 0.59, abs(vAlong))) - abs(vAcross); if (tail > 0.0) in_ = min(in_, uWide.y - length(vec2(tail, vAcross)));
+        float body = smoothstep(0.0, 0.012, in_), rim = 1.0 - smoothstep(0.018, 0.045, in_), round_ = 1.0 - smoothstep(0.03, 0.17, in_);
+        outgoingLight *= 1.0 + back * (body * (0.24 + 0.17 * rim - 0.20 * round_ * (1.0 - rim)) + 0.05 * step(strip, 0.0) - 0.34 * (1.0 - smoothstep(edge, edge + 0.010, abs(strip))));`);
     if (print) s.fragmentShader = s.fragmentShader.replace('#include <colorspace_fragment>', PRINT);
   };
   m.customProgramCacheKey = () => (print ? 'cotton-print' : 'cotton');

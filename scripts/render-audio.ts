@@ -3,7 +3,12 @@
 import { writeFileSync } from 'node:fs';
 import * as d from '../src/audio/dsp';
 const dir = process.argv[2]!;
-const all: Record<string, () => Float32Array> = { thud: () => d.thud(11), slap: () => d.slap(12), rustle: () => d.rustle(11), click: () => d.click(23), roll: d.rollLoop, creakLow: () => d.creak(41, 0.1), creakHigh: () => d.creak(62, 1), chime1: () => d.chime(659.25, 0), chime6: () => d.chime(1318.5, 1), whoosh: d.whoosh, warn3: () => d.warn(3), sting: d.sting, whistle: d.whistle, crash: d.crash };
+const all: Record<string, () => Float32Array> = {};
+for (let i = 0; i < 8; i++) all[`thud${i}`] = () => d.thud(i);
+for (let i = 0; i < 6; i++) { all[`slap${i}`] = () => d.slap(i); all[`click${i}`] = () => d.click(i); }
+for (let i = 0; i < 12; i++) all[`creak${i}`] = () => d.creak(i, Math.floor(i / 4) / 2);
+for (let i = 0; i < 3; i++) all[`crack${i}`] = () => d.crack(i);
+Object.assign(all, { cabinet: d.cabinet, chime: () => d.chime(659.25, 0), ring: () => d.chime(1976, 1), warn1: () => d.warn(1), warn2: () => d.warn(2), warn3: () => d.warn(3), roll: d.rollLoop, slide: d.slideLoop, whoosh: d.whoosh, sting: d.sting, whistle: d.whistle, crash: d.crash, heap: d.heap });
 const highPass = (x: Float32Array, f: number): Float32Array => {
   const w = (2 * Math.PI * f) / d.RATE, c = Math.cos(w), a = Math.sin(w) / 1.414, k = 1 + a, b0 = (1 + c) / 2 / k, a1 = (-2 * c) / k, a2 = (1 - a) / k, out = new Float32Array(x.length);
   let x1 = 0, x2 = 0, y1 = 0, y2 = 0;

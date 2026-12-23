@@ -5,13 +5,14 @@ export type Quat = { x: number; y: number; z: number; w: number };
 export interface Part {
   shape: 'box' | 'cyl' | 'cone';
   half: [number, number, number];    // box half extents; cyl/cone use [radius, halfHeight, 0] along local Y
+  flats?: number;                    // a cyl whose round side is really this many flat strips
   pos: [number, number, number];
   rot: Quat;
   friction: number;
   share: number;                     // fraction of the piece's mass
   wing?: boolean;
 }
-/** parts: the true shape. planar: what it plays with when turned side-on. loose: what a turned one falls with once it is out of the stack, if that is not the true shape. */
+/** parts: the true shape. planar: what it plays with when turned side-on. loose: what a turned one falls with once it is out of the stack, if that is not `parts`. */
 export interface Spec { kind: Kind; mass: number; parts: Part[]; planar?: Part[]; loose?: Part[]; poses: Quat[]; poseNames: string[]; reach: number }
 
 const I: Quat = { x: 0, y: 0, z: 0, w: 1 };
@@ -46,6 +47,12 @@ export const DIM = {
  * so an edge of one never rests on an edge of the other.
  */
 const DEEP = 2.8 * CM;
+/**
+ * Flat strips round the barrel of a tampon that can roll. Each is 0.95 mm wide, about as far as the engine keeps a contact for (see lengthUnit), so what holds a roller
+ * up is never behind it. Let go on a lean of a degree it is off, and one already lying still goes when the deck gets to somewhere between 2.5 and 4. More strips are
+ * too narrow to carry a tower: with 90, fifty pieces on pairs of rollers crept until they fell, seconds after the last one landed. With 40 it lies still at 5.
+ */
+const FLATS = 48;
 
 /**
  * A flat absorbent core with two ends that curve gently down and thin out, the way a real one sits.
@@ -77,11 +84,19 @@ export function pad(d = DIM.pad): Spec {
 export function tampon(d = DIM.tampon): Spec {
   const r = d.radius * CM, total = d.barrel + d.plunger, bottom = (-total / 2) * CM;
   const plug = (d.plunger * CM) / 2, body = ((d.barrel - d.tip) * CM) / 2, tip = (d.tip * CM) / 2;
-  const f = FRICTION.tampon, parts: Part[] = [
-    // A box, not a cylinder: the plunger is narrower than the barrel so it never rolls, and a box foot gives four steady corners.
-    { shape: 'box', half: [d.plungerRadius * CM, plug, d.plungerRadius * CM], pos: [0, bottom + plug, 0], rot: I, friction: f, share: 0.2 },
-    { shape: 'cyl', half: [r, body, 0], pos: [0, bottom + plug * 2 + body, 0], rot: I, friction: f, share: 0.7 },
-    { shape: 'cone', half: [r * 0.97, tip, 0], pos: [0, bottom + plug * 2 + body * 2 + tip, 0], rot: I, friction: f, share: 0.1 },
+  const f = FRICTION.tampon, at = { plug: bottom + plug, body: bottom + plug * 2 + body, tip: bottom + plug * 2 + body * 2 + tip };
+  const nib: Part = { shape: 'cone', half: [r * 0.97, tip, 0], pos: [0, at.tip, 0], rot: I, friction: f, share: 0.1 };
+  // What a roller rolls on. The plunger is round like the drawn one: as a square bar its corners stood out further than the barrel, and one of them
+  // propped the roller up on every slope to 13 degrees. The barrel is flats, not a true cylinder. In this engine a cylinder drives itself along, 8 mm
+  // a second on a dead level pad, because its contacts are kept until it has moved a millimetre and by then they are behind it.
+  const parts: Part[] = [
+    { shape: 'cyl', half: [d.plungerRadius * CM, plug, 0], pos: [0, at.plug, 0], rot: I, friction: f, share: 0.2 },
+    { shape: 'cyl', half: [r, body, 0], flats: FLATS, pos: [0, at.body, 0], rot: I, friction: f, share: 0.7 }, nib,
+  ];
+  // One that was standing or lying in the stack tumbles on a square plunger and a plain barrel. Cheap, and they come to rest on the floor, which is all a fall needs.
+  const loose: Part[] = [
+    { shape: 'box', half: [d.plungerRadius * CM, plug, d.plungerRadius * CM], pos: [0, at.plug, 0], rot: I, friction: f, share: 0.2 },
+    { shape: 'cyl', half: [r, body, 0], pos: [0, at.body, 0], rot: I, friction: f, share: 0.7 }, nib,
   ];
   // Standing up or lying across, the same outline is carried straight back in depth, out of the camera's sight, so the
   // piece has a real footing towards the player and only ever topples the way the player can see and aim.
@@ -92,7 +107,7 @@ export function tampon(d = DIM.tampon): Spec {
     { shape: 'cyl', half: [nose, DEEP, 0], pos: [0, bottom + plug * 2 + body * 2 + neck, 0], rot: axisAngle('x', 90), friction: f, share: 0.1 },
   ];
   // Each step is one 90 degree turn: pointing at you (rolls), upright (hero), lying across (bridge).
-  return { kind: 'tampon', mass: 0.55, parts, planar, poses: [axisAngle('x', 90), I, axisAngle('z', 90)], poseNames: ['roller', 'upright', 'bridge'], reach: 0.5 };
+  return { kind: 'tampon', mass: 0.55, parts, planar, loose, poses: [axisAngle('x', 90), I, axisAngle('z', 90)], poseNames: ['roller', 'upright', 'bridge'], reach: 0.5 };
 }
 
 export function liner(d = DIM.liner): Spec {

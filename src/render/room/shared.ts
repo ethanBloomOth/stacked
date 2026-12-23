@@ -13,6 +13,8 @@ export const EDGE = 1.25;
 
 /** Unit vectors pointing from the scene towards each light. */
 export const KEY = new THREE.Vector3(-0.42, 0.72, 0.56).normalize();
+/** What its shadow map covers, in world units, and which way the map's own right and up point. */
+export const LAMP = ((right: THREE.Vector3) => ({ halfW: 2.5, halfH: 4.8, near: 1, far: 26, right, up: new THREE.Vector3().crossVectors(KEY, right) }))(new THREE.Vector3().crossVectors(THREE.Object3D.DEFAULT_UP, KEY).normalize());
 export const RIM = new THREE.Vector3(0.83, -0.27, -0.5).normalize();
 export const FILL = new THREE.Vector3(0.58, -0.06, 0.81).normalize();
 
@@ -22,13 +24,14 @@ export const SCREEN = { x: 0, y: -2.12, halfW: 0.97, halfH: 1.74, radius: 0.03 }
 /**
  * One set of clocks for every shader in the room, shared by reference. `uGone` is 0 while the wall is whole, then the seconds since it
  * let go. Everything about the fall is worked out from it, so running it backwards builds the wall again. `uTop` is where the top of the
- * stack really is. `uRead` is the height the player has been told, bonuses and all, and it alone decides what the sky looks like.
+ * stack really is. `uRead` is the height the player has been told, bonuses and all, and it alone decides what the sky looks like. `uLow` is
+ * how far up the machine's glass the bottom of the phone cuts it off, 0 to 1. The camera sets it.
  */
-export const clocks = { uTime: { value: 0 }, uAlt: { value: 0 }, uTop: { value: 0 }, uRead: { value: 0 }, uGone: { value: 0 } };
+export const clocks = { uTime: { value: 0 }, uAlt: { value: 0 }, uTop: { value: 0 }, uRead: { value: 0 }, uGone: { value: 0 }, uLow: { value: 0 } };
 /** The wall comes down, now. The camera calls this as it pulls back for the milestone, so the two are one moment. */
 export const letGo = (): void => { clocks.uGone.value ||= 1e-3; };
 
-const v3 = (v: THREE.Vector3): string => `vec3(${v.x.toFixed(4)}, ${v.y.toFixed(4)}, ${v.z.toFixed(4)})`;
+export const v3 = (v: THREE.Vector3): string => `vec3(${v.x.toFixed(4)}, ${v.y.toFixed(4)}, ${v.z.toFixed(4)})`;
 const f = (n: number): string => n.toFixed(4);
 
 /** Helpers every shader here leans on. Colours are the palette in linear light. */
@@ -38,7 +41,7 @@ const vec3 CANVAS = vec3(0.0075, 0.0018, 0.0027), CARD = vec3(0.0160, 0.0052, 0.
 const vec3 PLUM = vec3(0.125, 0.040, 0.075);
 const vec3 KEY = ${v3(KEY)}, RIM = ${v3(RIM)};
 const float EDGE = ${f(EDGE)}, WALL_Z = ${f(WALL_Z)}, FLOOR_Y = ${f(FLOOR_Y)};
-uniform float uTime, uAlt, uTop, uRead, uGone;
+uniform float uTime, uAlt, uTop, uRead, uGone, uLow;
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 float hash1(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
 vec2 hash2(vec2 p) { vec3 q = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.xx + q.yz) * q.zy); }
@@ -62,11 +65,16 @@ vec3 seam(vec3 col, vec3 cell) {
   return col * (1.0 - near) + LIME * 0.62 * cell.x * exp(-d * 40.0);
 }
 float sdBox(vec2 p, vec2 b, float r) { vec2 d = abs(p) - b + r; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r; }
-/* Slow folds, the shape of the machine's picture. Roughly 0..1. */
+/* Slow folds, the shape of the machine's picture. Roughly 0..1. The dark between two of them is bigger than the glass, so a tide of lime
+   lies along the bottom, bent by the same swirl, and a fold runs into it without a crease: the screen is a lamp, and never goes out. That is the
+   bottom of what the phone still shows of it. The tide only comes up six tenths of the way, which keeps the picture as lime as it is with all
+   of the glass in view: any less and it goes out, any more and it is one flat green. */
 float folds(vec2 q, float t) {
   q += 0.34 * vec2(sin(q.y * 2.3 + t * 1.3), cos(q.x * 2.7 - t));
   float a = sin(q.y * 2.05 - q.x * 1.7 + 1.35 * sin(q.x * 1.5 + t * 0.8) - t * 1.6 + 0.6);
-  return 0.42 + 0.34 * a + 0.15 * sin(q.x * 2.6 + q.y * 1.1 + t * 0.9 + a * 0.7);
+  float fold = 0.34 + 0.34 * a + 0.15 * sin(q.x * 2.6 + q.y * 1.1 + t * 0.9 + a * 0.7), tide = min(0.92 - 0.52 * (q.y - uLow * 0.6 * 1.72), 0.86);
+  float meet = max(1.0 - abs(fold - tide) * 5.0, 0.0);
+  return max(fold, tide) + 0.05 * meet * meet;
 }
 /* The machine's picture: lime rising out of plum. p runs 0..1 across, y up. The two colours break into grain where
    they meet, so there is never a muddy middle. Reflections pass no grain. */
@@ -80,17 +88,62 @@ vec3 screenColour(vec2 p, float g) {
 #define FINISH gl_FragColor = linearToOutputTexel(gl_FragColor); gl_FragColor.rgb += (ign(gl_FragCoord.xy) - 0.5) / 255.0;
 `;
 
-/** Wide, soft lookups into the key light's shadow map, for surfaces well behind the stack. */
+
+/** One look into the key light's shadow map. Three declares the map itself in its own materials. */
+export const LIT_AT = /* glsl */`
+#if NUM_DIR_LIGHT_SHADOWS > 0
+  #ifdef SHADOWMAP_TYPE_PCF
+  float litAt(vec3 p) { return texture(directionalShadowMap[0], p); }
+  #else
+  float litAt(vec3 p) { return step(p.z, textureLod(directionalShadowMap[0], p.xy, 0.0).r); }
+  #endif
+#endif
+`;
+
+/**
+ * Shadows lying on the machine's top and over its front edge, for a material of Three's own. A piece in the air throws a soft one that draws tight as it comes
+ * down to touch: first see how high whatever is in the way hangs, then blur by that much. Every look keeps to the plane of the surface, or
+ * the rounded front edge would catch light in the middle of a shadow.
+ */
+export const TOP_SHADOW = /* glsl */`${LIT_AT}
+#if NUM_DIR_LIGHT_SHADOWS > 0
+float topShadow(vec4 c, vec3 n) {
+  const vec3 ACROSS = ${v3(LAMP.right)} * ${f(LAMP.halfW * 2)}, UP = ${v3(LAMP.up)} * ${f(LAMP.halfH * 2)};
+  const float UNIT = ${f(1 / (LAMP.far - LAMP.near))};
+  vec3 p = c.xyz / c.w;
+  vec2 e = min(p.xy, 1.0 - p.xy), slope = vec2(dot(n, ACROSS), dot(n, UP)) * UNIT / max(dot(n, KEY), 0.25);
+  if (min(e.x, e.y) <= 0.0 || p.z >= 1.0) return 1.0;
+  float phi = ign(gl_FragCoord.xy) * 6.2832, hit = 0.0, high = 0.0, s = 0.0;
+  p.z -= 0.0004;
+  for (int i = 0; i < 8; i++) {
+    float k = float(i) + 0.5, a = k * 2.39996 + phi;
+    vec2 o = vec2(cos(a), sin(a) * 0.52) * sqrt(k * 0.125) * 0.024;
+    vec3 at = p + vec3(o, dot(o, slope));
+    hit += 1.0 - litAt(at);
+    high += 3.0 - litAt(at - vec3(0.0, 0.0, 0.2 * UNIT)) - litAt(at - vec3(0.0, 0.0, 0.5 * UNIT)) - litAt(at - vec3(0.0, 0.0, 0.9 * UNIT));
+  }
+  if (hit <= 0.0) return 1.0;
+  float spread = mix(0.004, 0.024, min(high / (hit * 3.0), 1.0));
+  for (int i = 0; i < 16; i++) {
+    float k = float(i) + 0.5, a = k * 2.39996 + phi;
+    vec2 o = vec2(cos(a), sin(a) * 0.52) * sqrt(k * 0.0625) * spread;
+    s += litAt(p + vec3(o, dot(o, slope)));
+  }
+  return mix(1.0, s * 0.0625, smoothstep(0.0, 0.06, min(e.x, e.y)));
+}
+#endif
+`;
+
+/** Wide, soft lookups into the same map, for surfaces well behind the stack. */
 export const SOFT_SHADOW = /* glsl */`
 #if NUM_DIR_LIGHT_SHADOWS > 0
   #ifdef SHADOWMAP_TYPE_PCF
   uniform sampler2DShadow directionalShadowMap[NUM_DIR_LIGHT_SHADOWS];
-  float litAt(vec3 p) { return texture(directionalShadowMap[0], p); }
   #else
   uniform sampler2D directionalShadowMap[NUM_DIR_LIGHT_SHADOWS];
-  float litAt(vec3 p) { return step(p.z, textureLod(directionalShadowMap[0], p.xy, 0.0).r); }
   #endif
 #endif
+${LIT_AT}
 float softShadow(vec4 c, float spread) {
   #if NUM_DIR_LIGHT_SHADOWS > 0
   vec3 p = c.xyz / c.w;

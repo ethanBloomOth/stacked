@@ -19,7 +19,7 @@ const MAX = 400;                      // of each kind. More than anyone will eve
 const LEAN: Record<Kind, number> = { pad: 0.36, tampon: 0, liner: 0.5 };
 interface Batch { mesh: THREE.InstancedMesh; lanes: THREE.InstancedBufferAttribute[] }
 /** What the shaders read for each piece: the attribute's name and how many numbers it holds. */
-const SHEET_LANES: Array<[string, number]> = [['aSoft', 4], ['aLimp', 4], ['aBack', 2], ['aOver', 3], ['aRoof', 3]], CORD_LANES: Array<[string, number]> = [['aLay', 16]];
+const SHEET_LANES: Array<[string, number]> = [['aSoft', 4], ['aLimp', 4], ['aBack', 3], ['aOver', 4], ['aRoof', 4]], CORD_LANES: Array<[string, number]> = [['aLay', 16]];
 
 /** Draws every product. One instanced mesh per kind, so fifty pieces cost the same three draw calls as three. */
 export class Products {
@@ -33,7 +33,7 @@ export class Products {
   private used: Record<Kind, number> = { pad: 0, tampon: 0, liner: 0 };
   private hand: Record<Kind, Soft> = { pad: new Soft('pad'), tampon: new Soft('tampon'), liner: new Soft('liner') };
   private holding: Held | null = null; private age = 0; private tilt = 0; private lean = 0; private at = new THREE.Vector3();
-  private turn = 0; private dt = 0;
+  private turn = 0; private dt = 0; private loose = false;
   private pieces: Piece[] = []; private solid = { id: -1, kind: 'tampon' as Kind, pos: this.at, rot: { x: 0, y: 0, z: 0, w: 1 } as Quat, lost: false };      // the held tampon, as its string sees it
   private thumbs = new Map<string, string>();
   private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private q2 = new THREE.Quaternion(); private p = new THREE.Vector3(); private s = new THREE.Vector3();
@@ -105,14 +105,14 @@ export class Products {
     if (!n) return;
     for (let k = 0; k < Math.min(5, n); k++) {
       const p = pieces[k ? (this.turn = (this.turn + 1) % n) : n - 1]!, s = this.softs.get(p.id);
-      if (s) feel(s, p, pieces, this.softs);
+      if (s) { feel(s, p, pieces, this.softs); if (this.loose) s.seal = false; }
     }
   }
   private write(kind: Kind, i: number, s: Soft, size = 1): void {
     const b = this.batches[kind], [soft, limp, back, over, roof] = b.lanes;
     b.mesh.setMatrixAt(i, this.m.compose(this.p, this.q, this.s.setScalar(size))); b.mesh.instanceMatrix.needsUpdate = true;
     if (kind === 'tampon') { const a = soft!.array, o = i * 16; a[o] = s.sway[0].x; a[o + 1] = s.sway[1].x; a[o + 2] = s.drop.x; for (let k = 0; k < s.trail.length; k++) a[o + 3 + k] = s.trail[k]!.x; }
-    else { soft!.setXYZW(i, s.squash.x, s.load.x, s.bulge.x, s.flutter); limp!.setXYZW(i, s.wings[0].x, s.wings[1].x, s.ends.x, s.phase); back!.setXY(i, s.back[0].x, s.back[1].x); over!.setXYZ(i, s.over[0]!.x, s.over[1]!.x, s.over[2]!.x); roof!.setXYZ(i, s.over[3]!.x, s.over[4]!.x, s.over[5]!.x); }
+    else { soft!.setXYZW(i, s.squash.x, s.load.x, s.bulge.x, s.flutter); limp!.setXYZW(i, s.wings[0].x, s.wings[1].x, s.ends.x, s.phase); back!.setXYZ(i, s.back[0].x, s.back[1].x, s.sealed); over!.setXYZW(i, s.over[0]!.x, s.over[1]!.x, s.over[2]!.x, s.along[0].x); roof!.setXYZW(i, s.over[3]!.x, s.over[4]!.x, s.over[5]!.x, s.along[1].x); }
     for (const lane of b.lanes) lane.needsUpdate = true;
   }
   /**
@@ -156,6 +156,8 @@ export class Products {
       if (down > 0 && down < 1.6 && Math.abs(q.pos.x - p.pos.x) < 1.2) o.bulge.v += 0.55 * strength * Math.exp(-down * 2.2);
     }
   }
+  /** The tower is coming down: from here on nothing lies tightly on anything. */
+  loosen(): void { this.loose = true; for (const s of this.softs.values()) s.seal = false; }
   /** The room's reflections, for the plastic. */
   dress(env: THREE.Texture | null): void { this.plastic.envMap = env; this.plastic.needsUpdate = true; }
   /** Draws the next-piece pictures. Call once while loading, after `dress`. */
@@ -173,7 +175,7 @@ export class Products {
   }
   /** A transparent picture of one piece in one pose, as a data URL. */
   thumb(kind: Kind, pose: number): string { return this.thumbs.get(`${kind}${pose}`) ?? ''; }
-  clear(): void { this.slot.clear(); this.softs.clear(); this.places.clear(); this.holding = null; for (const k of KINDS) { this.used[k] = 0; this.batches[k].mesh.count = 0; } }
+  clear(): void { this.loose = false; this.slot.clear(); this.softs.clear(); this.places.clear(); this.holding = null; for (const k of KINDS) { this.used[k] = 0; this.batches[k].mesh.count = 0; } }
 }
 
 function withoutString(g: THREE.BufferGeometry): THREE.BufferAttribute {

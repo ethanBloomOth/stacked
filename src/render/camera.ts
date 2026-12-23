@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { BASE, PHYS, RULES } from '../sim/params';
 import type { Piece } from '../sim/world';
 import { FRONT, HOIST } from './fx';
-import { letGo } from './room/shared';
+import { clocks, letGo, SCREEN } from './room/shared';
 import type { Stage } from './stage';
 
 export type Shot = 'title' | 'play' | 'fall';
@@ -34,9 +34,14 @@ const crane = (k: number): number => { const c = 0.95; return k < 0.5 ? ((2 * k)
 const HEAD = RULES.hover + 0.95 + 0.1 + HOIST;   // stack top to the crown of the tallest thing that can be held: a standing tampon
 const AIR = 8;                           // CSS px between that crown and the last line of the height readout
 const CHASE = 5.4, LEAD = 2 / CHASE;     // how quickly the view goes after the top, and the seconds that trails a steady fall by. It looks that far ahead of a falling pile, so it goes down level with it
+const HAND = 1 / 20 + 1 / 60;            // seconds the piece in the hand is drawn behind the place it was given: it closes 20 times a second, and is placed by the frame before
+const DIVE = 4, SOON = 0.6;              // the same two for a tower that has gone over, with a little more ahead, because a fall only gets faster. Without that the view was half a second above it all the way down, and on a short screen half of it landed out of sight
+const HALF = 2.6;                        // where the top of a pile in the air is taken to be, above its middle. It puts that middle between the readout and the floor
 const CROWN = 0.5;                       // where the top of a fall sits, -1 to 1 up the screen, unless the readout comes down further than that
 const STILL = 0.5, HOLD = 0.15;          // a leaning piece counts as part of the stack once it has moved slower than this, turn and fall together, for this many seconds. A pile that rocks does. A pad on its way over the side is never slower than 0.7
+const STEEP = 0.3, PAUSE = 0.1;          // unless it leans more than 17 degrees, given as a sine. A pad that see-saws on an edge, or stands on end before it goes, is that slow for half a second at the top of its swing. At rest it is slower than this
 const LEANS = 0.1, TIP = 0.2;            // how far a standing tampon can lean before its middle is past its foot, in radians, and the seconds of spin that carry it on from where it is now
+const SURE = 0.1;                        // seconds after it lands before it may lean as far as that. One that will stand is all but still at once. One half over an edge starts slowly, but its spin only ever grows
 const SPREAD = 7.6, MORE = 1.1;          // world units across when a tower goes over, and how much more for a pile of eighty. As wide as the simulation lets anything fly
 const FOOT = 2;                          // floor to keep in view below the machine's foot. A pile spills out towards the player, and near things are lower on the screen
 const TIGHT = 0.03;                      // how much closer the view comes to a stack that is about to go
@@ -44,6 +49,7 @@ const OPEN = 5.25;                       // world units across at the start of a
 const EYE = -2.8, CLEAR = 14;            // title: the camera's own height, about knee high, and the least air around the machine in CSS px
 const NEAR = 1.06, WIDE = 3.5;           // at that angle the nearest corner is drawn this much bigger, and the machine is this wide
 const TALL = BASE.height * NEAR, SIGHT = 9.65; // its height on screen, and how far above its foot the wall photo still covers the frame
+const GLASS = BASE.halfDepth - 0.06;     // how far in front of the middle of the room the machine's screen is
 const YAW = 0.37, PIP = 84, REACH = 28;  // its angle, and the CSS px Pip needs above the crown and to either side of her feet
 /** Where Pip stands on the title machine, in the room's own units. */
 export const PERCH = new THREE.Vector3(BASE.halfWidth - 0.11, -0.015, BASE.halfDepth - 0.03);
@@ -59,11 +65,11 @@ export class Rig {
   private now = pose(); private from = pose(); private live = pose();
   private k = 1; private secs = 1; private t = 0; private seen = 0;
   private top = new Spring(); private wide = new Spring(4.4); private kick = new Spring(); private swell = new Spring(); private sink = new Spring();
-  /** In a fall, how high the pile still reaches: its middle and its spread, so one tampon thrown clear of it does not count. It only ever goes down. The light and the sky go by this too. */
+  /** In a fall, how high the pile is about to reach, judged by its middle, so one tampon thrown clear of it does not count. It only ever goes down. The light and the sky go by this too. */
   crest = 0;
-  private standing = false; private kept: number[] = [];
+  private standing = false; private kept: number[] = []; private age: number[] = []; private trip = false;
   private tension = 0; private roll = 0; private shake = 0; private shiver = 0;
-  private drop = 0;
+  private drop = 0; private mid = 0;
 
   /** Where the title machine stands: CSS px per world unit, its crown, its step to the right, and the screen size that was worked out for. */
   private room = { unit: 80, top: 0, shift: 0, w: 0, h: 0 };
@@ -82,13 +88,13 @@ export class Rig {
   /** `top` is the stack top in play. A fall finds its own, see `crest`. */
   update(dt: number, top: number, danger: number, dir: number, pieces?: readonly Piece[]): void {
     const s = this.stage, tall = s.height / s.width, still = this.calm.matches ? 0.06 : 1;
+    dt = Math.max(1e-3, dt);           // two frames can carry the same time, and speeds are read off by dividing by it
     this.t += dt;
-    if (this.shot === 'title') this.title(tall, still); else if (this.shot === 'play') this.play(dt, top, still, pieces); else this.fall(tall, pieces);
+    if (this.shot === 'title') this.title(tall, still); else if (this.shot === 'play') this.play(dt, top, still, pieces); else this.fall(dt, tall, pieces);
 
     this.k = Math.min(1, this.k + dt / this.secs);
     const n = this.now, a = this.from, b = this.live, turn = smooth(this.k), move = still < 1 ? turn : crane(this.k);
-    // A short screen has less below the pile, so there the view has to be down at the floor sooner.
-    n.x = a.x + (b.x - a.x) * turn; n.y = this.shot === 'fall' ? this.sink.to(b.y, dt, 4.4 * Math.max(1, 1.9 / tall), 1) : a.y + (b.y - a.y) * move; n.w = this.shot === 'fall' ? this.wide.to(b.w, dt, 4.2, 1) : a.w + (b.w - a.w) * turn;
+    n.x = a.x + (b.x - a.x) * turn; n.y = this.shot === 'fall' ? this.sink.to(b.y, dt, DIVE, 1) : a.y + (b.y - a.y) * move; n.w = this.shot === 'fall' ? this.wide.to(b.w, dt, 4.2, 1) : a.w + (b.w - a.w) * turn;
     n.yaw = a.yaw + (b.yaw - a.yaw) * turn; n.pitch = a.pitch + (b.pitch - a.pitch) * turn; n.fov = a.fov + (b.fov - a.fov) * turn;
 
     // Real instability tips the frame the way the stack is going and lets it breathe. Past critical it shivers.
@@ -109,6 +115,10 @@ export class Rig {
     c.lookAt(this.look);
     c.fov = n.fov; c.far = dist + 40; c.near = Math.max(1, Math.min(9, dist - 14));
     c.updateProjectionMatrix();
+
+    // The lime in the machine's screen lies along the bottom of whatever part of it is in the picture, and rises there a moment after the view does.
+    const low = (n.y - this.crownAt(0, n, -1, GLASS * Math.cos(n.yaw)) - SCREEN.y) / (2 * SCREEN.halfH) + 0.5;
+    clocks.uLow.value += (THREE.MathUtils.clamp(low, 0, 1) - clocks.uLow.value) * ease(dt, 1.6);
   }
   /** The whole machine, foot to crown, standing in whatever room the words leave it. It drifts a hair so the screen is never dead. */
   private title(tall: number, still: number): void {
@@ -178,7 +188,7 @@ export class Rig {
   private follow(dt: number, top: number, pieces?: readonly Piece[]): void {
     let rest = top, second = 0, first: Piece | null = null, next: Piece | null = null;
     if (pieces) {
-      rest = 0;
+      rest = 0; this.trip = false;
       for (const p of pieces) if (p.landed && !p.lost) {
         if (!first || p.pos.y > first.pos.y) { next = first; first = p; } else if (!next || p.pos.y > next.pos.y) next = p;
         if (this.rests(p, dt) && p.top > rest) rest = p.top;
@@ -186,31 +196,36 @@ export class Rig {
       if (next) second = next.pos.y;
     }
     const was = this.seen, to = rest > was ? rest : Math.min(was, Math.max(rest, second)), g = PHYS.gravity * dt, least = was + (this.drop + g) * dt, going = next && sinking(next) > FALLS;
-    this.seen = to > was ? to : going ? Math.max(to, least) : was + (to - was) * ease(dt, 3.5);
+    // A tampon that stood for an instant and is now going over never made the pile any higher, so the view gives up on it there and then.
+    const fooled = this.trip && !going && to < was;
+    if (fooled) this.top.v *= 1 - ease(dt, 14);
+    this.seen = to > was || fooled ? to : going ? Math.max(to, least) : was + (to - was) * ease(dt, 3.5);
     this.drop += going && to < least ? g : ((going ? Math.min(0, (to - was) / dt) : 0) - this.drop) * ease(dt, 30);
   }
   /**
    * Is it part of the stack? A pad or liner is once it is level and not turning, and so is a tampon lying down, though one that points at you may roll. A standing
-   * tampon is while its lean, and where its spin is taking that, keep its middle over its foot. One that is going over is past that as it lands. Anything else,
-   * whatever its angle, is once it has kept still, and stays so through a jolt that is over as quickly: a leaning pile leans, but a pad on its way over the side turns.
+   * tampon is while its lean, and where its spin is taking that, keep its middle over its foot, with the most to prove as it lands. Anything else, whatever its angle,
+   * is once it has kept still, and stays so through a jolt that is over as quickly: a leaning pile leans, but a pad on its way over the side turns.
    */
   private rests(p: Piece, dt: number): boolean {
     const q = p.rot, up = 1 - 2 * (q.x * q.x + q.z * q.z), down = sinking(p), spin = Math.abs(p.spin), round = p.kind === 'tampon', before = this.kept[p.id];
-    const kept = this.kept[p.id] = Math.max(0, Math.min(2 * HOLD, (before ?? 0) + (p.supported && spin + Math.abs(down) < STILL ? dt : -2 * dt)));
+    const lie = round ? Math.abs(up) : Math.sqrt(Math.max(0, 1 - up * up)), age = this.age[p.id] = before === undefined ? 0 : this.age[p.id]! + dt;
+    const kept = this.kept[p.id] = Math.max(0, Math.min(2 * HOLD, (before ?? 0) + (p.supported && spin + Math.abs(down) < (lie > STEEP && !(before! >= HOLD) ? PAUSE : STILL) ? dt : -2 * dt)));
     if (before === undefined || down > FALLS) return false;            // on the frame it lands nobody knows yet how it is turning
     if (kept >= HOLD || !p.supported) return kept >= HOLD;
-    if (round && up > 0.9) return Math.abs(2 * (q.w * q.z - q.x * q.y) + p.spin * TIP) < LEANS;
-    return (round && !p.pose ? 0 : spin) + 3 * (round ? Math.abs(up) : Math.sqrt(Math.max(0, 1 - up * up))) < 0.6;
+    if (round && up > 0.9) { const ok = Math.abs(2 * (q.w * q.z - q.x * q.y) + p.spin * TIP) < LEANS * Math.min(1, age / SURE) ** 2; this.trip ||= !ok && age < 0.8; return ok; }
+    return (round && !p.pose ? 0 : spin) + 3 * lie < 0.6;
   }
   /**
    * Goes down with the pile, from the first instant and at the speed it already had, and opens up at once, to all the room the simulation gives it, until the machine's foot is in
-   * view. It never climbs back and never closes in. A pile in the air is judged by its middle and its spread, so one tampon thrown clear of it takes nothing along.
+   * view. It never climbs back and never closes in. A pile in the air is judged by where its middle is about to be, going by how fast it is seen to move, slow motion and all.
    */
-  private fall(tall: number, pieces: readonly Piece[] = []): void {
+  private fall(dt: number, tall: number, pieces: readonly Piece[] = []): void {
     const p = this.live, n = Math.max(1, pieces.length);
-    let top = 0, m = 0, s = 0;
-    for (const q of pieces) { const y = q.pos.y; top = Math.max(top, y); m += y / n; s += (y * y) / n; }
-    if (!this.standing) top = Math.min(top, m + 1.6 * Math.sqrt(Math.max(0, s - m * m)));
+    let top = 0, m = 0;
+    for (const q of pieces) { top = Math.max(top, q.pos.y); m += q.pos.y / n; }
+    this.drop += ((this.k ? (m - this.mid) / dt : 0) - this.drop) * ease(dt, 30); this.mid = m;
+    if (!this.standing) top = Math.min(top, HALF + Math.max(-BASE.height, m + Math.min(0, this.drop) * SOON));
     this.crest = Math.min(this.crest, top);
     const at = Math.min(CROWN, this.under()), share = (1 + at) / 2;
     if (!this.standing) p.w = Math.max(p.w, SPREAD + MORE * Math.min(1, n / 80));
@@ -223,10 +238,10 @@ export class Rig {
   private spanAt(top: number): number { return OPEN + 1.05 * (1 - Math.exp(-top / 7.5)); }
   /** Where the readout ends, -1 to 1 up the screen. */
   private under(): number { return 1 - (2 * (this.foot + AIR)) / this.stage.height; }
-  /** Look height that puts world height `y` exactly `at` that far up the screen, perspective included. */
-  private crownAt(y: number, p: Pose, at: number): number {
+  /** Look height that puts world height `y`, that far in `front` of the middle, exactly `at` that far up the screen, perspective included. */
+  private crownAt(y: number, p: Pose, at: number, front = 0): number {
     const t = at * Math.tan((p.fov * Math.PI) / 360), dist = p.w / (2 * Math.tan((p.fov * Math.PI) / 360) * this.stage.camera.aspect);
-    return y - (t * dist) / (Math.cos(p.pitch) + t * Math.sin(p.pitch));
+    return y - (t * dist + front * (Math.sin(p.pitch) - t * Math.cos(p.pitch))) / (Math.cos(p.pitch) + t * Math.sin(p.pitch));
   }
   /** A landing. 1 is a pad from full height; the frame dips with the stack and comes back, always by less than the cotton does. */
   thump(v: number): void { this.kick.v += v * 0.8; }
@@ -236,8 +251,12 @@ export class Rig {
   /** Finish any move at once. */
   snap(): void { this.k = 1; }
   get span(): number { return this.now.w; }
-  /** World height of the readout's last line as the camera stands now. After a tall landing the camera is still on its way up, and whatever is in the hand has to wait below this. */
-  get ceiling(): number { return this.now.y - this.crownAt(0, this.now, this.under()); }
+  /**
+   * World height of the readout's last line. After a tall landing the camera is still on its way up, and whatever is in the hand has to wait below this. While the
+   * view goes down after a pile, it is where that line will be by the time the hand has got there, and while it tightens and tilts, where the line is lowest over the
+   * room there is to steer in. Or the piece would ride up into the crosses.
+   */
+  get ceiling(): number { return this.now.y - this.crownAt(0, this.now, this.under()) * (1 - this.tension * TIGHT) + Math.min(0, this.top.v) * HAND - Math.abs(this.roll) * RULES.edge; }
   /** World units along x for one CSS pixel of thumb travel. */
   get perPixel(): number { return this.now.w / this.stage.width / Math.cos(this.now.yaw); }
 }

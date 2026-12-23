@@ -46,14 +46,14 @@ export class Inset {
     return r;
   }
 
-  /** Call after the main render, so the shadow map is already done and is only read here. It steps back while any of `pieces` is behind it. */
-  render(stage: Stage, rect: Rect, _top: number, dt: number, pieces: readonly Piece[] = []): void {
+  /** Call after the main render, so the shadow map is already done and is only read here. It steps back while any of `pieces` is behind it, and is gone in a blink once the run is `over`. */
+  render(stage: Stage, rect: Rect, dt: number, pieces: readonly Piece[], over: boolean): void {
     const up = (this.spot.set(BASE.halfWidth - 0.05, 0, -0.4).project(stage.camera).y + 1) * stage.height / 2;
     this.back = this.open && up > BACK ? this.back + dt : 0;
     if (up < LEAVE) this.open = true; else if (this.back > SURE) this.open = false;
     if (this.open && this.behind(stage, rect, pieces)) this.near = HOLD; else if (!this.back) this.near = Math.max(0, this.near - dt);      // on its way out it does not come forward again first
-    const to = !this.open ? 0 : this.near ? FAINT : 1;
-    this.alpha += (to - this.alpha) * (1 - Math.exp(-dt * (to ? 5 : 9)));
+    const to = !this.open || over ? 0 : this.near ? FAINT : 1;
+    this.alpha += (to - this.alpha) * (1 - Math.exp(-dt * (over ? 18 : to ? 5 : 9)));
     if (!to && this.alpha < 0.01) { this.alpha = 0; this.quad.visible = false; this.wait = 0; return; }
     const r = stage.pixelRatio, w = Math.round(rect.width * r), h = Math.round(rect.height * r);
     this.u.a.value = this.alpha; this.quad.visible = true;

@@ -13,6 +13,8 @@ export const LOADING_LINES = [
 /** While the bar stands still because nothing is arriving. */
 export const NO_SIGNAL = ['Signal’s\ngone.\nTypical.', 'Waving\nthe phone\nabout.', 'One bar.\nOne.'];
 export const GATE = { head: 'Get your\nphone out,\ndiva.', line: 'Cute screen.\nWrong one.' };
+/** The same, held by somebody with a folding phone wide open. */
+export const FOLD = { head: 'Shut it,\ndiva.', line: 'Not you.\nThe phone.' };
 export const START = { head: 'How high\ncan you\nget?', go: 'Stack it' };
 export const HOW: ReadonlyArray<readonly [string, string]> = [['Drag', 'to line it up.'], ['Double tap', 'to turn it.'], ['Let go', 'to drop it.']];
 export const PERCH = ['Machine’s free.\nYou’re not busy.', 'I’ll move. Eventually.', 'You going to\npress it or what?', 'It’s on the house.\nI’m on the machine.'];
@@ -113,7 +115,7 @@ export const END = {
   go: 'Go again',
   share: 'Share it',
 };
-export const SHARE = { line: 'Your turn, diva.', unit: 'cm of free stuff, stacked', text: (cm: number) => `${cm} cm. Your turn, diva.` };
+export const SHARE = { line: 'Your turn, diva.', unit: 'cm of free stuff, stacked', text: (cm: number) => `${cm} cm. Your turn, diva.`, saved: 'Saved it' };
 export const SOUND = { on: 'Sound on', off: 'Sound off' };
 
 /** Praise wears out. Every third upright tampon and every second streak gets a remark. The rest get the jump and nothing else. */

@@ -5,7 +5,8 @@
 // Also never lock x and y rotation as well as depth. Rapier 0.20 and 0.21 lose friction altogether if you do.
 import { R, VERSION } from './rapier';
 import { StackSim } from '../../src/sim/world';
-import { SPECS, axisAngle, mul, rotate, type Kind } from '../../src/sim/pieces';
+import { DIM, SPECS, axisAngle, mul, rotate, type Kind } from '../../src/sim/pieces';
+import { CM } from '../../src/sim/params';
 import { toEngine, turnToEngine } from '../../src/sim/frame';
 
 type Lay = readonly [kind: Kind, pose: number];
@@ -13,7 +14,7 @@ type Lay = readonly [kind: Kind, pose: number];
 function slide(on: Lay, of: Lay, deg: number, yaw: number, off: number, lean = 0): { v: number; mm: number } {
   const sim = new StackSim(R, 1, { sleepAfter: 999 });
   for (const [kind, pose] of [on, of]) { while (!sim.canDrop) sim.step(); Object.assign(sim.held!, { kind, pose, yaw: 0 }); sim.held!.rot = (sim as any).orient(sim.held); sim.moveTo(0); sim.drop(); }
-  const [under, top] = sim.pieces as [typeof sim.pieces[0], typeof sim.pieces[0]], tilt = mul(axisAngle('x', lean), axisAngle('z', deg)), up = rotate(tilt, [0, 1, 0]), along = rotate(tilt, [1, 0, 0]), h = SPECS[on[0]].parts[0]!.half[1] * 2 + 0.001;
+  const [under, top] = sim.pieces as [typeof sim.pieces[0], typeof sim.pieces[0]], tilt = mul(axisAngle('x', lean), axisAngle('z', deg)), up = rotate(tilt, [0, 1, 0]), along = rotate(tilt, [1, 0, 0]), h = SPECS[on[0]].parts[0]!.half[1] * 2 + (of[0] === 'tampon' ? DIM.tampon.radius * CM : 0) + 0.001;
   under.body.setBodyType(R.RigidBodyType.Fixed, true); under.body.setTranslation(toEngine(0, 2, 0), true); under.body.setRotation(turnToEngine(mul(tilt, SPECS[on[0]].poses[on[1]]!)), true);
   // Turned here and not by the game, which lays some poses dead straight. A piece that is knocked has a turn whatever it was dealt.
   top.body.setTranslation(toEngine(up[0] * h + along[0] * off, 2 + up[1] * h + along[1] * off, 0), true); top.body.setRotation(turnToEngine(mul(tilt, mul(axisAngle('y', yaw), SPECS[of[0]].poses[of[1]]!))), true);
@@ -34,4 +35,6 @@ test('pad on a pad', ['pad', 0], ['pad', 0], [[2, true], [6, true], [12, true], 
 // Turned across, a liner lies long in depth, and that is where friction was lost. It slid from 8 degrees while its own curved ends carried it.
 test('turned liner on a wings-out pad', ['pad', 1], ['liner', 1], [[8, true], [12, true], [20, true], [30, true], [42, false]], [-3, -2, -1, 0, 1, 2, 3], [0, 1, 2]);
 test('turned liner on a long pad', ['pad', 0], ['liner', 1], [[8, true], [12, true], [20, true]], [-3, -1, 0, 2], [0, 1, 2]);
+// A tampon pointing at the player, laid down with no speed at all. Level it lies still, and by 4 degrees nothing may prop it up.
+for (const on of [['pad', 0], ['pad', 1], ['liner', 0], ['liner', 1]] as const) test(`roller on a ${on[1] ? 'turned ' : 'long '}${on[0]}`, on, ['tampon', 0], [[0, true], [1, true], [4, false]], [0], [0]);
 process.exit(ok ? 0 : 1);
