@@ -107,8 +107,8 @@ export class Screens {
       this.beat('land', mood);
       play(score, [{ transform: 'scale(1.06)' }, { transform: 'scale(.985)', offset: 0.45 }, { transform: 'none' }], 260, 'ease-out');
       if (record) { this.stamp(el, $('.rank .pill'), score); play($('.verdict p'), SPEAK, 260, undefined, STAMP + 1020); } else { play($('.rank'), [{ transform: 'translateY(14px)', opacity: 0 }, { transform: 'none', opacity: 1 }], 300); play($('.verdict p'), SPEAK, 260, undefined, 200); }
-      // Drawn as soon as there is a moment, so by the time she taps the picture already exists and the gesture is still good.
-      setTimeout(() => void card.make(), record ? STAMP + 60 : 60);
+      // Drawn once everything has come to rest, so nothing she is watching can stutter. If she taps before that, the tap has it drawn.
+      setTimeout(() => void card.make(), record ? STAMP + 1400 : 600);
       setTimeout(() => { el.classList.remove('deaf'); if (wants) go.click(); }, Math.max(record ? STAMP + 180 : 120, shut + 650 - now));
     });
   }

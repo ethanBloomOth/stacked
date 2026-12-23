@@ -197,7 +197,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
     hud.next((dealt = sim.next).kind, dealt.pose); hud.strikes(0);
     light(strip); weight.clear(); forget(); hand = grip = landed = null; hush = shown = 0; wait = 0.2; slid = false; coming = true;
     if (mode === 'title') pip.move();
-    mode = 'play'; rig.cut('play'); acc = 0; pace = 1; x = 0; owed = null; lit = ended = fell = crashed = knocked = downAt = din = 0; folds = foldAt = stamped = -9; peeks = sorry = skip = false; told = false; bonus = 0; input.start(); pip.show(true); pip.mood('idle', 0);
+    mode = 'play'; rig.cut('play'); acc = 0; pace = 1; x = still = 0; owed = null; lit = ended = fell = crashed = knocked = downAt = din = 0; folds = foldAt = stamped = -9; peeks = sorry = skip = false; told = false; bonus = 0; input.start(); pip.show(true); pip.mood('idle', 0);
     clearTimeout(hello); hello = window.setTimeout(() => { if (mode === 'play') hud.say(pick(copy.OPEN)); }, 900);
   }
   screens.onStart = begin; screens.onAgain = begin; screens.onMute = (m) => audio.setMuted(m);
@@ -313,7 +313,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
     if (coming && hand && hand.y - under(hand) - hand.ghostY > 0.4) { coming = false; hush = shown = 0; }      // the first piece comes in once there is air for it between the number and the machine
     // The contact has the stage to itself for a beat. Then the next piece, then its outline, which travels down from it to where it will land.
     const held = mode === 'play' && hand === sim.held && !coming && (hush > BEAT || slid || lift) ? hand : null;
-    if (held) { const px = x; x += (held.x - x) * (1 - Math.exp(-dt * 90)); vx += ((x - px) / dt - vx) * Math.min(1, dt * 12); moving = true; }
+    if (held) { const px = x; x += (held.x - x) * (1 - Math.exp(-dt * 90)); vx += ((x - px) / dt - vx) * Math.min(1, dt * 12); }
     let down = 0, slip = 0, tilt = clamp(-vx * 0.035, -0.22, 0.22);
     if (held) (grip!.rot as Quaternion).slerp(turned.copy(held.rot as Quaternion), 1 - Math.exp(-dt * 30));      // the outline turns at once, the piece gets there in a blink
     const off = !!held && gone(st);
@@ -324,7 +324,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
     // The hand follows with a lag, so a fall that has to be exact is aimed that much further ahead.
     const follow = Math.max(1e-3, 1 - Math.exp(-dt * 20)), lead = air ? drawn + (down - drawn) / follow : down; drawn = air ? down : drawn + (down - drawn) * follow;
     if (!air) tuck = held ? under(held) : 0;      // and if it is let go there, it falls from there
-    products.setHeld(held && grip, x + slip, bob - lead - tuck, tilt, tip += ((air > dip ? 0 : 1) - tip) * (1 - Math.exp(-dt * 16)));      // it levels out from the moment of the lift, and tips back if a second tap catches it
+    const cast = products.setHeld(held && grip, x + slip, bob - lead - tuck, tilt, tip += ((air > dip ? 0 : 1) - tip) * (1 - Math.exp(-dt * 16)));      // it levels out from the moment of the lift, and tips back if a second tap catches it
     if (slid) shown = 1; else if (shown || (hush > wait && (!landed || hush > 0.3))) shown = Math.min(1, shown + dt / 0.13);      // held back while a reward may still be coming, so two lime shapes never cross
     const show = held && lift < 2 && (slid ? hush > 0.05 : shown > 0) ? Object.assign(aim, held) : null;
     if (show) show.ghostY = held!.ghostY + Math.max(0, held!.y - tuck - held!.ghostY) * (1 - shown) ** 3;
@@ -339,10 +339,11 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
     if (mode === 'play') hud.lean(b.danger, b.dir); else if (mode === 'fall') hud.lean(1, b.dir, true);
     hud.update(dt);
     still = moving ? 0 : still + 1;
-    if (still < 3) stage.renderer.shadowMap.needsUpdate = true;
+    if (still < 3 || cast) stage.renderer.shadowMap.needsUpdate = true;
     bonus += (sim.bonusCm - bonus) * Math.min(1, dt * 5);
     // Once a run is over the base window is off the side of the screen in a tenth of a second, and it is not seen again until it has shut.
-    stage.render(); inset.render(stage, box, dt, sim.pieces, mode !== 'play');
+    // And once the end screen's wall is down and still there is nothing of the room to be seen, so none of it is drawn.
+    if (mode !== 'end' || clock - ended < SHUT + 0.3) { stage.render(); inset.render(stage, box, dt, sim.pieces, mode !== 'play'); }
     hud.world(yOf, held && held === sim.held ? span(held) : undefined); hud.inset(inset.alpha);
     // Pip stands on the machine on the title and by the verdict at the end. During a run she has a ledge of her own.
     if (mode === 'end') { v.x = screens.spot.x; v.y = screens.spot.y; } else if (mode === 'title') onScreen(PERCH.x, PERCH.y, PERCH.z);

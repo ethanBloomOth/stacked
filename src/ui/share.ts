@@ -7,7 +7,8 @@ const TOP = 345, FOOT = 1545;
 const LIME = '#C0FF71', COCOA = '#381405', INK = '#FFFFFF', MUTED = 'rgba(255,255,255,.55)';
 const face = (px: number): string => `400 ${px}px 'Helvetica Roman'`;
 
-const load = (src: string): Promise<HTMLImageElement> => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
+/** Unpacked before it is used, or the first drawing of it would do that and stop everything else. */
+const load = async (src: string): Promise<HTMLImageElement> => { const i = new Image(); i.src = src; await i.decode(); return i; };
 const address = (css: string): string => /url\("?(.*?)"?\)/.exec(css)?.[1] ?? '';
 /** The photo that is on the wall behind her now, or the small one inside the page if the big one never came. Neither is asked of the network again. */
 const wall = (): Promise<HTMLImageElement> => {
@@ -19,6 +20,17 @@ async function lockup(src: string, width: number, height: number): Promise<HTMLI
   const svg = await (await fetch(src)).text();
   const url = URL.createObjectURL(new Blob([svg.replace('<svg ', `<svg width="${width}" height="${height}" `)], { type: 'image/svg+xml' }));
   try { return await load(url); } finally { URL.revokeObjectURL(url); }
+}
+
+/** Packing two million pixels into a file stops Safari for a quarter of a second on a small iPhone, so it is done in a worker wherever one can draw. */
+async function pack(c: HTMLCanvasElement): Promise<Blob | null> {
+  if ('OffscreenCanvas' in window) try {
+    const code = URL.createObjectURL(new Blob(['onmessage = async ({ data: b }) => { const c = new OffscreenCanvas(b.width, b.height); c.getContext("2d").drawImage(b, 0, 0); postMessage(await c.convertToBlob({ type: "image/png" })); };'], { type: 'text/javascript' }));
+    const worker = new Worker(code), bitmap = await createImageBitmap(c);
+    try { return await new Promise<Blob>((ok, no) => { worker.onmessage = (e: MessageEvent<Blob>) => ok(e.data); worker.onerror = no; worker.postMessage(bitmap, [bitmap]); }); }
+    finally { worker.terminate(); URL.revokeObjectURL(code); }
+  } catch { /* this one cannot, so it is done here */ }
+  return new Promise((ok) => c.toBlob(ok, 'image/png'));
 }
 
 /** The picture that gets sent to the group chat. 1080 by 1920. */
@@ -61,7 +73,7 @@ async function draw(cm: number, line: string, logo: string): Promise<File> {
   [...String(cm)].forEach((d, i) => g.fillText(d, M + x[i]! * size, y));
   g.drawImage(her, W - M - 243, FOOT - 255, 300, 300);                       // native size, never a pixel over
 
-  const blob = await new Promise<Blob | null>((ok) => c.toBlob(ok, 'image/png'));
+  const blob = await pack(c);
   if (!blob) throw new Error('no picture');
   return new File([blob], `stacked-${cm}cm.png`, { type: 'image/png' });
 }

@@ -1,6 +1,6 @@
 import type RAPIER from '@dimforge/rapier3d';
 import { BASE, CM, FRICTION, PHYS, RULES } from './params';
-import { SPECS, axisAngle, extents, mul, partsOf, rotate, span, type Kind, type Part, type Quat, type Spec } from './pieces';
+import { SPECS, axisAngle, crown, extents, mul, partsOf, rotate, rotateTo, span, type Kind, type Part, type Quat, type Spec } from './pieces';
 import { Director, rng, type Deal } from './director';
 import { IN_PLANE, toEngine, toGame, turnToEngine, turnToGame } from './frame';
 
@@ -34,7 +34,7 @@ export type SimEvent =
  */
 export interface Balance { danger: number; raw: number; lean: number; dir: number; comX: number; left: number; right: number; spare: number; supportedTop: number }
 
-const FLOOR = -2, BASE_ID = -1;
+const FLOOR = -2, BASE_ID = -1, at = new Float64Array(3);
 const ALL = 0xffffffff, CROWD = 0xfffeffff, CLEAR = 0xffff0001;        // who hits whom: everyone, a piece of the pile, and a piece that passes through the pile but not through the machine or the floor
 /** The corners of a barrel with flat sides. The middle of one side faces down when the piece is dealt as a roller. */
 function prism(p: Part): Float32Array {
@@ -49,8 +49,20 @@ const turnOf = (p: Piece): number => { const u = rotate(p.rot, [1, 0, 0]), v = M
 const tilt = (x: number, l: number, r: number, h: number): number => (Math.atan2(Math.min(x - l, r - x), h) * 180) / Math.PI;
 /** The same as a reading, 0 with tilt to spare to `weight` at the edge. */
 const risk = (weight: number, theta: number): number => weight * Math.max(0, Math.min(1, 1 - theta / RULES.thetaRef));
-/** What turns a point of a part into how far along the screen it is from the part's middle. */
-const row = (q: Quat, part: Quat): [number, number, number] => { const t = mul(q, part); return [1 - 2 * (t.y * t.y + t.z * t.z), 2 * (t.x * t.y - t.w * t.z), 2 * (t.x * t.z + t.w * t.y)]; };
+/** Rows of numbers filed under a piece and read back in the order they went in, so that a sum over them comes out the same to the last digit. It is emptied, never thrown away. */
+class Rows {
+  first = new Int32Array(0); next = new Int32Array(256); at: Float64Array;
+  private last = new Int32Array(0); private n = 0;
+  constructor(private wide: number) { this.at = new Float64Array(256 * wide); }
+  clear(pieces: number): void { if (pieces > this.first.length) { this.first = new Int32Array(pieces + 64); this.last = new Int32Array(pieces + 64); } this.first.fill(-1); this.n = 0; }
+  add(piece: number, a: number, b = 0, c = 0): void {
+    const e = this.n++, i = e * this.wide;
+    if (e === this.next.length) { const n = this.next, at = this.at; this.next = new Int32Array(e * 2); this.next.set(n); this.at = new Float64Array(i * 2); this.at.set(at); }
+    this.at[i] = a; if (this.wide > 1) { this.at[i + 1] = b; this.at[i + 2] = c; }
+    this.next[e] = -1; if (this.first[piece]! < 0) this.first[piece] = e; else this.next[this.last[piece]!] = e;
+    this.last[piece] = e;
+  }
+}
 
 /** How much of a stack is dropping at once, 0 to 1. One piece on its way off is a slip. Four together is a storey giving way. */
 export function folding(pieces: readonly Piece[]): number {
@@ -113,7 +125,10 @@ export class StackSim {
   private pile = 0;                  // highest point of anything landed and not lost, touching or not
   private coms = new Map<Kind, [number, number, number]>();
   private shapes = new Map<Part[], RAPIER.Shape[]>();
-  private boxes = new Map<number, [x: number, y: number, ex: number, ey: number, a: number, b: number, c: number]>();   // round each landed part, by its handle, and the way it is turned
+  private boxes = new Map<number, Float64Array>(); private look = 0;    // round each landed part, by its handle, the way it is turned, see `span`, and the look it was last measured for
+  // What `weigh` writes on. For every piece: what rests on it, where it rests, what those places carry. Then its centre of mass and its speed, the last group it was counted in, and two lists.
+  private up = new Rows(1); private rests = new Rows(3); private loads = new Rows(3);
+  private com = new Float64Array(0); private seen = new Int32Array(0); private todo: number[] = []; private members: number[] = [];
   /** The tower has gone over and everything is in the air. `last` is the tampon that comes down after all the rest. */
   flown = false; last: Piece | null = null;
   /** How high the piece in the hand is on screen, null while there is none to be seen. Whoever draws it keeps this up to date, because it does not vanish when the run ends: `mine` is that piece, on its way down like the rest. */
@@ -428,19 +443,25 @@ export class StackSim {
    * This reads the real contacts and the real velocities. It adds no force and hides nothing. Returns the top of what is held up.
    */
   private weigh(): number {
-    const P = this.pieces, n = P.length, up: number[][] = P.map(() => []), rests: Array<Array<[number, number, number]>> = P.map(() => []), loads: Array<Array<[number, number, number]>> = P.map(() => []);
-    const roots: number[] = [];
+    const P = this.pieces, n = P.length, { up, rests, loads, todo, members } = this, look = ++this.look;
+    if (n > this.seen.length) { this.seen = new Int32Array(n + 64); this.com = new Float64Array((n + 64) * 3); }
+    const { seen, com } = this;
+    up.clear(n); rests.clear(n); loads.clear(n);
+    let left = 0;                                                         // how many there are in `todo`: to begin with, everything that stands on the machine
     // The engine lists six times as many pairs as touch, and asking about one is what costs. So pairs are read by handle, and one whose parts are plainly apart is not asked about.
     const near = this.world.narrowPhase, bodies = this.world.bodies, box = this.boxes, gap = 0.02;
-    box.clear();
     this.pile = 0;
     for (const p of P) {
       p.supported = false;
       if (p.lost || !p.landed) continue;
-      p.top = p.pos.y + extents(p.spec, p.rot).hi;
+      p.top = p.pos.y + crown(p.spec, p.rot);
       this.pile = Math.max(this.pile, p.top);
       const parts = partsOf(p.spec, p.pose, p.loose);
-      p.colliders.forEach((c, k) => { const [x, y, ex, ey] = span(parts[k]!, p.rot); box.set(c.handle, [p.pos.x + x, p.pos.y + y, ex + gap / 2, ey + gap / 2, ...row(p.rot, parts[k]!.rot)]); });
+      for (let k = 0; k < parts.length; k++) {
+        const on = p.colliders[k]!.handle; let b = box.get(on);
+        if (!b) box.set(on, (b = new Float64Array(8)));
+        span(parts[k]!, p.rot, b); b[0]! += p.pos.x; b[1]! += p.pos.y; b[2]! += gap / 2; b[3]! += gap / 2; b[7] = look;
+      }
     }
     for (let i = 0; i < n; i++) {
       const p = P[i]!;
@@ -449,7 +470,7 @@ export class StackSim {
         const j = this.owner.get(o);
         if (j === undefined || j === FLOOR || j === i || (j >= 0 && (j < i || P[j]!.lost || !P[j]!.landed))) return;
         const b = box.get(o);
-        if (b ? Math.abs(a[0] - b[0]) > a[2] + b[2] || Math.abs(a[1] - b[1]) > a[3] + b[3] : a[1] - a[3] > gap) return;
+        if (b && b[7] === look ? Math.abs(a[0]! - b[0]!) > a[2]! + b[2]! || Math.abs(a[1]! - b[1]!) > a[3]! + b[3]! : a[1]! - a[3]! > gap) return;
         near.contactPair(c.handle, o, bodies, (m, flipped) => {
           if (this.touching(m) < 0) return;
           const k = m.numSolverContacts();
@@ -457,47 +478,50 @@ export class StackSim {
           if (Math.abs(ny) < 0.35) return;
           const lower = ny > 0 ? i : j, upper = ny > 0 ? j : i;
           if (upper < 0) return;
-          if (lower < 0) roots.push(upper); else up[lower]!.push(upper);
-          for (let q = 0; q < k; q++) { const s = m.solverContactPoint(q); if (s) { const at = toGame(s); rests[upper]!.push([lower, at.x, at.y]); } }
+          if (lower < 0) todo[left++] = upper; else up.add(lower, upper);
+          for (let q = 0; q < k; q++) { const s = m.solverContactPoint(q); if (s) rests.add(upper, lower, s.x, s.z); }      // the engine's z is our y
           // Loads are listed in another order than the points above, so each is asked for its own.
-          const on = box.get(flipped ? o : c.handle); let load = 0, turn = 0;
-          for (let q = 0; q < m.numContacts(); q++) { const f = m.contactImpulse(q), at = f > 0 ? m.localContactPoint1(q) : null; if (at) { load += f; turn += f * (on ? on[0] + on[4] * at.x + on[5] * at.y + on[6] * at.z : at.x); } }
-          if (load) loads[upper]!.push([lower, load, turn]);
+          const held = box.get(flipped ? o : c.handle), on = held && held[7] === look ? held : null; let load = 0, turn = 0;
+          for (let q = 0; q < m.numContacts(); q++) { const f = m.contactImpulse(q), at = f > 0 ? m.localContactPoint1(q) : null; if (at) { load += f; turn += f * (on ? on[0]! + on[4]! * at.x + on[5]! * at.y + on[6]! * at.z : at.x); } }
+          if (load) loads.add(upper, lower, load, turn);
           const u = P[upper]!;
           if (lower >= 0 && !u.interlocked && u.kind === 'pad' && P[lower]!.kind === 'pad' && this.isWing(u, upper === i ? c.handle : o)) { u.interlocked = true; this.events.push({ type: 'interlock', piece: u }); }
         });
       }); }
     }
-    const stack = [...roots];
     let top = 0;
-    while (stack.length) {
-      const i = stack.pop()!, p = P[i]!;
+    while (left) {
+      const i = todo[--left]!, p = P[i]!;
       if (p.supported) continue;
       p.supported = true;
       top = Math.max(top, p.top);
-      stack.push(...up[i]!);
+      for (let e = up.first[i]!; e >= 0; e = up.next[e]!) todo[left++] = up.at[e]!;
     }
-    const com = P.map((p) => { const c = rotate(p.rot, this.coms.get(p.kind)!); return [p.pos.x + c[0], p.pos.y + c[1]] as const; });
-    const vel = P.map((p) => (p.body.isSleeping() ? 0 : p.body.linvel().x));
-    const total = P.reduce((s, p) => s + (p.supported ? p.spec.mass : 0), 0) || 1;
-    const seen = new Int32Array(n).fill(-1);
+    let total = 0;
+    for (let i = 0; i < n; i++) {
+      const p = P[i]!, c = this.coms.get(p.kind)!;
+      rotateTo(at, p.rot, c[0], c[1], c[2]);
+      com[i * 3] = p.pos.x + at[0]!; com[i * 3 + 1] = p.pos.y + at[1]!; com[i * 3 + 2] = p.body.isSleeping() ? 0 : p.body.linvel().x;
+      if (p.supported) total += p.spec.mass;
+    }
+    total ||= 1; seen.fill(-1);
     let worst = 0, dir = 0, spare = 90, cx = 0, cl = -BASE.halfWidth, cr = BASE.halfWidth, light = 0, firm = 90, tips = 0;
     for (let i = 0; i < n; i++) {
       if (!P[i]!.supported) continue;
       let m = 0, mx = 0, my = 0, mv = 0, l = Infinity, r = -Infinity, ys = 0, yn = 0, load = 0, turn = 0;
-      const todo = [i], members: number[] = [];
-      while (todo.length) { const k = todo.pop()!; if (seen[k] === i) continue; seen[k] = i; members.push(k); for (const u of up[k]!) if (seen[u] !== i) todo.push(u); }
-      for (const k of members) {
-        const w = P[k]!.spec.mass; m += w; mx += w * com[k]![0]; my += w * com[k]![1]; mv += w * vel[k]!;
-        for (const [low, x, y] of rests[k]!) if (low < 0 || seen[low] !== i) { l = Math.min(l, x); r = Math.max(r, x); ys += y; yn++; }
-        for (const [low, f, t] of loads[k]!) if (low < 0 || seen[low] !== i) { load += f; turn += t; }
+      let group = 0; todo[0] = i; left = 1;
+      while (left) { const k = todo[--left]!; if (seen[k] === i) continue; seen[k] = i; members[group++] = k; for (let e = up.first[k]!; e >= 0; e = up.next[e]!) if (seen[up.at[e]!] !== i) todo[left++] = up.at[e]!; }
+      for (let g = 0; g < group; g++) {
+        const k = members[g]!, w = P[k]!.spec.mass; m += w; mx += w * com[k * 3]!; my += w * com[k * 3 + 1]!; mv += w * com[k * 3 + 2]!;
+        for (let e = rests.first[k]!; e >= 0; e = rests.next[e]!) { const low = rests.at[e * 3]!, x = rests.at[e * 3 + 1]!; if (low < 0 || seen[low] !== i) { l = Math.min(l, x); r = Math.max(r, x); ys += rests.at[e * 3 + 2]!; yn++; } }
+        for (let e = loads.first[k]!; e >= 0; e = loads.next[e]!) { const low = loads.at[e * 3]!; if (low < 0 || seen[low] !== i) { load += loads.at[e * 3 + 1]!; turn += loads.at[e * 3 + 2]!; } }
       }
       if (!yn) continue;
       const h = Math.max(0.5, my / m - ys / yn), going = mv / m / Math.sqrt(-this.P.gravity / h), at = load ? Math.max(l, Math.min(r, turn / load)) : mx / m, x = at + going;
       // Losing one loose piece off the top is a nuisance. Losing half the stack is the run. Weight the reading to match.
       const share = Math.min(1, (m / total) * 2.5), weight = 0.7 + 0.3 * share, p = P[i]!;
       // A round tampon has no width under it, so it always reads as going over. Lying still with nothing on it, it is not: hold it under the alarm until it rolls or something lands on it.
-      const lying = members.length === 1 && p.kind === 'tampon' && p.pose === 0 && Math.abs(p.spin) < RULES.rolling;
+      const lying = group === 1 && p.kind === 'tampon' && p.pose === 0 && Math.abs(p.spin) < RULES.rolling;
       const theta = lying ? Math.max(0, tilt(x, l, r, h)) : tilt(x, l, r, h), lean = Math.min(lying ? RULES.lying : 1, risk(weight, theta));
       if (theta < 0) tips = Math.max(tips, weight);
       if (lean > worst || (worst === 0 && theta < spare)) { worst = Math.max(worst, lean); spare = theta; dir = Math.sign(x - (l + r) / 2); cx = x; cl = l; cr = r; }

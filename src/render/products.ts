@@ -6,7 +6,7 @@ import { GHOST_COPIES, cotton, outlineMaterial, pearl, shadowOf, uTime } from '.
 import { readModels } from './products/model';
 import { CORD, Soft, feel, turnOf } from './products/soft';
 import { drawThumbs } from './products/thumbs';
-import { hoist } from './fx';
+import { FRONT, hoist } from './fx';
 import modelUrl from '../assets/products.glb?url';
 import modelBytes from '../assets/products.glb?bytes';
 import reliefAvif from '../assets/cotton.avif';
@@ -33,7 +33,8 @@ export class Products {
   private used: Record<Kind, number> = { pad: 0, tampon: 0, liner: 0 };
   private hand: Record<Kind, Soft> = { pad: new Soft('pad'), tampon: new Soft('tampon'), liner: new Soft('liner') };
   private holding: Held | null = null; private age = 0; private tilt = 0; private lean = 0; private at = new THREE.Vector3();
-  private turn = 0; private dt = 0; private loose = false;
+  private turn = 0; private felt = 0; private dt = 0; private loose = false;
+  private cast = { p: new THREE.Vector3(), q: new THREE.Quaternion() };      // where the held piece was when it last asked for its shadow to be drawn again
   private pieces: Piece[] = []; private solid = { id: -1, kind: 'tampon' as Kind, pos: this.at, rot: { x: 0, y: 0, z: 0, w: 1 } as Quat, lost: false };      // the held tampon, as its string sees it
   private thumbs = new Map<string, string>();
   private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private q2 = new THREE.Quaternion(); private p = new THREE.Vector3(); private s = new THREE.Vector3();
@@ -66,7 +67,7 @@ export class Products {
       const shell = new THREE.InstancedBufferGeometry();
       shell.setAttribute('position', geo.getAttribute('position')); shell.setIndex(k === 'tampon' ? withoutString(geo) : geo.getIndex()); shell.instanceCount = GHOST_COPIES;
       const ghost = (this.ghosts[k] = new THREE.Mesh(shell, outline));
-      ghost.visible = ghost.frustumCulled = false; ghost.renderOrder = 60;
+      ghost.visible = ghost.frustumCulled = false; ghost.renderOrder = 60; ghost.layers.set(FRONT);      // the window onto the foot of the pile has no use for it
       ghost.onBeforeRender = (r) => { r.getSize(size); outline.uniforms.uPixel!.value.set(2 / size.x, 2 / size.y); };
       this.group.add(ghost);
     }
@@ -97,12 +98,13 @@ export class Products {
       this.write(p.kind, i, s);
     }
     for (const k of KINDS) this.batches[k].mesh.count = this.used[k];
+    if (moved) this.felt = 0;
     return moved;
   }
-  /** Film and string feel for what is under them: the newest piece every frame, the rest a few at a time. */
+  /** Film and string feel for what is under them: the newest piece every frame, the rest a few at a time. Once all of them have, and nothing has moved since, there is nothing new to feel. */
   private look(pieces: Piece[]): void {
     const n = pieces.length;
-    if (!n) return;
+    if (!n || (this.felt += 4) > n + 8) return;
     for (let k = 0; k < Math.min(5, n); k++) {
       const p = pieces[k ? (this.turn = (this.turn + 1) % n) : n - 1]!, s = this.softs.get(p.id);
       if (s) { feel(s, p, pieces, this.softs); if (this.loose) s.seal = false; }
@@ -119,9 +121,10 @@ export class Products {
    * The piece in the player's hand: drawn past the live count so it never collides with a real slot. A new one drops into
    * the hand from just above and grows to size, and it follows the stack's height instead of snapping to it.
    * `tip` is how much of its tilt towards the player is left: 1 in the hand, fading as it falls, so it lands flat.
+   * Returns true when its shadow should follow: once it has gone a third of a millimetre or turned a fifth of a degree. A piece that only bobs does that a dozen times a second.
    */
-  setHeld(h: Held | null, x: number, bob: number, tilt: number, tip = 1): void {
-    if (!h || this.used[h.kind] >= MAX) { this.holding = null; return; }
+  setHeld(h: Held | null, x: number, bob: number, tilt: number, tip = 1): boolean {
+    if (!h || this.used[h.kind] >= MAX) { this.holding = null; return false; }
     const s = this.hand[h.kind], y = h.y + bob + hoist(h), dt = this.dt;
     if (this.holding !== h) { this.holding = h; this.age = 0; s.take(new Soft(h.kind)); s.phase = turnOf(uTime.value * 7); this.at.y = y + 0.3; }
     this.age += dt; this.tilt = tilt; this.lean = LEAN[h.kind] * tip;
@@ -136,6 +139,9 @@ export class Products {
     const t = Math.min(1, Math.max(0, this.age - 0.034) / 0.2), size = t < 1 ? 1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2 : 1;
     this.write(h.kind, this.used[h.kind], s, size);
     this.batches[h.kind].mesh.count = this.used[h.kind] + (t > 0 ? 1 : 0);
+    const c = this.cast, far = t < 1 || this.p.distanceToSquared(c.p) > 1e-5 || 1 - Math.abs(this.q.dot(c.q)) > 1.5e-6;
+    if (far) { c.p.copy(this.p); c.q.copy(this.q); }
+    return far;
   }
   setGhost(h: Held | null): void {
     for (const k of KINDS) {
@@ -157,7 +163,7 @@ export class Products {
     }
   }
   /** The tower is coming down: from here on nothing lies tightly on anything. */
-  loosen(): void { this.loose = true; for (const s of this.softs.values()) s.seal = false; }
+  loosen(): void { this.loose = true; this.felt = 0; for (const s of this.softs.values()) s.seal = false; }
   /** The room's reflections, for the plastic. */
   dress(env: THREE.Texture | null): void { this.plastic.envMap = env; this.plastic.needsUpdate = true; }
   /** Draws the next-piece pictures. Call once while loading, after `dress`. */
@@ -175,7 +181,7 @@ export class Products {
   }
   /** A transparent picture of one piece in one pose, as a data URL. */
   thumb(kind: Kind, pose: number): string { return this.thumbs.get(`${kind}${pose}`) ?? ''; }
-  clear(): void { this.loose = false; this.slot.clear(); this.softs.clear(); this.places.clear(); this.holding = null; for (const k of KINDS) { this.used[k] = 0; this.batches[k].mesh.count = 0; } }
+  clear(): void { this.loose = false; this.felt = 0; this.slot.clear(); this.softs.clear(); this.places.clear(); this.holding = null; for (const k of KINDS) { this.used[k] = 0; this.batches[k].mesh.count = 0; } }
 }
 
 function withoutString(g: THREE.BufferGeometry): THREE.BufferAttribute {

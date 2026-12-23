@@ -125,20 +125,40 @@ export const SPECS: Record<Kind, Spec> = { pad: pad(), tampon: tampon(), liner: 
 /** The colliders a piece plays with. A tampon pointing at you keeps its round ones, because only it can roll, and a pad or a long liner its curved ends. */
 export const partsOf = (spec: Spec, pose: number, loose = false): Part[] => (pose && (loose ? spec.loose : spec.planar)) || spec.parts;
 
-/** Middle and half size, across and up, of one part of a piece turned by q, relative to the piece's origin. */
-export function span(p: Part, q: Quat): [x: number, y: number, ex: number, ey: number] {
-  const c = rotate(q, p.pos), r = mul(q, p.rot);
-  const h: [number, number, number] = p.shape === 'box' ? p.half : [p.half[0], p.half[1], p.half[0]];
-  const ax = rotate(r, [1, 0, 0]), ay = rotate(r, [0, 1, 0]), az = rotate(r, [0, 0, 1]);
-  const round = p.shape !== 'box';
-  const ext = (i: 0 | 1) => (round ? Math.abs(ay[i]) * h[1] + h[0] * Math.sqrt(Math.max(0, 1 - ay[i] * ay[i])) : Math.abs(ax[i]) * h[0] + Math.abs(ay[i]) * h[1] + Math.abs(az[i]) * h[2]);
-  return [c[0], c[1], ext(0), ext(1)];
+const mid = new Float64Array(3), axis = new Float64Array(3), part = new Float64Array(7), way = { x: 0, y: 0, z: 0, w: 1 };
+/** `rotate`, into numbers that are already there. */
+export function rotateTo(out: Float64Array, q: Quat, x: number, y: number, z: number): void {
+  const tx = 2 * (q.y * z - q.z * y), ty = 2 * (q.z * x - q.x * z), tz = 2 * (q.x * y - q.y * x);
+  out[0] = x + q.w * tx + q.y * tz - q.z * ty; out[1] = y + q.w * ty + q.z * tx - q.x * tz; out[2] = z + q.w * tz + q.x * ty - q.y * tx;
+}
+/**
+ * Of one part of a piece turned by q, relative to the piece's origin: its middle and half size, across and up, and then what turns a point of
+ * the part into how far along the screen it is from there. Asked for every part of the pile thirty times a second, so it writes into `out` and makes nothing.
+ */
+export function span(p: Part, q: Quat, out: Float64Array): void {
+  const r = p.rot, [h0, h1] = p.half, h2 = p.shape === 'box' ? p.half[2] : h0;
+  rotateTo(mid, q, p.pos[0], p.pos[1], p.pos[2]);
+  way.x = q.w * r.x + q.x * r.w + q.y * r.z - q.z * r.y; way.y = q.w * r.y - q.x * r.z + q.y * r.w + q.z * r.x; way.z = q.w * r.z + q.x * r.y - q.y * r.x + q.z * r.w; way.w = q.w * r.w - q.x * r.x - q.y * r.y - q.z * r.z;
+  rotateTo(axis, way, 0, 1, 0);
+  if (p.shape === 'box') {
+    let x = Math.abs(axis[0]!) * h1, y = Math.abs(axis[1]!) * h1;
+    rotateTo(axis, way, 1, 0, 0); x = Math.abs(axis[0]!) * h0 + x; y = Math.abs(axis[1]!) * h0 + y;
+    rotateTo(axis, way, 0, 0, 1); out[2] = x + Math.abs(axis[0]!) * h2; out[3] = y + Math.abs(axis[1]!) * h2;
+  } else for (let i = 0; i < 2; i++) { const a = axis[i]!; out[2 + i] = Math.abs(a) * h1 + h0 * Math.sqrt(Math.max(0, 1 - a * a)); }
+  out[0] = mid[0]!; out[1] = mid[1]!;
+  out[4] = 1 - 2 * (way.y * way.y + way.z * way.z); out[5] = 2 * (way.x * way.y - way.w * way.z); out[6] = 2 * (way.x * way.z + way.w * way.y);
+}
+/** Highest point of a piece in a given orientation, above its origin. */
+export function crown(spec: Spec, q: Quat): number {
+  let hi = -Infinity;
+  for (const p of spec.parts) { span(p, q, part); hi = Math.max(hi, part[1]! + part[3]!); }
+  return hi;
 }
 /** Lowest and highest point of a piece in a given orientation, relative to its origin. */
 export function extents(spec: Spec, q: Quat): { lo: number; hi: number; left: number; right: number } {
   let lo = Infinity, hi = -Infinity, left = Infinity, right = -Infinity;
   for (const p of spec.parts) {
-    const [x, y, ex, ey] = span(p, q);
+    span(p, q, part); const x = part[0]!, y = part[1]!, ex = part[2]!, ey = part[3]!;
     lo = Math.min(lo, y - ey); hi = Math.max(hi, y + ey); left = Math.min(left, x - ex); right = Math.max(right, x + ex);
   }
   return { lo, hi, left, right };
