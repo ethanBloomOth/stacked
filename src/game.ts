@@ -199,7 +199,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
     hud.next((dealt = sim.next).kind, dealt.pose); hud.strikes(0);
     light(strip); weight.clear(); forget(); hand = grip = landed = null; hush = shown = 0; wait = 0.2; slid = false; coming = true;
     if (mode === 'title') pip.move();
-    mode = 'play'; rig.cut('play'); acc = 0; pace = 1; x = still = 0; owed = null; lit = ended = fell = crashed = knocked = downAt = din = slammed = 0; folds = foldAt = stamped = slamAt = -9; peeks = sorry = skip = false; told = false; bonus = 0; input.start(); pip.show(true); pip.mood('idle', 0);
+    mode = 'play'; stage.retry(); rig.cut('play'); acc = 0; pace = 1; x = still = 0; owed = null; lit = ended = fell = crashed = knocked = downAt = din = slammed = 0; folds = foldAt = stamped = slamAt = -9; peeks = sorry = skip = false; told = false; bonus = 0; input.start(); pip.show(true); pip.mood('idle', 0);
     clearTimeout(hello); hello = window.setTimeout(() => { if (mode === 'play') hud.say(pick(copy.OPEN)); }, 900);
   }
   screens.onStart = begin; screens.onAgain = begin; screens.onMute = (m) => audio.setMuted(m);
@@ -274,7 +274,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
   function tick(now: number): void {
     requestAnimationFrame(tick);
     const ms = last ? now - last : 16.7; last = now;
-    if (document.documentElement.dataset.turned !== undefined) return;       // sideways: everything waits
+    if (ms <= 0 || document.documentElement.dataset.turned !== undefined) return;      // no time has passed, or sideways: everything waits
     const dt = Math.min(0.05, ms / 1000);
     clock += dt;
     // Time goes to half speed while the tower is really folding, nearly stops once it has gone and everything hangs in the air, and lets go again.
@@ -289,7 +289,8 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
       acc += st;
       const h = 1 / sim.P.hz;
       let guard = 0;
-      while (acc >= h && guard++ < 8) { sim.step(); if (!sim.flown) { ear.listen(sim, heard); const much = ear.slam(sim.P.hz, mode !== 'play' || clock - stamped < CLEAR); if (much) { audio.slam(much); if (much !== slammed) rig.rattle(0.5 + 0.5 * much); slammed = much; slamAt = clock; } } acc -= h; }
+      if (fell && clock - fell < 0.04) acc = Math.min(acc, h);               // the first two frames of a fall are the dearest of the whole game, so they do half the work, which looks like the blow it is
+      while (acc >= h && guard++ < 8) { const stood = !sim.flown; sim.step(); if (stood && sim.flown) { acc = 0; break; } if (stood) { ear.listen(sim, heard); const much = ear.slam(sim.P.hz, mode !== 'play' || clock - stamped < CLEAR); if (much) { audio.slam(much); if (much !== slammed) rig.rattle(0.5 + 0.5 * much); slammed = much; slamAt = clock; } } acc -= h; }
       if (guard >= 8) acc = 0;                                               // never spiral on a slow frame
       if (hand && air) hand.y = from = sim.canDrop ? from : Math.max(from, hand.y);      // the hand follows the top of the pile. A fall that has begun does not, once that top has been measured
       for (const e of sim.drain()) on(e);

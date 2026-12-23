@@ -8,8 +8,9 @@ const PHONES = {
   'quick enough': { gpu: () => 11, want: [1, 1, 0] },
   'saving its battery': { beat: () => 1000 / 30, gpu: () => 11, want: [1, 1, 0] },
   'starts saving, stops': { beat: (s) => (s > 8 && s < 50 ? 1000 / 30 : 1000 / 60), gpu: () => 11, want: [1, 1, 0] },
-  'a fifth too slow': { gpu: () => 20, want: [0.6, 0.95, 4] },
-  'far too slow': { gpu: () => 38, want: [0.6, 0.8, 4] },
+  'a fifth too slow': { gpu: () => 20, want: [0.6, 0.95, 5] },
+  'far too slow': { gpu: () => 38, want: [0.6, 0.8, 5] },
+  'two short spells': { cpu: (s) => ((s > 20 && s < 22) || (s > 60 && s < 62) ? 24 : 1), gpu: () => 11, want: [1, 1, 4] },
   'slow, but not from pixels': { cpu: () => 23, gpu: () => 9, want: [1, 1, 4] },
   'slow only while it is hot': { gpu: (s) => (s < 25 ? 27 : 10), want: [0.85, 1, 4] },
 };
