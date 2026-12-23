@@ -112,7 +112,7 @@ export class StackSim {
   private settleQuiet = 0;
   private level = 0; private calm = 0; private rang = [0, -99, -99];    // the alarm that is on, for how many seconds the meter has been under it, and when each last rang. The first is the careful now
   private tellings: Telling[] = []; private hot = 0;                    // every scare so far, and for how many seconds the meter has been swollen
-  private lastStrike = -99;
+  private lastStrike = -99; private wentAt = -99; private gaveAt = -99;  // when the last cross was given, when the last fall was charged for or let off, and when a whole storey was last on its way down
   private below = 0; private deep = 0;
   /** How fast the quickest part of what is still in the pile is going, units a second. */
   stir = 0;
@@ -429,7 +429,8 @@ export class StackSim {
     this.streak = clean ? this.streak + 1 : 0;
     this.events.push({ type: 'settle', piece: a, clean, streak: this.streak });
     if (clean && this.streak % RULES.streakLength === 0) { this.bonusCm += RULES.streakBonusCm; this.events.push({ type: 'bonus', reason: 'streak', cm: RULES.streakBonusCm, piece: a }); }
-    for (const p of this.pieces) {
+    // Nothing is earned while the pile is going over, or a falling tower would gain height. What still stands at a calmer verdict earns it then.
+    if (this.balance.danger < RULES.alarmOn) for (const p of this.pieces) {
       if (p.kind !== 'tampon' || p.hero || p.lost || !p.supported || this.order - p.order < RULES.heroPieces) continue;
       if (Math.abs(rotate(p.rot, [0, 1, 0])[1]) > 0.985) { p.hero = true; this.bonusCm += RULES.heroBonusCm; this.events.push({ type: 'bonus', reason: 'hero', cm: RULES.heroBonusCm, piece: p }); }
     }
@@ -665,13 +666,17 @@ export class StackSim {
     if (w && this.time - w.last < RULES.scare && (d > RULES.criticalOn || this.hot > RULES.plain)) w.plain = Math.min(w.plain, this.time);
     this.calm = d < (this.level === 2 ? RULES.criticalOff : RULES.alarmOff) ? this.calm + dt : 0;
     if (this.level && this.calm > RULES.alarmHold) { this.level--; this.calm = 0; }
-    // Every scare so far is over once the meter has come back down and whatever fell has come to rest.
+    // Every scare so far is over once the meter has come back down and whatever fell has come to rest. A tall one may still be going over too slowly to see, and nothing tells it from one that will stand: waiting while the
+    // spare tilt shrank by 0.3 degrees a second also held up a third of those that stood, let through the slowest, and in 306 runs changed the end of none that such a lean brought down.
     if (!this.level && !this.warned) for (let i = this.tellings.length - 1; i >= 0 && this.tellings[i]!.done === Infinity; i--) this.tellings[i]!.done = this.time;
   }
-  /** She has been told something. What comes on the heels of the last word belongs to the same scare: two alarms and a cross inside three seconds are one thing going wrong, not three warnings. */
+  /**
+   * She has been told something. What comes on the heels of the last word belongs to the same scare: two alarms and a cross inside three seconds are one thing going wrong, not three warnings.
+   * Two crosses never are. The second is only given for something new, see `strike`.
+   */
   private tell(cross: boolean): void {
     let w = this.tellings.at(-1);
-    if (!w || this.time - w.last >= RULES.scare) this.tellings.push((w = { t: this.time, last: 0, plain: Infinity, cross: false, done: Infinity }));
+    if (!w || this.time - w.last >= RULES.scare || (cross && w.cross)) this.tellings.push((w = { t: this.time, last: 0, plain: Infinity, cross: false, done: Infinity }));
     w.last = this.time; w.done = Infinity; if (cross) { w.cross = true; w.plain = Math.min(w.plain, this.time); }
   }
   /**
@@ -707,9 +712,9 @@ export class StackSim {
    * begins when something in it starts to drop, which is well before anything is lost: from the top of a tall one that takes more than a second.
    */
   private watchRest(sinks: boolean): void {
-    const hz = this.P.hz, since = this.time - this.lastStrike;
+    const hz = this.P.hz, since = this.time - this.wentAt;
     this.rest = this.stir < 0.15 ? this.rest + 1 : 0;
-    if (sinks) { this.sank = this.tick; if (++this.sinking > 0.05 * hz && this.fallAt < 0) { this.fallAt = this.time - 0.05; this.high = this.ref; } }
+    if (sinks) { this.sank = this.tick; if (folding(this.pieces) > 0) this.gaveAt = this.time; if (++this.sinking > 0.05 * hz && this.fallAt < 0) { this.fallAt = this.time - 0.05; this.high = this.ref; } }
     else { this.sinking = 0; if (this.tick - this.sank > 0.5 * hz) this.fallAt = -1; }
     const quiet = this.rest > RULES.quiet * hz;
     if (this.warned && (quiet || (since > RULES.fallMost && this.fallAt < 0))) { this.warned = false; this.ref = Math.min(this.ref, this.balance.supportedTop); this.below = this.deep = 0; for (const p of this.pieces) p.spent ||= p.stood - p.pos.y > 0.5; }      // it has been paid for: the height it took, and whatever it left hanging off the side or propped against it
@@ -736,9 +741,14 @@ export class StackSim {
   }
   private strike(p: Piece | null): void {
     if (this.warned) return;           // everything that goes over in one fall is one mistake
-    this.warned = true; this.crash(this.moving()); this.lastStrike = this.time;
+    this.warned = true; this.crash(this.moving()); this.wentAt = this.time;
+    // And so is everything that goes before the trouble that cost the last cross is over: it was past saving when she was told. A tower or a storey always. One piece at a time only if it began to go within `fallMost` of
+    // that cross, or a pile that never comes to rest could be thrown away for nothing. So a tower can cost her the second cross but never the third: with two that count she has been told twice, and it ends the run as what it is.
+    const from = this.fallAt < 0 ? this.time : this.fallAt;
+    if ((!p || this.gaveAt >= from || from - this.lastStrike < RULES.fallMost) && this.tellings.some((w) => w.cross && !this.counts(w, from))) return;
+    this.lastStrike = this.time;
     // Only a tall tower can still end the run before it comes to rest from this, and only if she had been told twice before it began: this cross does not count for it. Any other gets its cross at once.
-    const tall = (this.fallAt < 0 ? this.ref : this.high) > RULES.openCm * CM, from = this.fallAt < 0 ? this.time : this.fallAt, open = tall && this.tellings.filter((w) => this.counts(w, from)).length >= 2;
+    const tall = (this.fallAt < 0 ? this.ref : this.high) > RULES.openCm * CM, open = tall && this.tellings.filter((w) => this.counts(w, from)).length >= 2;
     this.tell(true); this.strikes++; this.streak = 0; this.director.relief = true;
     this.events.push({ type: 'strike', strikes: this.strikes, piece: p, open });
     if (this.strikes >= RULES.strikes) this.finish('strikes');

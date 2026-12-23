@@ -7,13 +7,13 @@ export function rng(seed: number): () => number {
 export interface Deal { kind: Kind; pose: number; yaw: number }
 
 /**
- * The piece mix is the difficulty curve: pads first, tampons more and more often with height, liners as relief. By bots, 112 runs each, a first-timer's median is 43 cm and a learner's 84. With 0.2 and 130
- * they are 45 and 95, with 0.21 and 140 they are 45 and 88. Raising the bottom without slowing the climb costs the learner most, because she meets both.
+ * The piece mix is the difficulty curve: pads first, tampons more and more often with height, liners as relief. By bots, a first-timer's median is 45 cm (452 runs, 95% interval 43 to 47), a learner's 99 and an
+ * expert's 155 (223 each). With 0.22 at the bottom they are 46, 95 and 145 (348 runs and 119 each). Raising the bottom without slowing the climb costs the learner most, because she meets both. Twenty runs say nothing: their median moves by 5 cm.
  * `standing`: this many tampons, the first, are dealt standing up. With 2, and 200 runs, 35 first-timers earned a hero and not 21, and their median went from 43 to 45. With 4 or all of them it is no more: half the
  * time a first-timer lets the second one go right over the first. The others stand them up anyway.
  * Nothing special is dealt after a big fall. Five pads were tried, on 153 runs that had one, and no one was back up any sooner: a pad is 1 cm, and two columns with a pad on top are 12.
  */
-export const MIX = { openers: 5, tamponBase: 0.22, tamponMax: 0.42, tamponFullAt: 150, liner: 0.04, linerRelief: 0.25, maxTamponRun: 3, pairChance: 0.82, roller: 0.22, upright: 0.4, standing: 2 };
+export const MIX = { openers: 5, tamponBase: 0.24, tamponMax: 0.42, tamponFullAt: 150, liner: 0.04, linerRelief: 0.25, maxTamponRun: 3, pairChance: 0.82, roller: 0.22, upright: 0.4, standing: 2 };
 
 export class Director {
   private history: Kind[] = [];

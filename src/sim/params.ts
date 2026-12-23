@@ -54,7 +54,7 @@ export const RULES = {
   ruinCm: 30, ruinFraction: 0.5,     // and this far in one fall ends it even if that fall has already cost a warning
   openCm: 40,                        // a tower this tall can still end the run in the fall that has just cost a warning, if she had been told twice before it, so that warning waits to see. That is 1 in 90. Any other is shown at once
   noticeSec: 1.2,                    // to count, a warning must be at least this old when the fall starts
-  quiet: 0.3, fallMost: 6, wreckMost: 2.5, // a fall is over once the pile has been still this long, seconds, or this long after its warning at the very most, and the next piece never waits longer than that
+  quiet: 0.3, fallMost: 6, wreckMost: 2.5, // a fall is over once the pile has been still this long, seconds, or this long after its warning at the very most, and the next piece never waits longer than wreckMost. A piece that begins to go within fallMost of a cross, before its trouble is over, costs no other
   thetaRef: 9,                       // degrees of spare tilt that count as completely safe
   foldRef: 2.3,                      // the same for a storey on upright tampons. Standing straight it has 3.3, so it has to lean a degree before it counts at all
   still: 0.56,                       // the most a pile that stands still can read. It is under the line where the first alarm, the meter and Pip let go, so everything above that means something is happening
