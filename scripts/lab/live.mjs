@@ -1,9 +1,9 @@
 // Plays the public build, untouched, with real touch events. The page's one random number is pinned so the pieces come in a known
 // order (see script.ts), and every one is let go dead centre, turned flat. Reports real frame times once fifty have landed.
-// usage: URL=https://... live.mjs <device> [cpu throttle] [pieces, up to 110] [out dir]
+// usage: URL=https://... live.mjs <device> [cpu throttle] [pieces, up to 90] [out dir]
 import { mkdirSync } from 'node:fs';
 import { open } from './browser.mjs';
-const SEED = 41, TURNS = '00000001100002101100100000200020012000100100020001200000100100100000110200000110000100001011210001000001100001';
+const SEED = 3, TURNS = '000000000012001000000200000100000011002000000000020001000200102000121100000001000010000000';
 const [device = 'pro', throttle = '1', n = '60', out] = process.argv.slice(2);
 if (out) mkdirSync(out, { recursive: true });
 const { browser, ctx, page, errors } = await open({ device, wait: false, url: 'about:blank' });
