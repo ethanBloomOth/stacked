@@ -37,6 +37,7 @@ const DIP = 0.09;                     // seconds a tapped piece only sinks in th
 const HUSH = 0.1;                     // and then it falls this long in silence, so a tap that turns out to be a turn never says it dropped
 const STALE = 0.8;                    // a piece let go of this long before it arrived waited for a fall to end. It stays where it was aimed, but nothing lets go by itself
 const WAIT = 0.2, STAMP = 1.2;                    // seconds before a warning is given, in case the tower is about to fold as well, and the most it is held back while it does
+const LANDS = 0.5;                    // seconds its cross takes to come down. The meter stays red under it, however calm the pile already is
 const CLEAR = 0.35;                   // seconds a warning has to itself. If a good part of the tower lands in them, that is heard as soon as they are over
 const FOLDS = 0.3, HALF = 0.5, LONG = 1.6;       // this much of the stack dropping at once is a tower folding, and it is shown at half speed, for so many seconds at most: the same ticks, slower
 /** The fall, seconds after everything has been thrown. Time all but stops while it hangs, the crash waits for the first real weight to come down, and the wall for the last of it. */
@@ -95,7 +96,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
 
   let sim = fresh();
   let mode: 'title' | 'play' | 'fall' | 'end' = 'title';
-  let acc = 0, last = 0, clock = 0, pace = 1, endIn = 0, x = 0, vx = 0, best = readBest(), told = false, still = 0, hello = 0, bob = 0, nod = 0, bonus = 0, big = 0, stirred = -9;      // `big`: until when the milestone's line has the floor
+  let acc = 0, last = 0, clock = 0, pace = 1, endIn = 0, x = 0, vx = 0, best = readBest(), told = false, gauge = 0, still = 0, hello = 0, bob = 0, nod = 0, bonus = 0, big = 0, stirred = -9;      // `big`: until when the milestone's line has the floor
 
   // A warning that is still being held back and since when, how many crosses are lit, when the run ended and the tower went, when it crashed, when anything heavy last hit, how much is hitting now, and what is left of the show.
   let owed: { strikes: number; x: number } | null = null, owedAt = 0, lit = 0, ended = 0, fell = 0, crashed = 0, knocked = 0, downAt = 0, din = 0, foldAt = -9, folds = -9, stamped = -9, peeks = false, sorry = false, skip = false;
@@ -198,7 +199,7 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
     hud.next((dealt = sim.next).kind, dealt.pose); hud.strikes(0);
     light(strip); weight.clear(); forget(); hand = grip = landed = null; hush = shown = 0; wait = 0.2; slid = false; coming = true;
     if (mode === 'title') pip.move();
-    mode = 'play'; rig.cut('play'); acc = 0; pace = 1; x = still = 0; owed = null; lit = ended = fell = crashed = knocked = downAt = din = 0; folds = foldAt = stamped = -9; peeks = sorry = skip = false; told = false; bonus = 0; input.start(); pip.show(true); pip.mood('idle', 0);
+    mode = 'play'; rig.cut('play'); acc = 0; pace = 1; x = still = 0; owed = null; lit = ended = fell = crashed = knocked = downAt = din = 0; folds = foldAt = stamped = -9; peeks = sorry = skip = false; told = false; bonus = gauge = 0; input.start(); pip.show(true); pip.mood('idle', 0);
     clearTimeout(hello); hello = window.setTimeout(() => { if (mode === 'play') hud.say(pick(copy.OPEN)); }, 900);
   }
   screens.onStart = begin; screens.onAgain = begin; screens.onMute = (m) => audio.setMuted(m);
@@ -337,7 +338,9 @@ export async function start(loader: Loader, work: Task, wall: Photo): Promise<vo
     if (mode === 'fall' || mode === 'end') top = rig.crest;
     fx.aim(show, drawn + tuck); room.update(dt, top, clock, top * (1 + (bonus * CM) / Math.max(1, sim.best))); fx.update(dt, top, mode === 'play' ? b.danger : 0);
     // Lost is lost: the meter stays full and red and the frame stands still until the wall is down.
-    if (mode === 'play') hud.lean(b.danger, b.dir); else if (mode === 'fall') hud.lean(1, b.dir, true);
+    const due = owed || clock - stamped < LANDS ? Math.max(b.danger, 0.88) : b.danger;
+    gauge = due > gauge ? due : gauge + (due - gauge) * (1 - Math.exp(-dt * 12));
+    if (mode === 'play') hud.lean(gauge, b.dir); else if (mode === 'fall') hud.lean(1, b.dir, true);
     hud.update(dt);
     still = moving ? 0 : still + 1;
     if (still < 3 || cast) stage.renderer.shadowMap.needsUpdate = true;
